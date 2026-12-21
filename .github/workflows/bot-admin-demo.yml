@@ -1,0 +1,55 @@
+name: Bot admin (demo only)
+
+# Lets the build session promote an enrolled bot or give it a lane on the DEMO project
+# without opening the dashboard. Inputs are checked against strict patterns before use.
+# Personal project: bots are managed by the chief of staff tools instead, never from here.
+
+on:
+  workflow_dispatch:
+    inputs:
+      bot_name_like:
+        description: 'Start of the bot name (letters, digits, spaces), e.g. "OAuth bot 5e8e91"'
+        required: true
+      role:
+        description: 'worker, reviewer, chief_of_staff or scout'
+        required: true
+      lane_project:
+        description: 'Exact project name for its lane (blank = leave lane alone)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  admin:
+    runs-on: ubuntu-latest
+    environment: demo
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+      NAME_LIKE: ${{ inputs.bot_name_like }}
+      ROLE: ${{ inputs.role }}
+      LANE: ${{ inputs.lane_project }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+      - name: Check inputs
+        run: |
+          [[ "$NAME_LIKE" =~ ^[A-Za-z0-9\ ]{3,40}$ ]] || { echo "bad bot name"; exit 1; }
+          [[ "$ROLE" =~ ^(worker|reviewer|chief_of_staff|scout)$ ]] || { echo "bad role"; exit 1; }
+          [[ -z "$LANE" || "$LANE" =~ ^[A-Za-z0-9\ \-]{1,60}$ ]] || { echo "bad lane"; exit 1; }
+      - name: Link the demo project
+        run: supabase link --project-ref "$PROJECT_REF"
+      - name: Apply the change
+        run: |
+          cat > change.sql <<SQL
+          update public.bots set role = '$ROLE',
+            lane_projects = case when '$LANE' = '' then lane_projects
+              else coalesce((select array_agg(id) from public.projects where name = '$LANE'), lane_projects) end
+          where name like '$NAME_LIKE%' and (select count(*) from public.bots where name like '$NAME_LIKE%') = 1;
+          SQL
+          supabase db query --remote --yes -f change.sql
