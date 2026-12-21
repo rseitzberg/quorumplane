@@ -28,15 +28,24 @@ async function draw() {
   const main = $("main");
   main.innerHTML = `<p class="mut">Loading…</p>`; main.onclick = null; main.onchange = null;
   if (view === "today") {
-    const [pp, rv, me] = await Promise.all([
+    const [pp, rv, me, io] = await Promise.all([
       sb.from("proposals").select("id").eq("status", "pending"),
       sb.from("tasks").select("title,claimed_by,project_id").eq("status", "review"),
-      sb.from("tasks").select("title,status,place,minutes,energy,needs_human").eq("level", "personal").not("status", "in", "(done,dropped,someday)").order("updated_at", { ascending: false }).limit(30)]);
-    const owner = !pp.error;
+      sb.from("tasks").select("title,status,place,minutes,energy,needs_human").eq("level", "personal").not("status", "in", "(done,dropped,someday)").order("updated_at", { ascending: false }).limit(30),
+      sb.rpc("is_owner")]);
+    const owner = !pp.error && io.data === true;
     const vapid = (CONF.vapid ?? {})[which];
-    const pushOk = owner && vapid && "serviceWorker" in navigator && "PushManager" in window;
+    const standalone = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+    const why = !owner ? "You are not signed in as the owner of this project, so notifications are not offered."
+      : !vapid ? `No notification key is set up for the "${which}" project yet.`
+      : !("serviceWorker" in navigator) ? "This browser cannot run the background part that notifications need."
+      : !("PushManager" in window) ? (/iPhone|iPad/.test(navigator.userAgent) && !standalone
+        ? "Open the app from its Home Screen icon, not from Safari. iPhone only allows notifications there (needs iOS 16.4 or newer)."
+        : "This browser does not support phone notifications. On iPhone you need iOS 16.4 or newer, opened from the Home Screen icon.")
+      : "";
+    const pushOk = why === "";
     const need = (owner ? pp.data.length : 0) + (rv.data ?? []).length + (me.data ?? []).filter((t) => t.needs_human).length;
-    main.innerHTML = `<div class="big">${need === 0 ? "Nothing needs you" : need === 1 ? "1 thing needs you" : `${need} things need you`}</div>${pushOk ? `<p><button id="push">Turn on phone notifications</button> <span class="mut" id="pushmsg"></span></p>` : ""}<h2>Waiting on you</h2>
+    main.innerHTML = `<div class="big">${need === 0 ? "Nothing needs you" : need === 1 ? "1 thing needs you" : `${need} things need you`}</div>${pushOk ? `<p><button id="push">Turn on phone notifications</button> <span class="mut" id="pushmsg"></span></p>` : `<p class="mut">Notifications are off: ${esc(why)}</p>`}<h2>Waiting on you</h2>
       <p>${owner ? `<b>${pp.data.length}</b> proposal(s) to decide` : '<span class="mut">Sign in as the owner to see proposals.</span>'}</p>
       <h2>In review (${(rv.data ?? []).length})</h2>${(rv.data ?? []).map((t) => `<div class="t">${esc(t.title)}<small>${esc(t.claimed_by ?? "")}</small></div>`).join("") || '<p class="mut">Nothing in review.</p>'}
       <h2>Your tasks</h2>${(me.data ?? []).map((t) => `<div class="t"><b>${esc(t.title)}</b><small>${esc(t.status)}${t.minutes ? ` · ${t.minutes} min` : ""}${t.place ? ` · ${esc(t.place)}` : ""}${t.energy ? ` · ${esc(t.energy)} energy` : ""}</small></div>`).join("") || '<p class="mut">No personal tasks.</p>'}`;
