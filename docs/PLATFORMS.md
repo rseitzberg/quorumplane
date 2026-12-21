@@ -25,5 +25,7 @@ real test before this table is trusted.
   This is how the server alerts the owner when push is unavailable (see docs/OAUTH.md).
 - Grok Bot's custom connector form (per its docs, desktop app: Connect apps, Add a custom connector,
   Remote HTTPS) takes a server URL, optional HTTP headers and an optional OAuth Client ID. Whether
-  it registers itself with our server without a Client ID is **untested**; the Grok Build MCP docs
-  say dynamic client registration is supported, but they do not cover Grok Bot.
+  it registers itself with our server without a Client ID was **tested 2026-12-21 on the demo: it
+  does**. Grok Bot added the custom connector from the URL alone, Robert signed in once, and a
+  `my_brief` call returned the new bot's real brief ("OAuth bot ...", role worker, no lane). No
+  Client ID or token was entered.

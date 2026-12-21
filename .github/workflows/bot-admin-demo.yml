@@ -13,6 +13,14 @@ on:
       role:
         description: 'worker, reviewer, chief_of_staff or scout'
         required: true
+      new_name:
+        description: 'Optional new name (letters, digits, spaces)'
+        required: false
+        default: ''
+      platform:
+        description: 'Optional platform, e.g. grok (letters and digits)'
+        required: false
+        default: ''
       lane_project:
         description: 'Exact project name for its lane (blank = leave lane alone)'
         required: false
@@ -32,6 +40,8 @@ jobs:
       NAME_LIKE: ${{ inputs.bot_name_like }}
       ROLE: ${{ inputs.role }}
       LANE: ${{ inputs.lane_project }}
+      NEW_NAME: ${{ inputs.new_name }}
+      PLATFORM: ${{ inputs.platform }}
     steps:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
@@ -41,6 +51,8 @@ jobs:
         run: |
           [[ "$NAME_LIKE" =~ ^[A-Za-z0-9\ ]{3,40}$ ]] || { echo "bad bot name"; exit 1; }
           [[ "$ROLE" =~ ^(worker|reviewer|chief_of_staff|scout)$ ]] || { echo "bad role"; exit 1; }
+          [[ -z "$NEW_NAME" || "$NEW_NAME" =~ ^[A-Za-z0-9\ ]{3,40}$ ]] || { echo "bad new name"; exit 1; }
+          [[ -z "$PLATFORM" || "$PLATFORM" =~ ^[A-Za-z0-9]{2,20}$ ]] || { echo "bad platform"; exit 1; }
           [[ -z "$LANE" || "$LANE" =~ ^[A-Za-z0-9\ \-]{1,60}$ ]] || { echo "bad lane"; exit 1; }
       - name: Link the demo project
         run: supabase link --project-ref "$PROJECT_REF"
@@ -48,6 +60,8 @@ jobs:
         run: |
           cat > change.sql <<SQL
           update public.bots set role = '$ROLE',
+            name = case when '$NEW_NAME' = '' then name else '$NEW_NAME' end,
+            platform = case when '$PLATFORM' = '' then platform else '$PLATFORM' end,
             lane_projects = case when '$LANE' = '' then lane_projects
               else coalesce((select array_agg(id) from public.projects where name = '$LANE'), lane_projects) end
           where name like '$NAME_LIKE%' and (select count(*) from public.bots where name like '$NAME_LIKE%') = 1;
