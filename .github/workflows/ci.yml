@@ -58,3 +58,6 @@ jobs:
           eval "$(supabase status -o env | sed 's/^/export /')"
           export SERVICE_KEY="$SERVICE_ROLE_KEY"
           node scripts/test-oauth.mjs
+
+      - name: Check the push helper
+        run: node --experimental-strip-types scripts/test-push.mjs

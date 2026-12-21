@@ -1,0 +1,52 @@
+name: Set up phone notifications
+
+# One-time, per project: makes a new push key pair, stores the PRIVATE half as a Supabase
+# function secret (it is never printed or saved anywhere else) and prints the PUBLIC half,
+# which goes in web/app/config.js. Skips if keys already exist unless rotate is chosen
+# (rotating invalidates every phone's subscription).
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'demo or personal (personal waits for the owner approval)'
+        required: true
+        default: demo
+      rotate:
+        description: 'true to replace existing keys'
+        required: false
+        default: 'false'
+
+permissions:
+  contents: read
+
+jobs:
+  push-keys:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target }}
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+      ROTATE: ${{ inputs.rotate }}
+    steps:
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+      - name: Create keys and store the private half
+        run: |
+          set -euo pipefail
+          if [ "$ROTATE" != "true" ] && supabase secrets list --project-ref "$PROJECT_REF" | grep -q VAPID_PRIVATE_JWK; then
+            echo "Keys already exist; nothing changed."; exit 0
+          fi
+          node -e '
+            const c = require("crypto");
+            const { privateKey } = c.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+            const jwk = privateKey.export({ format: "jwk" });
+            const pub = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x, "base64url"), Buffer.from(jwk.y, "base64url")]).toString("base64url");
+            require("fs").writeFileSync("jwk.txt", JSON.stringify(jwk));
+            require("fs").writeFileSync("pub.txt", pub);
+          '
+          echo "::add-mask::$(cat jwk.txt)"
+          echo "::add-mask::$(node -e 'console.log(JSON.parse(require("fs").readFileSync("jwk.txt")).d)')"
+          supabase secrets set --project-ref "$PROJECT_REF" "VAPID_PRIVATE_JWK=$(cat jwk.txt)" "VAPID_PUBLIC_KEY=$(cat pub.txt)" > /dev/null
+          rm jwk.txt
+          echo "PUBLIC KEY (safe to publish): $(cat pub.txt)"

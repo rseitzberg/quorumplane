@@ -1,3 +1,5 @@
 // Settings for the signed-in app. "defaultProject" is the project used when the address has no
 // ?project=. Change it to "personal" when the personal project is released.
-window.QP = { mode: "app", defaultProject: "demo" };
+// "vapid" holds each project's PUBLIC push key (safe to publish); the private half lives only in
+// that project's function secrets.
+window.QP = { mode: "app", defaultProject: "demo", vapid: { demo: "", personal: "" } };
