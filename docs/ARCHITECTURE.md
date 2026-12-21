@@ -22,3 +22,28 @@ signed-in roles see nothing. Policies are added by later migrations.
 ## Planned
 
 `sprints`, `events`, `proposals`, the rules server, the app, and optional modules.
+
+## Rules layer (Phase 2, part 1)
+
+All bot actions are Postgres functions, callable only by the service role (the rules
+server, added next). The public and signed-in roles cannot call them.
+
+Tools so far: `claim_task`, `release_task`, `heartbeat`, `add_note`, `set_status`,
+`create_task`, `flag_needs_human`, `list_tasks`, `get_task`, plus `expire_stale_claims`.
+There is no function to approve, reject, delete or reprioritise: bots cannot do those things.
+
+Rules in code: a claim is a conditional update (one winner); lease 24 hours for chat
+bots and 4 hours unattended, renewed by `heartbeat`; expiry returns the task to `next`
+and counts one retry; after 2 retries the task is `blocked`; 2 tasks in `doing` per bot;
+a task with open dependencies cannot be claimed; bots act only in their lane projects;
+`doing` goes to `review` or `blocked`; `review` goes to `done` or back to `next` only by
+a reviewer who did not do the work; 3 proposed tasks per bot per day; a paused bot is
+refused everywhere; every write appends to `events`, which cannot be edited.
+Notes are stored as data with a `bot_text` trust label.
+
+### Decisions made without Robert (change any of them from the project chat)
+- Bot identity: one bearer token per bot, only its SHA-256 hash stored in `bots.token_hash`
+  (the design's open item on per-bot identity; the fallback is declared names plus audit).
+- A task is claimable only from `next`, not from `inbox`.
+- A bot sees and acts only on tasks in its lane projects; personal tasks are invisible to bots.
+- `flag_needs_human` creates a personal task owned by `robert`, linked by `source_task`.
