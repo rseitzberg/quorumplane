@@ -89,6 +89,40 @@ sql("update public.bots set paused = false where name = 'e2e-two'");
 const ev = sql("select count(*) from public.events where actor in ('e2e-one','e2e-two') and kind = 'claim'");
 check(Number.parseInt(ev, 10) >= 1, "2.8 claims are recorded with the bot's name");
 
+// 2.2 lease expiry end to end: claim, let the lease run out, task returns to next with one retry
+const T3 = sql("insert into public.tasks (project_id, title, status) values (" + P + ", 'e2e lease test', 'next') returning id").trim().split("\n")[0];
+check(!(await call(one, "claim_task", { task_id: T3 })).isError, "2.2 claim for the lease test");
+sql("update public.tasks set claim_expires = now() - interval '1 minute' where id = '" + T3 + "'");
+await call(two, "list_tasks");
+await call(two, "my_brief");
+const after = sql("select status || ',' || retries from public.tasks where id = '" + T3 + "'").trim();
+check(after === "next,1", "2.2 expired lease returns the task to next with one retry", after);
+
+// 2.4 lane over HTTP: a task in another project is refused
+sql("insert into public.projects (id, name) values ('99999999-0000-0000-0000-000000000001', 'e2e-other') on conflict do nothing");
+sql("insert into public.tasks (id, project_id, title, status) values ('99999999-0000-0000-0000-000000000002', '99999999-0000-0000-0000-000000000001', 'e2e outside lane', 'next') on conflict do nothing");
+check((await call(one, "claim_task", { task_id: "99999999-0000-0000-0000-000000000002" })).text.includes("out_of_lane"), "2.4 out-of-lane claim is refused");
+
+// 2.7 same client key stores one note
+const kt = sql("select id from public.tasks where project_id = " + P + " limit 1").trim();
+await call(one, "add_note", { task_id: kt, text: "repeat me", client_key: "k-e2e-1" });
+await call(one, "add_note", { task_id: kt, text: "repeat me", client_key: "k-e2e-1" });
+const cnt = sql("select count(*) from public.events where kind = 'note' and payload->>'key' = 'k-e2e-1'").trim();
+check(cnt === "1", "2.7 a repeated write with the same key is ignored", cnt);
+
+// 2.10 stale memory edit is refused
+sql("delete from public.memory_notes where key = 'e2e-note'");
+const m0 = await call(one, "write_memory", { key: "e2e-note", content: "v1", if_version: 0 });
+check(!m0.isError, "2.10 new memory note written");
+const rd = await call(two, "read_memory", { key: "e2e-note" });
+check(!(await call(one, "write_memory", { key: "e2e-note", content: "from chat A", if_version: 1 })).isError, "2.10 first writer succeeds");
+check((await call(two, "write_memory", { key: "e2e-note", content: "from chat B", if_version: 1 })).text.includes("stale_version"), "2.10 second write from the same version is refused");
+
+// 2.9 self-test run writes a run row
+const st = sql("select public.run_selftest()::text").trim();
+check(st.includes('"ok": true') || st.includes('"ok":true'), "2.9 self-test run succeeds", st);
+check(Number.parseInt(sql("select count(*) from public.events where kind = 'selftest_run'"), 10) >= 1, "2.9 self-test writes a run row");
+
 // Chief of staff tools
 const cos = "e2e-token-cos";
 check((await call(one, "list_bots")).text.includes("not_chief_of_staff"), "a worker cannot list or manage bots");
