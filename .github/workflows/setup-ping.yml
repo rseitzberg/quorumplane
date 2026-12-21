@@ -1,0 +1,54 @@
+name: Connect the chief of staff ping
+
+# Copies the Grok Bot webhook URL and key from this environment's GitHub secrets
+# (GROK_WEBHOOK_URL, GROK_WEBHOOK_KEY) into the project's function secrets, so the server can ping
+# the chief of staff when something needs the owner. Neither value is printed. Optionally sends
+# one test ping and prints only the HTTP status.
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'demo or personal (personal waits for the owner approval)'
+        required: true
+        default: demo
+      send_test:
+        description: 'true to send one test ping now'
+        required: false
+        default: 'false'
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target }}
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+      HOOK_URL: ${{ secrets.GROK_WEBHOOK_URL }}
+      HOOK_KEY: ${{ secrets.GROK_WEBHOOK_KEY }}
+      SEND_TEST: ${{ inputs.send_test }}
+    steps:
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+      - name: Store the URL and key as function secrets
+        run: |
+          set -euo pipefail
+          if [ -z "$HOOK_URL" ] || [ -z "$HOOK_KEY" ]; then
+            echo "GROK_WEBHOOK_URL and GROK_WEBHOOK_KEY must both be saved as secrets of this environment first."; exit 1
+          fi
+          echo "::add-mask::$HOOK_URL"
+          echo "::add-mask::$HOOK_KEY"
+          supabase secrets set --yes --project-ref "$PROJECT_REF" "GROK_WEBHOOK_URL=$HOOK_URL" "GROK_WEBHOOK_KEY=$HOOK_KEY" > /dev/null
+          echo "Saved. The server will now ping the chief of staff."
+      - name: Send one test ping
+        if: ${{ inputs.send_test == 'true' }}
+        run: |
+          set -euo pipefail
+          code=$(curl -s -o /dev/null -w '%{http_code}' -m 20 -X POST "$HOOK_URL" \
+            -H "Authorization: Bearer $HOOK_KEY" -H 'Content-Type: application/json' \
+            -d '{"event":"needs_you","message":"Something needs you in Quorumplane. (test)","link":"https://rseitzberg.github.io/quorumplane/app/"}')
+          echo "Test ping answered with HTTP $code"
+          case "$code" in 2*) ;; *) exit 1;; esac

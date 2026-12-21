@@ -47,3 +47,15 @@ of Today. Filing a brief sends no notification.
 Any bot with a lane can file a knowledge-base record with `log_entry` (a kind plus JSON data, for
 example `job_log`) and read its lane's records with `list_entries`. Records start unreviewed; only
 the owner can confirm one, from Approvals. Records must never hold customer, site or personal names.
+
+## Pinging the chief of staff (Grok Bot)
+
+When a proposal is filed, a sprint is proposed, or work becomes blocked, the server sends one
+fixed ping ("Something needs you", plus a link to the app) to a Grok Bot webhook routine, which
+notifies the owner's phone. Work that has sat in review over a day is checked when any bot starts
+its day (`my_brief`), at most every six hours. Bursts become one ping per five minutes; failures
+retry twice and the outcome is logged as a `ping` event. No task text is ever sent.
+
+Setup, per project: save `GROK_WEBHOOK_URL` and `GROK_WEBHOOK_KEY` as secrets of the GitHub
+environment (`demo` or `personal`), then run the "Connect the chief of staff ping" workflow.
+The values are never printed or put in the repo.
