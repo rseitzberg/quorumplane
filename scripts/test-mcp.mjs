@@ -14,7 +14,8 @@ sql(`
   insert into public.bots (name, platform, role, lane_projects, token_hash) values
     ('e2e-one', 'claude', 'worker', array[${P}::uuid], encode(extensions.digest('e2e-token-one', 'sha256'), 'hex')),
     ('e2e-two', 'gemini', 'worker', array[${P}::uuid], encode(extensions.digest('e2e-token-two', 'sha256'), 'hex')),
-    ('e2e-rev', 'chatgpt', 'reviewer', array[${P}::uuid], encode(extensions.digest('e2e-token-rev', 'sha256'), 'hex'))
+    ('e2e-rev', 'chatgpt', 'reviewer', array[${P}::uuid], encode(extensions.digest('e2e-token-rev', 'sha256'), 'hex')),
+    ('e2e-cos', 'claude', 'chief_of_staff', '{}', encode(extensions.digest('e2e-token-cos', 'sha256'), 'hex'))
   on conflict (name) do update set paused = false, token_hash = excluded.token_hash;
   insert into public.tasks (id, project_id, title, status) values
     ('e2e00000-0000-4000-8000-000000000001', ${P}, 'E2E race', 'next'),
@@ -87,6 +88,19 @@ sql("update public.bots set paused = false where name = 'e2e-two'");
 // 2.8: who called is recorded
 const ev = sql("select count(*) from public.events where actor in ('e2e-one','e2e-two') and kind = 'claim'");
 check(Number.parseInt(ev, 10) >= 1, "2.8 claims are recorded with the bot's name");
+
+// Chief of staff tools
+const cos = "e2e-token-cos";
+check((await call(one, "list_bots")).text.includes("not_chief_of_staff"), "a worker cannot list or manage bots");
+const listed = (await call(cos, "list_bots")).text;
+check(listed.includes("e2e-two"), "chief of staff lists bots");
+const twoId = sql("select id from public.bots where name = 'e2e-two'").trim();
+check(!(await call(cos, "pause_bot", { bot_id: twoId, paused: true })).isError && (await call(two, "my_brief")).text.includes("bot_paused"), "chief of staff pauses a bot");
+check(!(await call(cos, "pause_bot", { bot_id: twoId, paused: false })).isError && !(await call(two, "my_brief")).isError, "chief of staff resumes it");
+check(!(await call(cos, "update_bot", { bot_id: twoId, role: "scout", lane_projects: [] })).isError && sql("select role from public.bots where id = '" + twoId + "'").trim() === "scout", "chief of staff changes role and lane");
+check((await call(cos, "update_bot", { bot_id: twoId, role: "chief_of_staff" })).isError, "cannot make another chief of staff");
+sql("update public.bots set role = 'worker' where name = 'e2e-two'");
+check(Number.parseInt(sql("select count(*) from public.events where actor = 'e2e-cos' and kind in ('bot_paused','bot_unpaused','bot_updated')"), 10) >= 3, "management actions are logged");
 
 console.log(bad === 0 ? `PASS (${n} checks)` : `FAIL (${bad} of ${n})`);
 process.exit(bad === 0 ? 0 : 1);
