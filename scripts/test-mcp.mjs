@@ -162,7 +162,10 @@ check((await call(cos, "update_task", { task_id: ut, status: "done" })).isError,
 check((await call(one, "submit_daily_brief", { body: "x" })).text.includes("not_chief_of_staff"), "a worker cannot file the daily brief");
 check((await call(cos, "brief_facts")).text.includes("pending_proposals"), "chief of staff gets the brief facts");
 check(!(await call(cos, "submit_daily_brief", { body: "e2e brief" })).isError && sql("select body from public.daily_briefs").trim() === "e2e brief", "chief of staff files the daily brief");
-check((await call(cos, "update_bot", { bot_id: twoId, role: "chief_of_staff" })).isError, "cannot make another chief of staff");
+const mk = await call(cos, "update_bot", { bot_id: twoId, role: "chief_of_staff" });
+check(mk.isError && mk.text.includes("only_owner_makes_chief_of_staff") && mk.text.includes("only the owner"), "cannot make another chief of staff, and the reason is given");
+check((await call(cos, "list_projects")).text.includes('"name"'), "list_projects returns project names");
+check((await call(cos, "list_tasks")).text.includes('"project"'), "list_tasks carries the project name");
 sql("update public.bots set role = 'worker' where name = 'e2e-two'");
 check(Number.parseInt(sql("select count(*) from public.events where actor = 'e2e-cos' and kind in ('bot_paused','bot_unpaused','bot_updated')"), 10) >= 3, "management actions are logged");
 

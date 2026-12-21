@@ -19,10 +19,11 @@ const COLS = ["inbox", "next", "doing", "review", "done"];
 let view = DEMO ? "projects" : "today", editing = null, lastDone = null;
 
 const ICO = { today: "M5 5h14v15H5z M5 10h14 M9 3v4 M15 3v4", tasks: "M12 3a9 9 0 100 18 9 9 0 000-18z M8 12l3 3 5-6", approvals: "M5 13l4 4L19 7",
-  projects: "M3 7h18v12H3z M3 7l2-3h5l2 3", bots: "M5 8h14v10H5z M12 4v4 M9 13h.01 M15 13h.01", dashboards: "M4 20V10 M10 20V4 M16 20v-7 M22 20H2", activity: "M3 12h4l3-8 4 16 3-8h4" };
+  projects: "M3 7h18v12H3z M3 7l2-3h5l2 3", bots: "M5 8h14v10H5z M12 4v4 M9 13h.01 M15 13h.01", dashboards: "M4 20V10 M10 20V4 M16 20v-7 M22 20H2", activity: "M3 12h4l3-8 4 16 3-8h4",
+  settings: "M12 8a4 4 0 100 8 4 4 0 000-8z M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M4.9 19.1L7 17 M17 7l2.1-2.1" };
 const icon = (n) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICO[n]}"/></svg>`;
 const NAV = DEMO ? [["Monitor", ["dashboards"]], ["Manage", ["projects"]]]
-  : [["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["tasks"]], ["Manage", ["projects", "approvals", "bots"]]];
+  : [["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["tasks"]], ["Manage", ["projects", "approvals", "bots", "settings"]]];
 const label = (v) => v[0].toUpperCase() + v.slice(1);
 const setMenu = (open) => { document.body.classList.toggle("menu-open", open); $("menuB")?.setAttribute("aria-expanded", String(open)); };
 
@@ -42,7 +43,7 @@ function shell() {
 
 async function draw() {
   const main = $("main");
-  main.innerHTML = `<p class="mut">Loading…</p>`; main.onclick = null; main.onchange = null;
+  main.innerHTML = `<p class="mut">Loading…</p>`; main.onclick = null; main.onchange = null; main.oninput = null;
   if (view === "today") {
     const [pp, rv, me, io, br] = await Promise.all([
       sb.from("proposals").select("id").eq("status", "pending"),
@@ -121,8 +122,9 @@ async function draw() {
       <label><input id="n_priv" type="checkbox"> Private</label> <button id="n_add">Add</button></div>
       ${groups.filter(([, l]) => l.length).map(([h, l]) => `<h2>${esc(h)} (${l.length})</h2>${l.map(row).join("")}`).join("") || '<p class="mut">Nothing open. Add a task above.</p>'}
       ${done.length ? `<h2>Done this week</h2>${done.map(doneRow).join("")}` : ""}
-      <h2>Projects</h2>${projs.map((x) => `<div class="t">${esc(x.name)} <label><input type="checkbox" data-pp="${x.id}" ${x.private ? "checked" : ""}> Private</label></div>`).join("")}
-      <div class="t"><input id="p_name" placeholder="New project"> <label><input id="p_priv" type="checkbox"> Private</label> <button id="p_add">Create</button></div>`;
+      <h2>Projects</h2>
+      <div class="t"><input id="p_name" placeholder="New project"> <label><input id="p_priv" type="checkbox"> Private</label> <button id="p_add">Create</button></div>
+      ${projs.map((x) => `<div class="t">${esc(x.name)} <label><input type="checkbox" data-pp="${x.id}" ${x.private ? "checked" : ""}> Private</label></div>`).join("")}`;
     const say = (m) => { const el = $("tmsg"); if (el) el.textContent = m; };
     const call = async (fn, args) => { const { data, error } = await sb.rpc(fn, args); if (error) { say(error.message); return null; } return data ?? {}; };
     $("n_title").onkeydown = (e) => { if (e.key === "Enter") $("n_add").click(); };
@@ -145,6 +147,33 @@ async function draw() {
       } else if (d.pp !== undefined && e.target.type === "checkbox") { if (!(await call("owner_set_project_private", { p_id: d.pp, p_private: e.target.checked }))) e.target.checked = !e.target.checked;
       } else if (e.target.id === "p_add") { if (v("p_name")?.trim() && await call("owner_add_project", { p_name: v("p_name"), p_private: $("p_priv").checked })) draw(); }
     };
+  } else if (view === "settings") {
+    const T = window.QPtheme, hexOk = (v) => /^#[0-9a-f]{6}$/i.test(v);
+    const seg = (items, cur, attr) => `<div class="seg" role="group">${items.map(([v, l]) => `<button ${attr}="${v}" aria-pressed="${cur === v}">${l}</button>`).join("")}</div>`;
+    const draws = () => {
+      const L = T.get(), sw = (c) => `<span class="sw"><i style="background:${c[0]};box-shadow:inset 0 0 0 1px rgba(128,128,128,.4)"></i><i style="background:${c[1]}"></i><i style="background:${c[2]}"></i></span>`;
+      const dark = T.isDark();
+      const cards = Object.entries(T.PALS).map(([k, p]) => `<button class="sch" data-scheme="${k}" aria-pressed="${L.scheme === k}">${sw(p[dark ? "dark" : "light"])}<b>${p.name}</b>${k === "inkblue" ? '<span class="mut">Default</span>' : ""}</button>`).join("")
+        + `<button class="sch" data-scheme="custom" aria-pressed="${L.scheme === "custom"}">${sw([dark ? "#12151b" : "#f8f9fb", T.resolve(L, dark ? "dark" : "light").go, T.resolve(L, dark ? "dark" : "light").no])}<b>Custom</b><span class="mut">Pick your own</span></button>`;
+      const row = (m, name) => { const r = T.resolve(L, m), c = L.custom[m];
+        const note = (adj, ratio, what) => adj ? `<span class="warn">${what} was too faint to read (${ratio.toFixed(1)}:1), so it is shown a little ${m === "dark" ? "lighter" : "darker"}.</span>` : `<span class="mut">${what}: ${ratio.toFixed(1)}:1 contrast, readable.</span>`;
+        return `<div class="t"><b>${name}</b>
+          <div class="pick"><label>Go (buttons, links, done) <input type="color" data-c="${m}.go" value="${c.go}"></label>${note(r.goAdjusted, r.goRatio, "Go")}</div>
+          <div class="pick"><label>No (refuse, blocked, warnings) <input type="color" data-c="${m}.no" value="${c.no}"></label>${note(r.noAdjusted, r.noRatio, "No")}</div></div>`; };
+      main.innerHTML = `<h1>Settings</h1><h2>Appearance</h2>${seg([["auto", "Match device"], ["light", "Light"], ["dark", "Dark"]], L.mode, "data-mode")}
+        <h2>Color scheme</h2><div class="schemes">${cards}</div>
+        ${L.scheme === "custom" ? `<h2>Your colors</h2><p class="mut">Pick a Go and a No color for light mode and for dark mode. Backgrounds and text stay as they are, and a color that is hard to read is adjusted automatically.</p>${row("light", "Light mode")}${row("dark", "Dark mode")}<p><button data-reset="1">Back to Ink blue</button></p>` : ""}
+        <h2>Preview</h2><div class="t"><b>Pay the sample invoice</b><small>Asked by a demo bot</small><p><button data-a="1">Approve</button> <button data-a="0">Reject</button> <span class="pill">Go pill</span></p></div>
+        <p class="mut" id="smsg">${window.__ownerSynced ? "Saved on this device and on your other devices." : "Saved on this device. Sign in as the owner to have it follow you to other devices."}</p>`;
+    };
+    draws();
+    main.onclick = (e) => { const d = e.target.closest("button")?.dataset ?? {};
+      if (d.mode) T.set({ mode: d.mode }); else if (d.scheme) T.set({ scheme: d.scheme }); else if (d.reset) T.set({ scheme: "inkblue" }); else return; draws(); };
+    main.oninput = (e) => { const c = e.target.dataset?.c; if (!c || !hexOk(e.target.value)) return;
+      const [m, k] = c.split("."), L = T.get(); L.custom[m][k] = e.target.value; T.set({ custom: L.custom });
+      const r = T.resolve(T.get(), m), el = e.target.closest(".pick").querySelector("span");
+      const adj = k === "go" ? r.goAdjusted : r.noAdjusted, ratio = k === "go" ? r.goRatio : r.noRatio, what = k === "go" ? "Go" : "No";
+      el.className = adj ? "warn" : "mut"; el.textContent = adj ? `${what} was too faint to read (${ratio.toFixed(1)}:1), so it is shown a little ${m === "dark" ? "lighter" : "darker"}.` : `${what}: ${ratio.toFixed(1)}:1 contrast, readable.`; };
   } else if (view === "approvals") {
     const r = await sb.from("proposals").select("id,bot,title,body,kind,preview_url,status,created_at,decided_at").order("created_at", { ascending: false }).limit(40);
     if (r.error) return (main.innerHTML = `<p class="mut">Approvals are visible after you sign in as the owner.</p>`);
@@ -234,6 +263,19 @@ async function draw() {
   }
 }
 
+// The look follows the owner across devices: saved to their account, loaded when they sign in.
+async function syncLook() {
+  try {
+    const { data, error } = await sb.rpc("owner_get_prefs");
+    if (error) return;               // not the owner: the look stays on this device
+    window.__ownerSynced = true;
+    const T = window.QPtheme;
+    if (data && Object.keys(data).length) T.set(data, true);
+    else if (!T.isDefault()) await sb.rpc("owner_set_prefs", { p_prefs: T.get() });
+    let timer; T.onSave = (look) => { clearTimeout(timer); timer = setTimeout(async () => { await sb.rpc("owner_set_prefs", { p_prefs: look }); }, 600); };
+  } catch { /* offline: keep the local look */ }
+}
+
 async function auth() {
   const { data: { session } } = await sb.auth.getSession();
   if (DEMO) { $("who").textContent = "Public read-only demo with fictional data"; return session; }
@@ -255,6 +297,7 @@ async function auth() {
   shell();
   const session = await auth();
   if (!DEMO && !session) return;   // signed out: the sign-in form is all there is, and no data is requested
+  if (!DEMO) await syncLook();
   nav(); draw();
   if (!DEMO && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 })();

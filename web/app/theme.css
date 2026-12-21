@@ -1,15 +1,16 @@
 /* Shared look for the app and the demo. Three layers, so a redesign touches one place:
-   1. tokens: the colors, per palette and per mode (light/dark)  <- the palette is one line, `palette` in config.js
+   1. tokens: the colors, per palette and per mode (light/dark). Ink blue is the default; the choice is made in Settings
+      (or `palette` in config.js sets the first-load default). A custom scheme is written inline by theme.js
    2. aliases: the older names the screens still use (--bg, --mut, --ok, --bad)
    3. components: shell (sidebar / slide-over menu), buttons, fields, cards, rows
    Mode is set on <html data-theme="light|dark"> by theme.js; palette on <html data-palette>. */
 :root{--r:8px;--side:224px}
-/* palette: Sage (original near-black and off-white with green; dark mode softens green and red) */
-:root,:root[data-palette=sage]{--ink:#1b1b1b;--paper:#fafaf7;--card:#fff;--line:#e4e4de;--mute:#5f5f5a;--chip:#efefea;--go:#1a7f37;--goink:#fff;--alert:#b00020;--warn:#b45309}
-:root[data-palette=sage][data-theme=dark]{--ink:#ecece8;--paper:#151615;--card:#1e201f;--line:#313431;--mute:#a6a9a4;--chip:#272a28;--go:#8cc6a0;--goink:#0e1a12;--alert:#e2a097;--warn:#ddaa6a}
 /* palette: Ink blue (blue means go, rust means no; no red/green pair) */
-:root[data-palette=inkblue]{--ink:#14181f;--paper:#f8f9fb;--card:#fff;--line:#e1e5ec;--mute:#596270;--chip:#edf0f5;--go:#2456d6;--goink:#fff;--alert:#a8442a;--warn:#9a5b00}
+:root,:root[data-palette=inkblue]{--ink:#14181f;--paper:#f8f9fb;--card:#fff;--line:#e1e5ec;--mute:#596270;--chip:#edf0f5;--go:#2456d6;--goink:#fff;--alert:#a8442a;--warn:#9a5b00}
 :root[data-palette=inkblue][data-theme=dark]{--ink:#e7eaf0;--paper:#12151b;--card:#1a1f27;--line:#2b323d;--mute:#9aa3b2;--chip:#232a34;--go:#8caaf5;--goink:#0e1626;--alert:#e5a58f;--warn:#d9ae62}
+/* palette: Sage (near-black and off-white with green; dark mode softens green and red) */
+:root[data-palette=sage]{--ink:#1b1b1b;--paper:#fafaf7;--card:#fff;--line:#e4e4de;--mute:#5f5f5a;--chip:#efefea;--go:#1a7f37;--goink:#fff;--alert:#b00020;--warn:#b45309}
+:root[data-palette=sage][data-theme=dark]{--ink:#ecece8;--paper:#151615;--card:#1e201f;--line:#313431;--mute:#a6a9a4;--chip:#272a28;--go:#8cc6a0;--goink:#0e1a12;--alert:#e2a097;--warn:#ddaa6a}
 /* palette: Teal on sand (warm paper and teal) */
 :root[data-palette=teal]{--ink:#231f1a;--paper:#faf6f0;--card:#fffdf9;--line:#e8e0d4;--mute:#675f54;--chip:#f0e9dd;--go:#0f766e;--goink:#fff;--alert:#b4472a;--warn:#a8620a}
 :root[data-palette=teal][data-theme=dark]{--ink:#efe9df;--paper:#171512;--card:#201d19;--line:#35302a;--mute:#aaa195;--chip:#2a2621;--go:#6fc1b5;--goink:#0c1a18;--alert:#e6a184;--warn:#ddb06a}
@@ -91,3 +92,16 @@ th{font-size:.75rem;letter-spacing:.06em;text-transform:uppercase;color:var(--mu
 #signin{max-width:20rem;margin:2rem auto;text-align:center;width:100%}
 #signin input,#signin button{display:block;width:100%;margin:.5rem 0}
 #signin img{border-radius:22%;display:block;margin:0 auto 1rem}
+
+/* settings */
+.seg{display:inline-flex;padding:3px;border-radius:10px;background:var(--chip);gap:2px;flex-wrap:wrap}
+main .seg button{border:0;background:none;color:var(--mute);min-height:40px;padding:0 16px}
+main .seg button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
+.schemes{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5rem,1fr));gap:.6rem;max-width:44rem}
+main .sch{display:flex;flex-direction:column;align-items:flex-start;gap:.35rem;padding:.8rem;min-height:5.5rem;text-align:left}
+main .sch[aria-pressed=true]{border:2px solid var(--go)}
+.sw{display:flex}.sw i{width:22px;height:30px;display:block}.sw i:first-child{border-radius:6px 0 0 6px}.sw i:last-child{border-radius:0 6px 6px 0}
+.pick{display:flex;flex-wrap:wrap;gap:.3rem .8rem;align-items:center;margin:.4rem 0}
+.pick label{display:flex;align-items:center;gap:.6rem}
+input[type=color]{padding:2px;width:3.2rem;min-height:40px;cursor:pointer}
+.warn{color:var(--warn);font-size:.85rem;font-weight:600}

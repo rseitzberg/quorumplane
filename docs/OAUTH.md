@@ -44,6 +44,12 @@ platform, role, lane, unattended, caps) and `pause_bot`. Every use is logged. It
 another chief of staff, approve proposals or touch tasks. The first chief of staff is set once
 in the SQL editor: `update public.bots set role = 'chief_of_staff' where name = '<its name>';`
 
+**Tool lists are cached.** Every bot is offered the same tool list; the server enforces the role when a tool is
+called. A platform that connected before a tool existed keeps its old list until the connector is refreshed
+(remove the connector and add it again, or use the platform's refresh). `list_projects` returns project names
+(never private or recovery); `list_tasks` and `my_brief` tasks carry the project name. Refusals name the reason,
+for example `only_owner_makes_chief_of_staff`.
+
 The chief of staff also has `brief_facts` (counts and short lists) and `submit_daily_brief`
 (plain text, one per day, filing again replaces it). The owner reads the latest brief at the top
 of Today. Filing a brief sends no notification.
