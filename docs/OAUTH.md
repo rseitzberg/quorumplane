@@ -39,3 +39,7 @@ A bot with role `chief_of_staff` has three extra tools: `list_bots`, `update_bot
 platform, role, lane, unattended, caps) and `pause_bot`. Every use is logged. It cannot create
 another chief of staff, approve proposals or touch tasks. The first chief of staff is set once
 in the SQL editor: `update public.bots set role = 'chief_of_staff' where name = '<its name>';`
+
+The chief of staff also has `brief_facts` (counts and short lists) and `submit_daily_brief`
+(plain text, one per day, filing again replaces it). The owner reads the latest brief at the top
+of Today. Filing a brief sends no notification.
