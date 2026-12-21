@@ -2,7 +2,8 @@ name: Release to personal project
 
 # Pushing a tag like v0.1.0 starts this workflow, which then WAITS for the
 # owner's approval (the "personal" environment has required reviewers).
-# After approval: encrypted backup first, then apply the new migrations.
+# After approval: encrypted backup first (into a PRIVATE bucket in the same project, never a
+# public workflow download), then apply the new migrations.
 # Secrets live in the "personal" environment, so they are only available
 # to this job after approval.
 #
@@ -46,21 +47,17 @@ jobs:
       - name: Link the personal project
         run: supabase link --project-ref "$PROJECT_REF"
 
-      - name: Back up before changing anything (encrypted)
+      - name: Back up before changing anything (encrypted, private bucket)
         run: |
-          supabase db dump --remote -f backup-schema.sql
-          supabase db dump --remote --data-only -f backup-data.sql
-          tar czf backup.tgz backup-schema.sql backup-data.sql
-          printf '%s' "$BACKUP_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback \
-            --passphrase-fd 0 --symmetric --cipher-algo AES256 -o backup.tgz.gpg backup.tgz
-          rm -f backup-schema.sql backup-data.sql backup.tgz
-
-      - name: Keep the encrypted backup for 30 days
-        uses: actions/upload-artifact@v4
-        with:
-          name: backup-${{ github.ref_name }}
-          path: backup.tgz.gpg
-          retention-days: 30
+          set -euo pipefail
+          [[ "$PROJECT_REF" =~ ^[a-z0-9]{20}$ ]] || { echo "unexpected project ref"; exit 1; }
+          keys=$(supabase projects api-keys --project-ref "$PROJECT_REF" -o json)
+          key=$(printf '%s' "$keys" | node -e '
+            const k = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            const f = k.find((x) => x.name === "service_role") ?? k.find((x) => x.type === "secret");
+            if (!f) process.exit(1); console.log(f.api_key);')
+          echo "::add-mask::$key"
+          SUPABASE_URL="https://$PROJECT_REF.supabase.co" SERVICE_KEY="$key" DUMP_FLAG=--remote ./scripts/backup.sh
 
       - name: Apply new migrations
         run: supabase db push --remote --yes

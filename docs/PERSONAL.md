@@ -17,5 +17,16 @@ Order matters. Nothing here puts demo data or public read access on the personal
 5. Set `defaultProject` to `personal` in `web/app/config.js` and connect each bot to
    `https://<personal ref>.supabase.co/functions/v1/mcp`.
 
-The backup is uploaded as a workflow artifact for 30 days. It is encrypted with the
-`BACKUP_PASSPHRASE` secret, so use a long random passphrase (20 or more characters).
+Backups: before each release the workflow dumps the database, encrypts it with the
+`BACKUP_PASSPHRASE` secret (AES-256) and stores it in a private bucket called `backups` in the
+same project. Copies older than 30 days are deleted, always keeping the newest three. It is
+never a workflow artifact, because this repository is public.
+
+Trade-off: the backup sits beside the data it protects, so it helps against a bad migration or a
+mistake, not against losing the project or the Supabase account. For that, download a copy now
+and then from the dashboard (Storage, backups) to somewhere private, or add a private GitHub
+repository as an off-site target later.
+
+To restore, run `scripts/restore.sh <file name>` with `SUPABASE_URL`, `SERVICE_KEY`,
+`BACKUP_PASSPHRASE` and `DB_URL` set, into an empty project first. It was tested on 2026-12-21
+against a local copy: 49 sample tasks went in and the same 49 came back.
