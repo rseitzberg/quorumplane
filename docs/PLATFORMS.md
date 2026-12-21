@@ -9,7 +9,7 @@ treat the table as confirmed.
 
 | Platform | How it connects | Last checked |
 | --- | --- | --- |
-| Claude | Custom connector with the server URL. Whether a custom connector can send a static bearer header is **unconfirmed**; the design lists this as an open item | not yet |
+| Claude | Custom connector with the server URL. OAuth with dynamic client registration is supported (per Claude docs, Dec 2026); static header auth is beta for a limited set of organizations only, so OAuth is the main path. **Not yet tested against a real Claude connector** | not yet |
 | ChatGPT | not yet | not yet |
 | Gemini | not yet | not yet |
 | Grok | not yet | not yet |

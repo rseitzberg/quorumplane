@@ -1,0 +1,34 @@
+# Connecting bots with OAuth (no tokens to paste)
+
+A bot platform that supports OAuth with dynamic client registration only needs the server
+URL. The first connection registers the bot, you approve it once on the consent page, and
+the rules server creates the bot on its first call.
+
+How it works:
+1. The platform calls the rules server without a token and gets `401` plus a pointer to the
+   protected-resource metadata (`/.well-known/oauth-protected-resource` under the function).
+2. The metadata names Supabase Auth as the authorization server. The platform registers
+   itself (`/auth/v1/oauth/clients/register`), sends you to `web/oauth/consent.html`, and
+   gets a token with PKCE.
+3. The rules server checks the token signature against the project's published keys, maps
+   its `client_id` to a bot (creating one named after the client on first use), and the
+   user must be an owner. A new bot is a worker with **no lane and no powers** until you or
+   the chief of staff assign one.
+
+Bearer tokens (see SETUP.md) still work and stay as the fallback.
+
+One-time setup per Supabase project (dashboard, no secrets involved):
+1. Authentication > Sign In / Providers: turn **off** "Allow new users to sign up".
+2. Authentication > Users > Add user: your own email and a password (the only user).
+3. Authentication > OAuth Server: enable it and turn on dynamic client registration; set
+   the authorization path to the consent page.
+4. Authentication > URL Configuration: set Site URL to where `web/` is hosted.
+
+Trust on first use: the first user to approve a bot becomes the owner; any other user's
+approvals are refused, which is why sign-ups must be off.
+
+Tested locally and in CI: `scripts/test-oauth.mjs` (registration, consent, PKCE token,
+first-use enrolment, tampered token, wrong redirect, non-owner).
+
+**Unconfirmed:** that Claude's real connector flow completes against Supabase's discovery
+paths (its metadata lives under `/auth/v1/.well-known/`), and ChatGPT/Gemini support.

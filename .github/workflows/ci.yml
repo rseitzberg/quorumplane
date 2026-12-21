@@ -19,7 +19,7 @@ jobs:
           version: 3.7.0
 
       - name: Start local Supabase (database only)
-        run: supabase start -x gotrue,realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+        run: supabase start -x realtime,storage-api,imgproxy,kong,mailpit,postgrest,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
 
       - name: Reset database (apply migrations and seed)
         run: supabase db reset
@@ -37,11 +37,12 @@ jobs:
           version: 3.7.0
 
       - name: Start local Supabase (database, API gateway and functions)
-        run: supabase start -x gotrue,realtime,storage-api,imgproxy,mailpit,studio,logflare,vector,supavisor,postgres-meta
+        run: supabase start -x realtime,storage-api,imgproxy,mailpit,studio,logflare,vector,supavisor,postgres-meta
 
       - name: Serve the rules server
         run: |
-          nohup supabase functions serve --no-verify-jwt > functions.log 2>&1 &
+          echo PUBLIC_URL=http://127.0.0.1:54321 > functions.env
+          nohup supabase functions serve --no-verify-jwt --env-file functions.env > functions.log 2>&1 &
           for i in $(seq 1 60); do
             code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:54321/functions/v1/mcp || true)
             [ "$code" = "401" ] && exit 0
@@ -51,3 +52,9 @@ jobs:
 
       - name: Run the rules server checks
         run: node scripts/test-mcp.mjs
+
+      - name: Run the OAuth enrollment checks
+        run: |
+          eval "$(supabase status -o env | sed 's/^/export /')"
+          export SERVICE_KEY="$SERVICE_ROLE_KEY"
+          node scripts/test-oauth.mjs
