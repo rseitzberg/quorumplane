@@ -2,4 +2,4 @@
 // ?project=. Change it to "personal" when the personal project is released.
 // "vapid" holds each project's PUBLIC push key (safe to publish); the private half lives only in
 // that project's function secrets.
-window.QP = { mode: "app", defaultProject: "demo", vapid: { demo: "", personal: "" } };
+window.QP = { mode: "app", defaultProject: "demo", vapid: { demo: "BEUvxnKLE_DVkpYpyiK9hXCGaCna2ELnD8PmYHWNKOysD_ckywW8G0XusnuNixVgsRdsSMK1Jx928punRrkl0oY", personal: "" } };
