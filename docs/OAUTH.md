@@ -32,3 +32,10 @@ first-use enrolment, tampered token, wrong redirect, non-owner).
 
 **Unconfirmed:** that Claude's real connector flow completes against Supabase's discovery
 paths (its metadata lives under `/auth/v1/.well-known/`), and ChatGPT/Gemini support.
+
+## Managing bots afterwards (chief of staff)
+
+A bot with role `chief_of_staff` has three extra tools: `list_bots`, `update_bot` (name,
+platform, role, lane, unattended, caps) and `pause_bot`. Every use is logged. It cannot create
+another chief of staff, approve proposals or touch tasks. The first chief of staff is set once
+in the SQL editor: `update public.bots set role = 'chief_of_staff' where name = '<its name>';`
