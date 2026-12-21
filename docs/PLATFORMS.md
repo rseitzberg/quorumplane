@@ -9,7 +9,11 @@ treat the table as confirmed.
 
 | Platform | How it connects | Last checked |
 | --- | --- | --- |
-| Claude | Custom connector with the server URL. OAuth with dynamic client registration is supported (per Claude docs, Dec 2026); static header auth is beta for a limited set of organizations only, so OAuth is the main path. **Not yet tested against a real Claude connector** | not yet |
-| ChatGPT | not yet | not yet |
-| Gemini | not yet | not yet |
-| Grok | not yet | not yet |
+| Claude | Custom connector with the server URL, OAuth with dynamic client registration. **Tested: works end to end on the demo (2026-12-21).** Static header auth is beta for a limited set of organizations only | 2026-12-21 |
+| ChatGPT | chatgpt.com/plugins, plus, **Add custom MCP server**, enter the URL, choose OAuth. Supports DCR and Client ID Metadata Documents, streaming HTTP and SSE. Write tools ask for confirmation unless marked read-only. Plans and regions are not stated in the docs. **Untested** | 2026-12-21 |
+| Gemini | gemini.google.com on a computer, Settings, Connected Apps, Add a custom app, enter the URL (DCR needed, else enter credentials). US only, 18+, personal Google account, English only, web app to set up and then also works on mobile. Forum reports of OAuth stopping after the callback exist. **Untested** | 2026-12-21 |
+| Grok | grok.com/connectors, New Connector, Custom, enter the URL. The page does not say which auth methods are supported. Server must be public. **Untested** | 2026-12-21 |
+
+Sources: OpenAI developer mode guide, Google Gemini help (custom apps), Grok connectors docs.
+Our OAuth metadata lives under the Supabase auth address, so each platform's discovery needs a
+real test before this table is trusted.
