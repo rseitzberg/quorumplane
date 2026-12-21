@@ -47,6 +47,6 @@ jobs:
           '
           echo "::add-mask::$(cat jwk.txt)"
           echo "::add-mask::$(node -e 'console.log(JSON.parse(require("fs").readFileSync("jwk.txt")).d)')"
-          supabase secrets set --project-ref "$PROJECT_REF" "VAPID_PRIVATE_JWK=$(cat jwk.txt)" "VAPID_PUBLIC_KEY=$(cat pub.txt)" > /dev/null
+          supabase secrets set --yes --project-ref "$PROJECT_REF" "VAPID_PRIVATE_JWK=$(cat jwk.txt)" "VAPID_PUBLIC_KEY=$(cat pub.txt)" > /dev/null
           rm jwk.txt
           echo "PUBLIC KEY (safe to publish): $(cat pub.txt)"
