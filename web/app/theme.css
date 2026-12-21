@@ -67,8 +67,8 @@ button,input,select,textarea{font:inherit;color:var(--ink)}
 input,select,textarea{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.5rem .6rem;min-height:40px;max-width:100%}
 input[type=checkbox]{min-height:0;width:1.1rem;height:1.1rem;accent-color:var(--go);vertical-align:-.15rem}
 textarea{width:100%}
-main button{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.45rem .85rem;min-height:40px;cursor:pointer;font-weight:600}
-main button:hover{border-color:var(--mute)}
+main button,#login button{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.45rem .85rem;min-height:40px;cursor:pointer;font-weight:600}
+main button:hover,#login button:hover{border-color:var(--mute)}
 main button[data-a="1"],#push,#n_add,#p_add,#go{background:var(--go);border-color:var(--go);color:var(--goink)}
 main button[data-a="0"]{border-color:var(--alert);color:var(--alert)}
 main button[data-c]{width:44px;height:44px;border-radius:50%;padding:0;font-size:1.2rem;line-height:1;color:var(--mute);float:left;margin:-.25rem .5rem 0 -.4rem;border-width:2px}
