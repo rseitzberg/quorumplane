@@ -34,5 +34,13 @@ language sql security definer set search_path = '' as $$
   values ('system', 'ping', jsonb_build_object('channel', p_channel, 'ok', p_ok, 'status', p_status, 'attempts', p_attempts))
 $$;
 
-revoke all on function public.notify_claim(text, integer), public.review_overdue(), public.notify_log(text, boolean, integer, integer) from public, anon, authenticated;
-grant execute on function public.notify_claim(text, integer), public.review_overdue(), public.notify_log(text, boolean, integer, integer) to service_role;
+-- Project name and task title for a ping (either id may be null).
+create function public.ping_context(p_task uuid, p_project uuid) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object(
+    'project', (select pr.name from public.projects pr where pr.id = coalesce(p_project, (select t.project_id from public.tasks t where t.id = p_task))),
+    'title', (select t.title from public.tasks t where t.id = p_task))
+$$;
+
+revoke all on function public.notify_claim(text, integer), public.review_overdue(), public.notify_log(text, boolean, integer, integer), public.ping_context(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.notify_claim(text, integer), public.review_overdue(), public.notify_log(text, boolean, integer, integer), public.ping_context(uuid, uuid) to service_role;
