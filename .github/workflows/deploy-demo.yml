@@ -36,7 +36,7 @@ jobs:
         run: supabase link --project-ref "$PROJECT_REF"
 
       - name: Apply new migrations
-        run: supabase db push --yes
+        run: supabase db push --remote --yes
 
       - name: Load fictional seed data (safe to repeat)
         run: supabase db query --remote --yes -f supabase/seed.sql
