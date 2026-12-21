@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" fill="#14181a"/>
+  <!-- Q: a ring with a short diagonal tail; the green dot is the agreement (the quorum) -->
+  <circle cx="512" cy="494" r="236" fill="none" stroke="#fafaf7" stroke-width="64"/>
+  <line x1="610" y1="602" x2="738" y2="730" stroke="#fafaf7" stroke-width="64" stroke-linecap="round"/>
+  <circle cx="512" cy="494" r="62" fill="#3fb950"/>
+</svg>
