@@ -17,3 +17,13 @@ treat the table as confirmed.
 Sources: OpenAI developer mode guide, Google Gemini help (custom apps), Grok connectors docs.
 Our OAuth metadata lives under the Supabase auth address, so each platform's discovery needs a
 real test before this table is trusted.
+
+## Grok Bot (notifications and connector)
+
+- Tested 2026-12-21: a Grok Bot webhook routine that is posted to with `Authorization: Bearer <key>`
+  (JSON body) does trigger a phone notification. The test ping reached both an iPhone and an iPad.
+  This is how the server alerts the owner when push is unavailable (see docs/OAUTH.md).
+- Grok Bot's custom connector form (per its docs, desktop app: Connect apps, Add a custom connector,
+  Remote HTTPS) takes a server URL, optional HTTP headers and an optional OAuth Client ID. Whether
+  it registers itself with our server without a Client ID is **untested**; the Grok Build MCP docs
+  say dynamic client registration is supported, but they do not cover Grok Bot.
