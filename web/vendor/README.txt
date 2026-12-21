@@ -1,0 +1,1 @@
+supabase-js 2.121.0 (MIT), vendored so no third-party host serves code to the sign-in pages.

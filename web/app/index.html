@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Quorumplane</title>
+<style>
+ :root{--bg:#fafaf7;--ink:#1b1b1b;--mut:#666;--card:#fff;--line:#e3e3dc;--ok:#1a7f37;--warn:#b45309;--bad:#b00020}
+ @media(prefers-color-scheme:dark){:root{--bg:#161616;--ink:#eee;--mut:#aaa;--card:#222;--line:#383838}}
+ body{margin:0;font:16px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+ header{display:flex;gap:.5rem;align-items:center;padding:.6rem .8rem;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);flex-wrap:wrap}
+ header b{margin-right:auto} nav button{font:inherit;padding:.35rem .7rem;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:6px}
+ nav button[aria-current=true]{background:var(--ink);color:var(--bg)}
+ main{padding:.8rem;max-width:80rem;margin:auto}
+ h2{margin:1.2rem 0 .3rem;font-size:1.05rem} .mut{color:var(--mut);font-size:.85rem}
+ .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(10.5rem,1fr));gap:.5rem}
+ .col{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.4rem;min-height:3rem}
+ .col h3{margin:.1rem 0 .3rem;font-size:.8rem;text-transform:uppercase;color:var(--mut)}
+ .t{border:1px solid var(--line);border-radius:6px;padding:.3rem .45rem;margin:.3rem 0;font-size:.9rem;background:var(--bg)}
+ .t.blocked{border-color:var(--bad);border-width:2px} .t small{display:block;color:var(--mut)}
+ table{border-collapse:collapse;width:100%;background:var(--card)} td,th{border:1px solid var(--line);padding:.35rem .5rem;text-align:left;font-size:.88rem}
+ .pill{border-radius:99px;padding:0 .5rem;font-size:.78rem;border:1px solid var(--line)} .paused{color:var(--bad)}
+ #login{display:flex;gap:.4rem;flex-wrap:wrap} #login input{font:inherit;padding:.3rem .5rem;width:10rem}
+</style></head><body>
+<header><b>Quorumplane</b><nav id="nav"></nav><span id="who" class="mut"></span><span id="login"></span></header>
+<main id="main"><p class="mut">Loading…</p></main>
+<script src="../vendor/supabase-js-2.121.0.js"></script>
+<script type="module">
+// Monitoring screen. Reads only; every query draws as soon as it returns. Uses the project's
+// public URL and publishable key. Logged out: only what the project makes public (the demo).
+const { createClient } = window.supabase;
+const PROJECTS = {
+  demo: ["https://tjyhrwoqlwvnmgggckqd.supabase.co", "sb_publishable_z3DPw4_lxLtSmxI88DEfRg_1W7PUOvE"],
+  personal: ["https://grwryedteipeouqeiqho.supabase.co", "sb_publishable_JCP1FQexcjDoCGLp7g7vTA_2-jZoZqd"],
+};
+const which = new URLSearchParams(location.search).get("project") ?? "demo";
+const [url, key] = PROJECTS[which] ?? PROJECTS.demo;
+const sb = createClient(url, key);
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const ago = (t) => { if (!t) return "never"; const m = Math.round((Date.now() - new Date(t)) / 60000);
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+const COLS = ["inbox", "next", "doing", "review", "done"];
+let view = "projects";
+
+function nav() {
+  $("nav").innerHTML = ["projects", "bots", "activity"].map((v) =>
+    `<button data-v="${v}" aria-current="${v === view}">${v[0].toUpperCase() + v.slice(1)}</button>`).join("");
+  $("nav").onclick = (e) => { const v = e.target.dataset?.v; if (v) { view = v; nav(); draw(); } };
+}
+
+async function draw() {
+  const main = $("main");
+  main.innerHTML = `<p class="mut">Loading…</p>`;
+  if (view === "projects") {
+    const pq = sb.from("projects").select("id,name,state,goal").order("name");
+    const tq = sb.from("tasks").select("id,project_id,title,status,claimed_by,claim_expires,owner,level").neq("status", "dropped").order("updated_at", { ascending: false }).limit(300);
+    const [pr, tr] = await Promise.all([pq, tq]);
+    if (pr.error || tr.error) return (main.innerHTML = `<p class="mut">Nothing to show. Sign in if this project is private.</p>`);
+    if (!pr.data.length) return (main.innerHTML = `<p class="mut">Nothing to show. Sign in if this project is private.</p>`);
+    main.innerHTML = pr.data.map((p) => {
+      const ts = tr.data.filter((t) => t.project_id === p.id);
+      const done = ts.filter((t) => t.status === "done").length;
+      const blocked = ts.filter((t) => t.status === "blocked");
+      return `<h2>${esc(p.name)} <span class="pill">${esc(p.state)}</span></h2>
+        <div class="mut">${esc(p.goal)} · ${done}/${ts.length} done${blocked.length ? ` · <b style="color:var(--bad)">${blocked.length} blocked</b>` : ""}</div>
+        <div class="cols">${COLS.map((c) => `<div class="col"><h3>${c} ${ts.filter((t) => t.status === c).length || ""}</h3>${
+          ts.filter((t) => t.status === c).map((t) => `<div class="t"><b>${esc(t.title)}</b>${t.claimed_by ? `<small>${esc(t.claimed_by)} · lease ${ago(t.claim_expires).replace("ago", "left")}</small>` : ""}</div>`).join("")}</div>`).join("")}
+        </div>${blocked.length ? `<div class="cols">${blocked.map((t) => `<div class="t blocked"><b>${esc(t.title)}</b><small>blocked</small></div>`).join("")}</div>` : ""}`;
+    }).join("");
+  } else if (view === "bots") {
+    const r = await sb.from("bots").select("name,platform,role,paused,last_seen,doing_cap,lane_projects").order("name");
+    if (r.error || !r.data.length) return (main.innerHTML = `<p class="mut">Bots are visible after you sign in as the owner.</p>`);
+    const held = await sb.from("tasks").select("claimed_by").eq("status", "doing");
+    const n = {}; (held.data ?? []).forEach((t) => (n[t.claimed_by] = (n[t.claimed_by] ?? 0) + 1));
+    main.innerHTML = `<table><tr><th>Bot</th><th>Role</th><th>Holding</th><th>Last seen</th><th></th></tr>${r.data.map((b) =>
+      `<tr><td>${esc(b.name)}<div class="mut">${esc(b.platform)} · ${b.lane_projects.length} lane project(s)</div></td><td>${esc(b.role)}</td>
+       <td>${n[b.name] ?? 0} / ${b.doing_cap}</td><td>${ago(b.last_seen)}</td><td>${b.paused ? '<span class="paused">paused</span>' : ""}</td></tr>`).join("")}</table>`;
+  } else {
+    const r = await sb.from("events").select("at,actor,kind,payload").order("id", { ascending: false }).limit(60);
+    if (r.error || !r.data.length) return (main.innerHTML = `<p class="mut">Activity is visible after you sign in as the owner.</p>`);
+    main.innerHTML = `<table><tr><th>When</th><th>Who</th><th>What</th></tr>${r.data.map((e) =>
+      `<tr><td>${ago(e.at)}</td><td>${esc(e.actor)}</td><td>${esc(e.kind)}</td></tr>`).join("")}</table>`;
+  }
+}
+
+async function auth() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (session) {
+    $("who").textContent = session.user.email;
+    $("login").innerHTML = `<button id="out">Sign out</button>`;
+    $("out").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+  } else {
+    $("login").innerHTML = `<input id="e" type="email" placeholder="Email" autocomplete="username"><input id="p" type="password" placeholder="Password" autocomplete="current-password"><button id="go">Sign in</button>`;
+    $("go").onclick = async () => { const { error } = await sb.auth.signInWithPassword({ email: $("e").value, password: $("p").value }); if (error) $("who").textContent = error.message; else location.reload(); };
+  }
+}
+nav(); auth(); draw();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script></body></html>
