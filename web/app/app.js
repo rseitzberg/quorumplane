@@ -28,11 +28,11 @@ async function draw() {
   const main = $("main");
   main.innerHTML = `<p class="mut">Loading…</p>`; main.onclick = null; main.onchange = null;
   if (view === "today") {
-    const [pp, rv, me, io] = await Promise.all([
+    const [pp, rv, me, io, br] = await Promise.all([
       sb.from("proposals").select("id").eq("status", "pending"),
       sb.from("tasks").select("title,claimed_by,project_id").eq("status", "review"),
       sb.from("tasks").select("title,status,place,minutes,energy,needs_human").eq("level", "personal").not("status", "in", "(done,dropped,someday)").order("updated_at", { ascending: false }).limit(30),
-      sb.rpc("is_owner")]);
+      sb.rpc("is_owner"), sb.from("daily_briefs").select("day,bot,body").order("day", { ascending: false }).limit(1)]);
     const owner = !pp.error && io.data === true;
     const vapid = (CONF.vapid ?? {})[which];
     const standalone = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
@@ -45,7 +45,7 @@ async function draw() {
       : "";
     const pushOk = why === "";
     const need = (owner ? pp.data.length : 0) + (rv.data ?? []).length + (me.data ?? []).filter((t) => t.needs_human).length;
-    main.innerHTML = `<div class="big">${need === 0 ? "Nothing needs you" : need === 1 ? "1 thing needs you" : `${need} things need you`}</div>${pushOk ? `<p><button id="push">Turn on phone notifications</button> <span class="mut" id="pushmsg"></span></p>` : `<p class="mut">Notifications are off: ${esc(why)}</p>`}<h2>Waiting on you</h2>
+    main.innerHTML = `<div class="big">${need === 0 ? "Nothing needs you" : need === 1 ? "1 thing needs you" : `${need} things need you`}</div>${pushOk ? `<p><button id="push">Turn on phone notifications</button> <span class="mut" id="pushmsg"></span></p>` : `<p class="mut">Notifications are off: ${esc(why)}</p>`}${(br.data ?? [])[0] ? `<h2>Daily brief · ${esc(br.data[0].day)}</h2><div class="t" style="white-space:pre-wrap">${esc(br.data[0].body)}<small>${esc(br.data[0].bot)}</small></div>` : ""}<h2>Waiting on you</h2>
       <p>${owner ? `<b>${pp.data.length}</b> proposal(s) to decide` : '<span class="mut">Sign in as the owner to see proposals.</span>'}</p>
       <h2>In review (${(rv.data ?? []).length})</h2>${(rv.data ?? []).map((t) => `<div class="t">${esc(t.title)}<small>${esc(t.claimed_by ?? "")}</small></div>`).join("") || '<p class="mut">Nothing in review.</p>'}
       <h2>Your tasks</h2>${(me.data ?? []).map((t) => `<div class="t"><b>${esc(t.title)}</b><small>${esc(t.status)}${t.minutes ? ` · ${t.minutes} min` : ""}${t.place ? ` · ${esc(t.place)}` : ""}${t.energy ? ` · ${esc(t.energy)} energy` : ""}</small></div>`).join("") || '<p class="mut">No personal tasks.</p>'}`;
