@@ -123,7 +123,7 @@ async function draw() {
       ${groups.filter(([, l]) => l.length).map(([h, l]) => `<h2>${esc(h)} (${l.length})</h2>${l.map(row).join("")}`).join("") || '<p class="mut">Nothing open. Add a task above.</p>'}
       ${done.length ? `<h2>Done this week</h2>${done.map(doneRow).join("")}` : ""}
       <h2>Projects</h2>
-      <div class="t"><input id="p_name" placeholder="New project"> <label><input id="p_priv" type="checkbox"> Private</label> <button id="p_add">Create</button></div>
+      <div class="t"><textarea id="p_name" rows="1" placeholder="New project (paste a list: one per line, add (private) to hide one)"></textarea> <label><input id="p_priv" type="checkbox"> Private</label> <button id="p_add">Create</button></div>
       ${projs.map((x) => `<div class="t">${esc(x.name)} <label><input type="checkbox" data-pp="${x.id}" ${x.private ? "checked" : ""}> Private</label></div>`).join("")}`;
     const say = (m) => { const el = $("tmsg"); if (el) el.textContent = m; };
     const call = async (fn, args) => { const { data, error } = await sb.rpc(fn, args); if (error) { say(error.message); return null; } return data ?? {}; };
@@ -145,7 +145,12 @@ async function draw() {
       } else if (d.d) { if (await call("owner_update_task", { p_id: d.d, p_changes: { due: day(Number(d.n)) } })) { editing = null; draw(); }
       } else if (d.x) { if (await call("owner_update_task", { p_id: d.x, p_changes: { status: "dropped" } })) { editing = null; draw(); }
       } else if (d.pp !== undefined && e.target.type === "checkbox") { if (!(await call("owner_set_project_private", { p_id: d.pp, p_private: e.target.checked }))) e.target.checked = !e.target.checked;
-      } else if (e.target.id === "p_add") { if (v("p_name")?.trim() && await call("owner_add_project", { p_name: v("p_name"), p_private: $("p_priv").checked })) draw(); }
+      } else if (e.target.id === "p_add") {
+        const lines = (v("p_name") ?? "").split("\n").map((x) => x.trim()).filter(Boolean); if (!lines.length) return;
+        let made = 0;
+        for (const line of lines) { const priv = /\(private\)\s*$/i.test(line) || $("p_priv").checked;
+          if (await call("owner_add_project", { p_name: line.replace(/\s*\(private\)\s*$/i, ""), p_private: priv })) made++; else break; }
+        if (made) draw(); }
     };
   } else if (view === "settings") {
     const T = window.QPtheme, hexOk = (v) => /^#[0-9a-f]{6}$/i.test(v);

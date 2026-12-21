@@ -1,0 +1,67 @@
+name: Set up the personal project's sign-in
+
+# One-time (safe to repeat). Waits for the owner's approval, because it changes the personal project.
+# 1. Turns sign-ups off, sets the Site URL and redirect list, and turns on the OAuth server with
+#    dynamic registration and the consent page, using the Supabase management API.
+# 2. Makes the one login you created the owner, but only if there is exactly one login and no owner yet.
+# 3. Checks, as a logged-out visitor, that the personal project shows nothing.
+# It prints only on/off values and counts, never table data or secrets (this repository is public).
+# Reference for the settings: https://supabase.com/docs/reference/api/v1-update-auth-service-config
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  auth:
+    runs-on: ubuntu-latest
+    environment: personal
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+      - name: Sign-ups off, sign-in pages and OAuth server on
+        run: |
+          set -euo pipefail
+          [[ "$PROJECT_REF" =~ ^[a-z0-9]{20}$ ]] || { echo "unexpected project ref"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH "https://api.supabase.com/v1/projects/$PROJECT_REF/config/auth" \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' \
+            -d '{"disable_signup":true,"site_url":"https://rseitzberg.github.io","uri_allow_list":"https://rseitzberg.github.io/**","oauth_server_enabled":true,"oauth_server_allow_dynamic_registration":true,"oauth_server_authorization_path":"/quorumplane/oauth/consent-personal.html"}')
+          echo "Settings update answered HTTP $code"
+          case "$code" in 2*) ;; *) exit 1;; esac
+      - name: Show the settings now in force (on/off values only)
+        run: |
+          set -euo pipefail
+          curl -s "https://api.supabase.com/v1/projects/$PROJECT_REF/config/auth" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            | jq '{sign_ups_disabled: .disable_signup, site_url, redirect_list: .uri_allow_list, oauth_server: .oauth_server_enabled, dynamic_registration: .oauth_server_allow_dynamic_registration, consent_page: .oauth_server_authorization_path}'
+      - name: Make your one login the owner
+        run: |
+          set -euo pipefail
+          supabase link --project-ref "$PROJECT_REF" > /dev/null
+          cat > owner.sql <<'SQL'
+          do $$
+          declare n integer;
+          begin
+            if exists (select 1 from public.owners) then raise notice 'owner already set, nothing changed'; return; end if;
+            select count(*) into n from auth.users;
+            if n <> 1 then raise exception 'expected exactly one login before the owner is set, found %', n; end if;
+            insert into public.owners (user_id) select id from auth.users;
+            raise notice 'owner set';
+          end $$;
+          SQL
+          supabase db query --remote --yes -f owner.sql
+      - name: A logged-out visitor sees nothing
+        run: |
+          set -euo pipefail
+          key="sb_publishable_JCP1FQexcjDoCGLp7g7vTA_2-jZoZqd"
+          body=$(curl -s "https://$PROJECT_REF.supabase.co/rest/v1/tasks?select=id&limit=5" -H "apikey: $key")
+          echo "logged-out read of tasks: $body"
+          [ "$body" = "[]" ] || { echo "Unexpected: a logged-out visitor got something."; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH "https://$PROJECT_REF.supabase.co/rest/v1/tasks?id=not.is.null" -H "apikey: $key" -H 'Content-Type: application/json' -d '{"title":"x"}')
+          echo "logged-out write answered HTTP $code"
+          case "$code" in 401|403) ;; *) exit 1;; esac
