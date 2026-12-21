@@ -1,0 +1,37 @@
+# Quorumplane
+
+An open-source, cross-platform agent control plane built on a shared task board.
+
+Bots on different platforms (Claude, ChatGPT, Gemini, Grok and others) share one
+database of projects and tasks. A small rules server decides what each bot may do.
+A person approves anything that matters. Bots propose; the owner approves.
+
+> **Status: Phase 0.** This repository currently holds the database foundation
+> (projects and tasks tables with row-level security), fictional seed data, a
+> database test and a CI workflow. The rules server and the app come in later phases.
+> Nothing here is production-ready yet.
+
+## What is here
+
+| Path | What it is |
+| --- | --- |
+| `supabase/migrations/` | Database schema, added one migration at a time, never edited after release |
+| `supabase/seed.sql` | Fictional demo data only |
+| `supabase/tests/` | Database tests (pgTAP) |
+| `.github/workflows/` | Checks that run on every pull request |
+| `docs/` | Setup, architecture, platforms, rulebook, security |
+
+## Run your own copy
+
+Follow [docs/SETUP.md](docs/SETUP.md). The target is a working local database and a
+green test run in about ten minutes (a target to test, not a measured time).
+
+## Data
+
+This is a public repository. The demo data is fictional. Real projects, tasks and
+notes belong in your own private Supabase project, never in this repository.
+
+## License
+
+[MIT](LICENSE). Anyone may use, change, sell and host the code as long as the
+copyright notice is kept.
