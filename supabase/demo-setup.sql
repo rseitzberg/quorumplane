@@ -12,3 +12,15 @@ begin
 exception when others then
   raise notice 'pg_cron not available, daily self-test not scheduled: %', sqlerrm;
 end $$;
+
+-- Hourly check for work that sat in review over a day (the function pings once per item and only
+-- when a chief-of-staff ping is set up). Needs pg_cron and pg_net; skipped quietly without them.
+do $$
+begin
+  create extension if not exists pg_cron;
+  create extension if not exists pg_net;
+  perform cron.schedule('review-sweep', '23 * * * *',
+    $job$select net.http_post(url := 'https://tjyhrwoqlwvnmgggckqd.supabase.co/functions/v1/mcp/sweep')$job$);
+exception when others then
+  raise notice 'review sweep not scheduled: %', sqlerrm;
+end $$;

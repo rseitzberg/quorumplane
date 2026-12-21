@@ -51,9 +51,10 @@ the owner can confirm one, from Approvals. Records must never hold customer, sit
 ## Pinging the chief of staff (Grok Bot)
 
 When a proposal is filed, a sprint is proposed, or work becomes blocked, the server sends one
-short ping (type, project, a capped title and a link to the app; recovery items are never described) to a Grok Bot webhook routine, which
-notifies the owner's phone. Work that has sat in review over a day is checked when any bot starts
-its day (`my_brief`), at most every six hours. Bursts become one ping per five minutes; failures
+short ping (type, project, a capped title and a link to the app; recovery items are never pinged at all) to a Grok Bot webhook routine, which
+notifies the owner's phone. Work that has sat in review over a day gets one ping per item,
+from an hourly database job (`POST /functions/v1/mcp/sweep`, no login needed because it can only
+send pings that are due). Bursts become one ping per five minutes; failures
 retry twice and the outcome is logged as a `ping` event. Only that short description is sent, never notes or details; the chief of staff reads the rest through its own connection.
 
 Setup, per project: save `GROK_WEBHOOK_URL` and `GROK_WEBHOOK_KEY` as secrets of the GitHub
