@@ -75,20 +75,31 @@ async function draw() {
       if (error) alert(error.message); else draw(); };
   } else if (view === "projects") {
     const pq = sb.from("projects").select("id,name,state,goal").order("name");
-    const tq = sb.from("tasks").select("id,project_id,title,status,claimed_by,claim_expires,owner,level").neq("status", "dropped").order("updated_at", { ascending: false }).limit(300);
-    const [pr, tr] = await Promise.all([pq, tq]);
+    const tq = sb.from("tasks").select("id,project_id,title,status,claimed_by,claim_expires,owner,level,sprint_id").neq("status", "dropped").order("updated_at", { ascending: false }).limit(300);
+    const [pr, tr, sp, rp] = await Promise.all([pq, tq, sb.from("sprints").select("id,project_id,goal,ends_at,state").eq("state", "active"),
+      sb.from("sprint_reports").select("sprint_id,bot,done,not_done,blocked,learned,proposed_next")]);
     if (pr.error || tr.error) return (main.innerHTML = `<p class="mut">Nothing to show. Sign in if this project is private.</p>`);
     if (!pr.data.length) return (main.innerHTML = `<p class="mut">Nothing to show. Sign in if this project is private.</p>`);
     main.innerHTML = pr.data.map((p) => {
       const ts = tr.data.filter((t) => t.project_id === p.id);
       const done = ts.filter((t) => t.status === "done").length;
       const blocked = ts.filter((t) => t.status === "blocked");
-      return `<h2>${esc(p.name)} <span class="pill">${esc(p.state)}</span></h2>
+      const sprint = (sp.data ?? []).find((x) => x.project_id === p.id);
+      const sts = sprint ? ts.filter((t) => t.sprint_id === sprint.id) : [];
+      const reps = sprint ? (rp.data ?? []).filter((r) => r.sprint_id === sprint.id) : [];
+      const sprintHtml = sprint ? `<div class="t"><b>Sprint:</b> ${esc(sprint.goal)}<small>${sts.filter((t) => t.status === "done").length}/${sts.length} done · ends ${new Date(sprint.ends_at).toLocaleDateString()} · ${reps.length} report(s)</small>
+        ${reps.map((r) => `<div class="mut"><b>${esc(r.bot)}</b>: ${esc(r.not_done ?? "")} ${esc(r.learned ?? "")}</div>`).join("")}
+        ${rp.error ? "" : `<button data-close="${sprint.id}">Close sprint</button>`}</div>` : "";
+      return `<h2>${esc(p.name)} <span class="pill">${esc(p.state)}</span></h2>${sprintHtml}
         <div class="mut">${esc(p.goal)} · ${done}/${ts.length} done${blocked.length ? ` · <b style="color:var(--bad)">${blocked.length} blocked</b>` : ""}</div>
         <div class="cols">${COLS.map((c) => `<div class="col"><h3>${c} ${ts.filter((t) => t.status === c).length || ""}</h3>${
           ts.filter((t) => t.status === c).map((t) => `<div class="t"><b>${esc(t.title)}</b>${t.claimed_by ? `<small>${esc(t.claimed_by)} · lease ${ago(t.claim_expires).replace("ago", "left")}</small>` : ""}</div>`).join("")}</div>`).join("")}
         </div>${blocked.length ? `<div class="cols">${blocked.map((t) => `<div class="t blocked"><b>${esc(t.title)}</b><small>blocked</small></div>`).join("")}</div>` : ""}`;
     }).join("");
+    main.onclick = async (e) => { const id = e.target.dataset?.close; if (!id) return;
+      const retro = prompt("One sentence: what should change next sprint?"); if (retro === null) return;
+      const { error } = await sb.rpc("owner_close_sprint", { p_sprint: id, p_retro: retro });
+      if (error) alert(error.message); else draw(); };
   } else if (view === "bots") {
     const r = await sb.from("bots").select("id,name,platform,role,paused,last_seen,doing_cap,lane_projects").order("name");
     if (r.error || !r.data.length) return (main.innerHTML = `<p class="mut">Bots are visible after you sign in as the owner.</p>`);

@@ -128,6 +128,16 @@ const prop = await call(one, "submit_proposal", { title: "e2e proposal", body: "
 check(!prop.isError && prop.text.includes("pending"), "a bot can submit a proposal");
 check(!names.some((x) => /approve|reject|decide/.test(x)), "no tool exists to approve or reject a proposal");
 
+// Sprints over HTTP: a worker cannot propose; the chief of staff can; reports are one per bot
+sql("update public.projects set state = 'focus' where id = " + P);
+const sprintArgs = { project_id: P.replace(/'/g, ""), goal: "e2e sprint", days: 3, tasks: [1, 2, 3].map((i) => ({ title: "e2e sprint task " + i, done_test: "it exists" })) };
+check((await call(one, "propose_sprint", sprintArgs)).text.includes("not_chief_of_staff"), "a worker cannot propose a sprint");
+check((await call("e2e-token-cos", "propose_sprint", sprintArgs)).text.includes("pending"), "the chief of staff can propose a sprint");
+sql("update public.sprints set state = 'active' where goal = 'e2e sprint'");
+const spId = sql("select id from public.sprints where goal = 'e2e sprint' limit 1").trim();
+check(!(await call(one, "submit_sprint_report", { sprint_id: spId, not_done: "nothing", learned: "x" })).isError, "a bot files a sprint report");
+check((await call(one, "submit_sprint_report", { sprint_id: spId })).text.includes("report_already_filed"), "a second report from the same bot is refused");
+
 // Chief of staff tools
 const cos = "e2e-token-cos";
 check((await call(one, "list_bots")).text.includes("not_chief_of_staff"), "a worker cannot list or manage bots");
