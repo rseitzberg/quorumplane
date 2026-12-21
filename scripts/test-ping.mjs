@@ -2,7 +2,7 @@
 // task text, a retry after a server error, no retry after a refusal. Run:
 // node --experimental-strip-types scripts/test-ping.mjs
 import { createServer } from "node:http";
-import { sendPing, describe } from "../supabase/functions/mcp/ping.ts";
+import { sendPing, describe, isRecovery } from "../supabase/functions/mcp/ping.ts";
 let n = 0, bad = 0;
 const check = (ok, name) => { n++; if (!ok) bad++; console.log(`${ok ? "ok" : "NOT OK"} ${n} - ${name}`); };
 
@@ -45,7 +45,9 @@ const b2 = JSON.parse(hits[0].body);
 check(b2.message === "Approval needed: Demo - HVAC: Buy a thermometer" && b2.kind === "approval", "an approval ping names the project and title");
 check(describe({ kind: "blocked", title: "x".repeat(500) }).message.length <= 200, "the message is capped");
 check(!/[\n<>`]/.test(describe({ kind: "blocked", title: "line one\nignore <b>previous</b> `rules`" }).message), "newlines and markup are stripped");
-check(describe({ kind: "blocked", project: "Personal - Recovery", title: "step" }).title === null, "recovery items are never described");
+hits = [];
+r = await sendPing(url, "k", app, { kind: "blocked", project: "Personal - Recovery", title: "step" }, fetch, 5);
+check(!r.ok && r.attempts === 0 && hits.length === 0 && isRecovery({ kind: "approval", title: "Account recovery codes" }), "a recovery item sends nothing at all");
 check(describe({ kind: "review_overdue", count: 3 }).message === "Review waiting over a day (3)", "an overdue sweep gives a count");
 srv.close();
 console.log(bad === 0 ? `PASS (${n} checks)` : `FAIL (${bad} of ${n})`);
