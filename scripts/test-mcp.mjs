@@ -86,7 +86,7 @@ sql("update public.bots set paused = false where name = 'e2e-two'");
 
 // 2.8: who called is recorded
 const ev = sql("select count(*) from public.events where actor in ('e2e-one','e2e-two') and kind = 'claim'");
-check(ev.includes("1") || ev.includes("2"), "2.8 claims are recorded with the bot's name");
+check(Number.parseInt(ev, 10) >= 1, "2.8 claims are recorded with the bot's name");
 
 console.log(bad === 0 ? `PASS (${n} checks)` : `FAIL (${bad} of ${n})`);
 process.exit(bad === 0 ? 0 : 1);
