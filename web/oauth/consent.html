@@ -12,7 +12,7 @@
 <div id="app">Loading…</div>
 <script type="module">
 // Consent page for the OAuth server. Only needs the project URL and publishable key (both public).
-// Pick the project with ?project=demo|personal, or put the values in config below.
+// Defaults to the demo project; for the personal project use a copy of this file with "personal" as the default.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const PROJECTS = {
   demo: ["https://tjyhrwoqlwvnmgggckqd.supabase.co", "sb_publishable_z3DPw4_lxLtSmxI88DEfRg_1W7PUOvE"],
@@ -20,7 +20,7 @@ const PROJECTS = {
   local: ["http://127.0.0.1:54321", new URLSearchParams(location.search).get("key") ?? ""],
 };
 const q = new URLSearchParams(location.search);
-const [url, key] = PROJECTS[q.get("project") ?? "personal"] ?? PROJECTS.personal;
+const [url, key] = PROJECTS[q.get("project") ?? "demo"] ?? PROJECTS.demo;
 const id = q.get("authorization_id");
 const sb = createClient(url, key);
 const app = document.getElementById("app");
