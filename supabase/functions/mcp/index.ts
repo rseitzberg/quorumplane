@@ -98,6 +98,18 @@ async function notifyOwner(info?: PingInfo): Promise<void> {
   } catch { /* a failed push must never break a tool call */ }
 }
 
+// Plain-language reasons for refusals that bots tend to get stuck on.
+const WHY: Record<string, string> = {
+  cannot_change_own_role_or_lane: "you cannot change your own role or lane; only the owner can",
+  cannot_edit_another_chief_of_staff: "only one chief of staff is allowed to manage itself; only the owner changes another chief",
+  only_owner_makes_chief_of_staff: "only the owner can give the chief of staff role to a bot",
+  invalid_role: "role must be worker, reviewer, scout or chief_of_staff",
+  status_change_not_allowed_here: "this tool can set inbox, next, waiting, someday or dropped, and not from doing, review or done; those follow the claim and review paths",
+  priority_must_be_0_to_3: "priority is a whole number from 0 (none) to 3 (high)",
+  status_path_refused: "that status change is not allowed for your role on this path",
+  task_not_found: "no such task that you can see",
+};
+
 function unauthorized(msg: string): Response {
   const r = json(fail(null, -32001, msg), 401);
   r.headers.set("WWW-Authenticate", `Bearer resource_metadata="${META_URL}"`);
@@ -130,6 +142,9 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     schema: { type: "object", properties: { status: { type: "string" },
       project_id: { type: "string" }, limit: { type: "integer" } } },
     args: (a) => ({ p_status: a.status ?? null, p_project: a.project_id ?? null, p_limit: a.limit ?? 20 }) },
+  { name: "list_projects", rpc: "list_projects",
+    description: "The projects you can work in, with their names (never private or recovery projects).",
+    schema: { type: "object", properties: {} }, args: () => ({}) },
   { name: "get_task", rpc: "get_task", description: "One task with its last 10 events.",
     schema: { type: "object", properties: { task_id: uuid }, required: ["task_id"] },
     args: (a) => ({ p_task: a.task_id }) },
@@ -266,7 +281,7 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
       const out = await rpc(tool.rpc, { p_bot: bot, ...tool.args(args) });
       if (!out.ok) {
         const e = out.data as { message?: string };
-        return reply(id, { isError: true, content: [{ type: "text", text: `refused: ${e?.message ?? "error"}` }] });
+        return reply(id, { isError: true, content: [{ type: "text", text: `refused: ${e?.message ?? "error"}${WHY[e?.message ?? ""] ? " (" + WHY[e?.message ?? ""] + ")" : ""}` }] });
       }
       if (tool.name === "submit_proposal" || tool.name === "propose_sprint" ||
           (tool.name === "set_status" && args.to === "blocked")) {
