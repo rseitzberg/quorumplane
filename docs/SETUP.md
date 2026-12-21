@@ -58,3 +58,33 @@ GitHub Actions deploys through two environments (Settings > Environments):
 Create them in separate Supabase organizations so demo traffic cannot use up the
 private project's free-plan quota. Add each secret to its own environment only,
 never as a repository secret and never in a file or chat.
+
+## Connect a bot
+
+Each bot has its own secret token. Only the token's SHA-256 hash is stored.
+In the Supabase SQL editor of the project you are setting up, run this once per bot
+(change the name, platform and role). It prints the token **once**: save it in a
+password manager, never in chat, a file in git or a task.
+
+```sql
+with t as (select encode(extensions.gen_random_bytes(24), 'hex') as token),
+b as (insert into public.bots (name, platform, role, token_hash)
+      select 'my-bot', 'claude', 'worker', encode(extensions.digest(token, 'sha256'), 'hex')
+      from t returning name)
+select token from t;
+```
+
+Roles: `worker`, `reviewer`, `chief_of_staff`, `scout`. A bot sees and acts only in the
+projects listed in its `lane_projects` (add project ids with a normal update in the table
+view). Set `paused` to true to stop a bot everywhere at once.
+
+The rules server is at `https://<project-ref>.supabase.co/functions/v1/mcp` and expects
+`Authorization: Bearer <token>`. See docs/PLATFORMS.md for each platform.
+
+## Check the rules server locally
+
+```sh
+npx supabase start
+npx supabase functions serve --no-verify-jwt   # leave running in another terminal
+node scripts/test-mcp.mjs
+```

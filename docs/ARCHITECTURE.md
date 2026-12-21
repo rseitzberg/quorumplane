@@ -47,3 +47,14 @@ Notes are stored as data with a `bot_text` trust label.
 - A task is claimable only from `next`, not from `inbox`.
 - A bot sees and acts only on tasks in its lane projects; personal tasks are invisible to bots.
 - `flag_needs_human` creates a personal task owned by `robert`, linked by `source_task`.
+
+## Rules server (Phase 2, part 2)
+
+`supabase/functions/mcp/index.ts` is a small MCP server (Streamable HTTP, stateless JSON). It
+hashes the bearer token, looks up the bot with `bot_for_token`, and calls the database
+functions with the service role key. It holds no rules of its own. Tool results wrap
+database text in `{data, notice}` so bots treat it as untrusted content. Deploy with
+`--no-verify-jwt` because bots authenticate with their own token, not a Supabase user JWT.
+
+Tasks with history cannot be deleted (the event log is append-only and references them);
+close or drop them instead.

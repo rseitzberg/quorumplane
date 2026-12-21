@@ -26,3 +26,28 @@ jobs:
 
       - name: Run database tests
         run: supabase test db
+
+  mcp-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Start local Supabase (database, API gateway and functions)
+        run: supabase start -x gotrue,realtime,storage-api,imgproxy,mailpit,studio,logflare,vector,supavisor,postgres-meta
+
+      - name: Serve the rules server
+        run: |
+          nohup supabase functions serve --no-verify-jwt > functions.log 2>&1 &
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:54321/functions/v1/mcp || true)
+            [ "$code" = "401" ] && exit 0
+            sleep 2
+          done
+          cat functions.log; exit 1
+
+      - name: Run the rules server checks
+        run: node scripts/test-mcp.mjs
