@@ -64,3 +64,6 @@ jobs:
 
       - name: Apply new migrations
         run: supabase db push --remote --yes
+
+      - name: Deploy the rules server
+        run: supabase functions deploy mcp --no-verify-jwt --use-api --yes
