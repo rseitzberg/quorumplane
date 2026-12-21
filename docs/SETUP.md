@@ -88,3 +88,9 @@ npx supabase start
 npx supabase functions serve --no-verify-jwt   # leave running in another terminal
 node scripts/test-mcp.mjs
 ```
+
+## The screen
+
+`web/app/` is the monitoring screen (a PWA, published with GitHub Pages at
+`/quorumplane/app/`). Projects shows a board per project; Bots and Activity appear after you
+sign in as the owner. Add `?project=personal` for the personal project. It only reads.
