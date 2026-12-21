@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Approve a bot</title>
+<style>
+ body{font:16px/1.5 system-ui,sans-serif;max-width:30rem;margin:2rem auto;padding:0 1rem}
+ button,input{font:inherit;padding:.6rem .9rem;margin:.25rem 0;width:100%;box-sizing:border-box}
+ .row{display:flex;gap:.5rem}.ok{background:#1a7f37;color:#fff;border:0;border-radius:6px}
+ .no{background:#fff;border:1px solid #888;border-radius:6px}.err{color:#b00}
+</style></head><body>
+<h1>Approve a bot</h1>
+<div id="app">Loading…</div>
+<script src="../vendor/supabase-js-2.121.0.js"></script>
+<script type="module">
+// Consent page for the OAuth server. Only needs the project URL and publishable key (both public).
+// This copy defaults to the PERSONAL project (the demo uses consent.html).
+const { createClient } = window.supabase;
+const PROJECTS = {
+  demo: ["https://tjyhrwoqlwvnmgggckqd.supabase.co", "sb_publishable_z3DPw4_lxLtSmxI88DEfRg_1W7PUOvE"],
+  personal: ["https://grwryedteipeouqeiqho.supabase.co", "sb_publishable_JCP1FQexcjDoCGLp7g7vTA_2-jZoZqd"],
+  local: ["http://127.0.0.1:54321", new URLSearchParams(location.search).get("key") ?? ""],
+};
+const q = new URLSearchParams(location.search);
+const [url, key] = PROJECTS[q.get("project") ?? "personal"] ?? PROJECTS.personal;
+const id = q.get("authorization_id");
+const sb = createClient(url, key);
+const app = document.getElementById("app");
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const say = (html) => (app.innerHTML = html);
+
+async function show() {
+  if (!id) return say("<p class='err'>Missing authorization id. Start from the bot's connector.</p>");
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) {
+    say(`<p>Sign in to approve this bot.</p><input id="e" type="email" placeholder="Email" autocomplete="username">
+      <input id="p" type="password" placeholder="Password" autocomplete="current-password"><button class="ok" id="go">Sign in</button><p class="err" id="m"></p>`);
+    document.getElementById("go").onclick = async () => {
+      const { error } = await sb.auth.signInWithPassword({ email: e.value, password: p.value });
+      if (error) m.textContent = error.message; else show();
+    };
+    return;
+  }
+  const { data, error } = await sb.auth.oauth.getAuthorizationDetails(id);
+  if (error) return say(`<p class="err">${esc(error.message)}</p>`);
+  say(`<p><b>${esc(data.client?.name)}</b> wants to connect as a bot.</p>
+    <p>It will join with <b>no lane and no powers</b> until you assign it a lane. You can pause it any time.</p>
+    <p>Redirects to: <code>${esc(data.redirect_uri)}</code></p>
+    <div class="row"><button class="ok" id="y">Approve</button><button class="no" id="n">Deny</button></div><p class="err" id="m"></p>`);
+  const go = async (fn) => {
+    const { data: r, error: er } = await fn(id);
+    if (er) m.textContent = er.message; else location.href = r.redirect_url;
+  };
+  y.onclick = () => go((i) => sb.auth.oauth.approveAuthorization(i));
+  n.onclick = () => go((i) => sb.auth.oauth.denyAuthorization(i));
+}
+show();
+</script></body></html>
