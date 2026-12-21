@@ -31,11 +31,12 @@ async function draw() {
     const [pp, rv, me] = await Promise.all([
       sb.from("proposals").select("id").eq("status", "pending"),
       sb.from("tasks").select("title,claimed_by,project_id").eq("status", "review"),
-      sb.from("tasks").select("title,status,place,minutes,energy").eq("level", "personal").not("status", "in", "(done,dropped,someday)").order("updated_at", { ascending: false }).limit(30)]);
+      sb.from("tasks").select("title,status,place,minutes,energy,needs_human").eq("level", "personal").not("status", "in", "(done,dropped,someday)").order("updated_at", { ascending: false }).limit(30)]);
     const owner = !pp.error;
     const vapid = (CONF.vapid ?? {})[which];
     const pushOk = owner && vapid && "serviceWorker" in navigator && "PushManager" in window;
-    main.innerHTML = `${pushOk ? `<p><button id="push">Turn on phone notifications</button> <span class="mut" id="pushmsg"></span></p>` : ""}<h2>Waiting on you</h2>
+    const need = (owner ? pp.data.length : 0) + (rv.data ?? []).length + (me.data ?? []).filter((t) => t.needs_human).length;
+    main.innerHTML = `<div class="big">${need === 0 ? "Nothing needs you" : need === 1 ? "1 thing needs you" : `${need} things need you`}</div>${pushOk ? `<p><button id="push">Turn on phone notifications</button> <span class="mut" id="pushmsg"></span></p>` : ""}<h2>Waiting on you</h2>
       <p>${owner ? `<b>${pp.data.length}</b> proposal(s) to decide` : '<span class="mut">Sign in as the owner to see proposals.</span>'}</p>
       <h2>In review (${(rv.data ?? []).length})</h2>${(rv.data ?? []).map((t) => `<div class="t">${esc(t.title)}<small>${esc(t.claimed_by ?? "")}</small></div>`).join("") || '<p class="mut">Nothing in review.</p>'}
       <h2>Your tasks</h2>${(me.data ?? []).map((t) => `<div class="t"><b>${esc(t.title)}</b><small>${esc(t.status)}${t.minutes ? ` · ${t.minutes} min` : ""}${t.place ? ` · ${esc(t.place)}` : ""}${t.energy ? ` · ${esc(t.energy)} energy` : ""}</small></div>`).join("") || '<p class="mut">No personal tasks.</p>'}`;
@@ -94,10 +95,10 @@ async function draw() {
     const [held, pj] = await Promise.all([sb.from("tasks").select("claimed_by").eq("status", "doing"), sb.from("projects").select("id,name").order("name")]);
     const n = {}; (held.data ?? []).forEach((t) => (n[t.claimed_by] = (n[t.claimed_by] ?? 0) + 1));
     const pname = Object.fromEntries((pj.data ?? []).map((p) => [p.id, p.name]));
-    main.innerHTML = `<table><tr><th>Bot</th><th>Role</th><th>Holding</th><th>Last seen</th><th>Lane</th><th></th></tr>${r.data.map((b) =>
-      `<tr><td>${esc(b.name)}<div class="mut">${esc(b.platform)}</div></td>
+    main.innerHTML = `<table><tr><th>Bot</th><th>Role</th><th>Holding</th><th>Lane</th><th></th></tr>${r.data.map((b) =>
+      `<tr><td><span class="dot ${b.paused ? "red" : b.last_seen && Date.now() - new Date(b.last_seen) < 3600e3 ? "green" : "grey"}" title="${b.paused ? "paused" : "last seen " + ago(b.last_seen)}"></span>${esc(b.name)}<div class="mut">${esc(b.platform)} · ${b.paused ? "paused" : ago(b.last_seen)}</div></td>
        <td><select data-role="${b.id}">${["worker", "reviewer", "scout", "chief_of_staff"].map((x) => `<option ${x === b.role ? "selected" : ""}>${x}</option>`).join("")}</select></td>
-       <td>${n[b.name] ?? 0} / ${b.doing_cap}</td><td>${ago(b.last_seen)}</td>
+       <td>${n[b.name] ?? 0} / ${b.doing_cap}</td>
        <td>${(pj.data ?? []).map((p) => `<label style="display:block"><input type="checkbox" data-lane="${b.id}" value="${p.id}" ${b.lane_projects.includes(p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("") || "<span class=mut>no projects</span>"}</td>
        <td><button data-pause="${b.id}" data-to="${!b.paused}">${b.paused ? "Resume" : "Pause"}</button></td></tr>`).join("")}</table>
       <p class="mut">Changes save immediately and are logged as you.</p>`;
@@ -142,7 +143,7 @@ async function auth() {
     $("out").onclick = async () => { await sb.auth.signOut(); location.reload(); };
   } else {
     $("nav").innerHTML = "";
-    $("main").innerHTML = `<div id="signin"><h2>Sign in</h2><p class="mut">Quorumplane</p>
+    $("main").innerHTML = `<div id="signin"><img src="icons/icon-192.png" alt="Quorumplane" width="96" height="96">
       <input id="e" type="email" placeholder="Email" autocomplete="username"><input id="p" type="password" placeholder="Password" autocomplete="current-password">
       <button id="go">Sign in</button><p class="mut" id="msg"></p></div>`;
     $("go").onclick = async () => { const { error } = await sb.auth.signInWithPassword({ email: $("e").value, password: $("p").value });
