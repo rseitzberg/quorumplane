@@ -44,7 +44,7 @@ const COLS = ["inbox", "next", "doing", "review", "done"];
 let view = "today";
 
 function nav() {
-  $("nav").innerHTML = ["today", "projects", "approvals", "bots", "activity"].map((v) =>
+  $("nav").innerHTML = ["today", "projects", "approvals", "bots", "dashboards", "activity"].map((v) =>
     `<button data-v="${v}" aria-current="${v === view}">${v[0].toUpperCase() + v.slice(1)}</button>`).join("");
   $("nav").onclick = (e) => { const v = e.target.dataset?.v; if (v) { view = v; nav(); draw(); } };
 }
@@ -118,6 +118,25 @@ async function draw() {
       if (d.role) save(d.role, { role: e.target.value });
       if (d.lane) save(d.lane, { lane_projects: [...main.querySelectorAll(`input[data-lane="${d.lane}"]:checked`)].map((i) => i.value) }); };
     main.onclick = (e) => { const d = e.target.dataset; if (d.pause) save(d.pause, { paused: d.to === "true" }); };
+  } else if (view === "dashboards") {
+    const since = new Date(Date.now() - 7 * 864e5).toISOString();
+    const [tk, ev, sp] = await Promise.all([
+      sb.from("tasks").select("title,status,claimed_by,claim_expires,updated_at,project_id,sprint_id").neq("status", "dropped").limit(500),
+      sb.from("events").select("actor,kind,at").gte("at", since).limit(2000),
+      sb.from("sprints").select("id,goal,state,ends_at").eq("state", "active")]);
+    if (tk.error) return (main.innerHTML = `<p class="mut">Nothing to show. Sign in if this project is private.</p>`);
+    const now = Date.now(), T = tk.data;
+    const blocked = T.filter((t) => t.status === "blocked");
+    const stale = T.filter((t) => t.status === "doing" && t.claim_expires && new Date(t.claim_expires) < now);
+    const idle = T.filter((t) => ["next", "inbox"].includes(t.status) && now - new Date(t.updated_at) > 14 * 864e5);
+    const by = {}; (ev.data ?? []).forEach((e) => { by[e.actor] = by[e.actor] ?? { n: 0, last: e.at }; by[e.actor].n++; if (e.at > by[e.actor].last) by[e.actor].last = e.at; });
+    const list = (a) => a.map((t) => `<div class="t ${t.status === "blocked" ? "blocked" : ""}">${esc(t.title)}<small>${esc(t.claimed_by ?? "")}</small></div>`).join("") || '<p class="mut">None.</p>';
+    main.innerHTML = `<h2>Sprints</h2>${(sp.data ?? []).map((x) => { const ts = T.filter((t) => t.sprint_id === x.id), d = ts.filter((t) => t.status === "done").length;
+        return `<div class="t"><b>${esc(x.goal)}</b><small>${d}/${ts.length} done · ends ${new Date(x.ends_at).toLocaleDateString()}</small></div>`; }).join("") || '<p class="mut">No active sprint.</p>'}
+      <h2>Blocked (${blocked.length})</h2>${list(blocked)}
+      <h2>Stale claims (${stale.length})</h2>${list(stale)}
+      <h2>No movement in 14 days (${idle.length})</h2>${list(idle.slice(0, 15))}
+      <h2>Activity per actor, last 7 days</h2>${Object.keys(by).length ? `<table><tr><th>Actor</th><th>Events</th><th>Last</th></tr>${Object.entries(by).sort((a, b) => b[1].n - a[1].n).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v.n}</td><td>${ago(v.last)}</td></tr>`).join("")}</table>` : '<p class="mut">Event counts are visible after you sign in as the owner.</p>'}`;
   } else {
     const r = await sb.from("events").select("at,actor,kind,payload").order("id", { ascending: false }).limit(60);
     if (r.error || !r.data.length) return (main.innerHTML = `<p class="mut">Activity is visible after you sign in as the owner.</p>`);
