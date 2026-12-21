@@ -38,6 +38,12 @@ const call = async (token, name, args = {}) => {
   const res = r.body?.result;
   return { isError: !!res?.isError, text: res?.content?.[0]?.text ?? "", status: r.status };
 };
+// The function runtime can restart once right after it starts; wait until it answers steadily.
+for (let i = 0, ok = 0; i < 60 && ok < 3; i++) {
+  const r = await fetch(URL, { method: "POST" }).catch(() => null);
+  ok = r?.status === 401 ? ok + 1 : 0;
+  if (ok < 3) await new Promise((r) => setTimeout(r, 1000));
+}
 const [one, two, rev] = ["e2e-token-one", "e2e-token-two", "e2e-token-rev"];
 
 check((await rpc(null, "tools/list")).status === 401, "no token is rejected");
