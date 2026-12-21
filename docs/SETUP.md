@@ -91,6 +91,8 @@ node scripts/test-mcp.mjs
 
 ## The screen
 
-`web/app/` is the monitoring screen (a PWA, published with GitHub Pages at
-`/quorumplane/app/`). Projects shows a board per project; Bots and Activity appear after you
-sign in as the owner. Add `?project=personal` for the personal project. It only reads.
+`web/app/` is the signed-in app (a PWA, published with GitHub Pages at `/quorumplane/app/`). To
+anyone who is not signed in it shows only a sign-in form and requests no data. Add
+`?project=personal` for the personal project (set `defaultProject` in `web/app/config.js` when the
+personal project is released). `web/demo/` is the separate public read-only demo with fictional
+data (projects board and dashboards only, no sign-in).
