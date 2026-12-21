@@ -38,6 +38,12 @@ const call = async (token, name, args = {}) => {
   const res = r.body?.result;
   return { isError: !!res?.isError, text: res?.content?.[0]?.text ?? "", status: r.status };
 };
+// The function runtime can restart once right after it starts; wait until it answers steadily.
+for (let i = 0, ok = 0; i < 60 && ok < 3; i++) {
+  const r = await fetch(URL, { method: "POST" }).catch(() => null);
+  ok = r?.status === 401 ? ok + 1 : 0;
+  if (ok < 3) await new Promise((r) => setTimeout(r, 1000));
+}
 const [one, two, rev] = ["e2e-token-one", "e2e-token-two", "e2e-token-rev"];
 
 check((await rpc(null, "tools/list")).status === 401, "no token is rejected");
@@ -80,7 +86,7 @@ sql("update public.bots set paused = false where name = 'e2e-two'");
 
 // 2.8: who called is recorded
 const ev = sql("select count(*) from public.events where actor in ('e2e-one','e2e-two') and kind = 'claim'");
-check(ev.includes("1") || ev.includes("2"), "2.8 claims are recorded with the bot's name");
+check(Number.parseInt(ev, 10) >= 1, "2.8 claims are recorded with the bot's name");
 
 console.log(bad === 0 ? `PASS (${n} checks)` : `FAIL (${bad} of ${n})`);
 process.exit(bad === 0 ? 0 : 1);
