@@ -67,8 +67,14 @@ async function draw() {
     const card = (x) => `<div class="t"><b>${esc(x.title)}</b> <span class="pill">${esc(x.kind)}</span><small>${esc(x.bot)} · ${ago(x.created_at)}</small>
       <div>${esc(x.body)}</div>${x.preview_url ? `<div><a href="${esc(x.preview_url)}" rel="noopener noreferrer" target="_blank">Preview</a></div>` : ""}
       ${x.status === "pending" ? `<div><button data-d="${x.id}" data-a="1">Approve</button> <button data-d="${x.id}" data-a="0">Reject</button></div>` : `<small>${esc(x.status)} ${ago(x.decided_at)}</small>`}</div>`;
-    main.innerHTML = `<h2>To decide (${pend.length})</h2>${pend.map(card).join("") || '<p class="mut">Nothing waiting.</p>'}<h2>Decided</h2>${done.map(card).join("")}`;
-    main.onclick = async (e) => { const id = e.target.dataset?.d; if (!id) return;
+    const en = await sb.from("entries").select("id,kind,title,data,bot,created_at").eq("trust", "unreviewed").order("created_at", { ascending: false }).limit(20);
+    const ecard = (x) => `<div class="t"><b>${esc(x.title)}</b> <span class="pill">${esc(x.kind)}</span><small>${esc(x.bot)} · ${ago(x.created_at)}</small>
+      <div style="white-space:pre-wrap">${esc(Object.entries(x.data).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`).join("\n"))}</div>
+      <div><button data-e="${x.id}">Confirm</button></div></div>`;
+    main.innerHTML = `<h2>To decide (${pend.length})</h2>${pend.map(card).join("") || '<p class="mut">Nothing waiting.</p>'}${(en.data ?? []).length ? `<h2>Records to confirm (${en.data.length})</h2>${en.data.map(ecard).join("")}` : ""}<h2>Decided</h2>${done.map(card).join("")}`;
+    main.onclick = async (e) => {
+      if (e.target.dataset?.e) { const { error } = await sb.rpc("owner_set_entry_trust", { p_id: e.target.dataset.e, p_trust: "approved" }); if (error) alert(error.message); else draw(); return; }
+      const id = e.target.dataset?.d; if (!id) return;
       const { error } = await sb.rpc("owner_decide_proposal", { p_id: id, p_approve: e.target.dataset.a === "1" });
       if (error) alert(error.message); else draw(); };
   } else if (view === "projects") {
