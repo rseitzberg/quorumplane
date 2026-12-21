@@ -67,3 +67,10 @@ jobs:
 
       - name: Deploy the rules server
         run: supabase functions deploy mcp --no-verify-jwt --use-api --yes
+
+      - name: Schedule the hourly review check
+        continue-on-error: true
+        run: |
+          [[ "$PROJECT_REF" =~ ^[a-z0-9]{20}$ ]] || { echo "unexpected project ref"; exit 1; }
+          sed "s/__REF__/$PROJECT_REF/" supabase/personal-setup.sql > personal-setup.sql
+          supabase db query --remote --yes -f personal-setup.sql
