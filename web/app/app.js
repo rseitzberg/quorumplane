@@ -38,7 +38,7 @@ async function draw() {
     const standalone = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
     const why = !owner ? "You are not signed in as the owner of this project, so notifications are not offered."
       : !vapid ? `No notification key is set up for the "${which}" project yet.`
-      : !("serviceWorker" in navigator) ? "This browser cannot run the background part that notifications need."
+      : !("serviceWorker" in navigator) ? "This browser cannot run the background part that notifications need. Lockdown Mode on iPhone is a likely cause; the owner's alerts can come another way."
       : !("PushManager" in window) ? (/iPhone|iPad/.test(navigator.userAgent) && !standalone
         ? "Open the app from its Home Screen icon, not from Safari. iPhone only allows notifications there (needs iOS 16.4 or newer)."
         : "This browser does not support phone notifications. On iPhone you need iOS 16.4 or newer, opened from the Home Screen icon.")
