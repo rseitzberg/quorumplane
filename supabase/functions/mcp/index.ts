@@ -275,10 +275,10 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
           if (tool.name === "submit_proposal") info = { kind: "approval", title: String(args.title ?? "") };
           else if (tool.name === "propose_sprint") {
             const c = await rpc("ping_context", { p_task: null, p_project: args.project_id ?? null });
-            info = { kind: "approval", project: (c.data as Json)?.project as string, title: `Sprint: ${String(args.goal ?? "")}` };
+            info = { kind: "approval", project: (c.data as Json)?.project as string, title: `Sprint: ${String(args.goal ?? "")}`, hidden: (c.data as Json)?.hidden === true };
           } else {
             const c = await rpc("ping_context", { p_task: args.task_id ?? null, p_project: null });
-            info = { kind: "blocked", project: (c.data as Json)?.project as string, title: (c.data as Json)?.title as string };
+            info = { kind: "blocked", project: (c.data as Json)?.project as string, title: (c.data as Json)?.title as string, hidden: (c.data as Json)?.hidden === true };
           }
         } catch { /* a generic ping is fine */ }
         await notifyOwner(info);

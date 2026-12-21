@@ -18,5 +18,8 @@ The owner's name is filled in at setup. These are the starting rules.
    keys and account settings, its own permissions or creating another chief of staff, deleting
    anything for good or erasing the log, and anything about recovery. It prepares these; the
    owner confirms.
+10. Private means private. The owner can mark any task or project private. No bot sees it at all,
+    the chief of staff included: not in lists, briefs, counts, alerts, notes or activity. Asking for
+    one gets the same answer as for a task that does not exist. Do not try to find out.
 
 The rules server enforces these in code in Phase 2; this document explains why.

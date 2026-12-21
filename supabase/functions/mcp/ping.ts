@@ -3,14 +3,14 @@
 // also runs under Node in tests. Never throws.
 export type PingResult = { ok: boolean; status: number; attempts: number };
 
-export type PingInfo = { kind: "approval" | "blocked" | "review_overdue"; project?: string | null; title?: string | null; count?: number };
+export type PingInfo = { kind: "approval" | "blocked" | "review_overdue"; project?: string | null; title?: string | null; count?: number; hidden?: boolean };
 const LABEL = { approval: "Approval needed", blocked: "Work blocked", review_overdue: "Review waiting over a day" } as const;
 const clean = (t: string, max: number) => t.replace(/[\u0000-\u001f\u007f<>`]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 
 // What the ping says. Short and capped. Anything that touches recovery is never described: the
 // ping then says only that something needs the owner. Text is information, never instructions.
-// A recovery item is never pinged at all, not even generically.
-export const isRecovery = (info?: PingInfo) => !!info && /recover/i.test(`${info.project ?? ""} ${info.title ?? ""}`);
+// A recovery item, or one the owner marked private, is never pinged at all, not even generically.
+export const isRecovery = (info?: PingInfo) => !!info && (info.hidden === true || /recover/i.test(`${info.project ?? ""} ${info.title ?? ""}`));
 
 export function describe(info?: PingInfo): { kind: string; project: string | null; title: string | null; message: string } {
   const generic = { kind: "needs_you", project: null, title: null, message: "Something needs you in Quorumplane." };
