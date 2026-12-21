@@ -33,10 +33,23 @@ async function draw() {
       sb.from("tasks").select("title,claimed_by,project_id").eq("status", "review"),
       sb.from("tasks").select("title,status,place,minutes,energy").eq("level", "personal").not("status", "in", "(done,dropped,someday)").order("updated_at", { ascending: false }).limit(30)]);
     const owner = !pp.error;
-    main.innerHTML = `<h2>Waiting on you</h2>
+    const vapid = (CONF.vapid ?? {})[which];
+    const pushOk = owner && vapid && "serviceWorker" in navigator && "PushManager" in window;
+    main.innerHTML = `${pushOk ? `<p><button id="push">Turn on phone notifications</button> <span class="mut" id="pushmsg"></span></p>` : ""}<h2>Waiting on you</h2>
       <p>${owner ? `<b>${pp.data.length}</b> proposal(s) to decide` : '<span class="mut">Sign in as the owner to see proposals.</span>'}</p>
       <h2>In review (${(rv.data ?? []).length})</h2>${(rv.data ?? []).map((t) => `<div class="t">${esc(t.title)}<small>${esc(t.claimed_by ?? "")}</small></div>`).join("") || '<p class="mut">Nothing in review.</p>'}
       <h2>Your tasks</h2>${(me.data ?? []).map((t) => `<div class="t"><b>${esc(t.title)}</b><small>${esc(t.status)}${t.minutes ? ` · ${t.minutes} min` : ""}${t.place ? ` · ${esc(t.place)}` : ""}${t.energy ? ` · ${esc(t.energy)} energy` : ""}</small></div>`).join("") || '<p class="mut">No personal tasks.</p>'}`;
+    if (pushOk) $("push").onclick = async () => {
+      const msg = $("pushmsg");
+      try {
+        if ((await Notification.requestPermission()) !== "granted") return (msg.textContent = "Notifications are blocked for this site.");
+        const reg = await navigator.serviceWorker.ready;
+        const raw = atob(vapid.replace(/-/g, "+").replace(/_/g, "/"));
+        const sub = (await reg.pushManager.getSubscription()) ?? await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)) });
+        const { error } = await sb.rpc("owner_save_push", { p_endpoint: sub.endpoint });
+        msg.textContent = error ? error.message : "On. You will be told when something needs you.";
+      } catch (err) { msg.textContent = String(err.message ?? err); }
+    };
   } else if (view === "approvals") {
     const r = await sb.from("proposals").select("id,bot,title,body,kind,preview_url,status,created_at,decided_at").order("created_at", { ascending: false }).limit(40);
     if (r.error) return (main.innerHTML = `<p class="mut">Approvals are visible after you sign in as the owner.</p>`);
