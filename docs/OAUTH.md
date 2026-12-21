@@ -35,8 +35,8 @@ paths (its metadata lives under `/auth/v1/.well-known/`), and ChatGPT/Gemini sup
 
 ## Managing bots afterwards (chief of staff)
 
-A bot with role `chief_of_staff` works in every project without a lane (never a project whose
-name mentions recovery, never the owner's personal list) and can create, edit, assign and comment
+A bot with role `chief_of_staff` works in every project without a lane (never a private task or project,
+never a project whose name mentions recovery) and sees the owner's personal tasks unless they are private and can create, edit, assign and comment
 on tasks (`update_task`). It cannot approve proposals, make another chief of staff, change its
 own role or lane, delete anything, or send, spend or touch keys and account settings (no such
 tool exists). It has these extra tools: `list_bots`, `update_bot` (name,

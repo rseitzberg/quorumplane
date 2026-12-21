@@ -16,10 +16,10 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 const ago = (t) => { if (!t) return "never"; const m = Math.round((Date.now() - new Date(t)) / 60000);
   return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
 const COLS = ["inbox", "next", "doing", "review", "done"];
-let view = DEMO ? "projects" : "today";
+let view = DEMO ? "projects" : "today", editing = null, lastDone = null;
 
 function nav() {
-  $("nav").innerHTML = (DEMO ? ["projects", "dashboards"] : ["today", "projects", "approvals", "bots", "dashboards", "activity"]).map((v) =>
+  $("nav").innerHTML = (DEMO ? ["projects", "dashboards"] : ["today", "tasks", "projects", "approvals", "bots", "dashboards", "activity"]).map((v) =>
     `<button data-v="${v}" aria-current="${v === view}">${v[0].toUpperCase() + v.slice(1)}</button>`).join("");
   $("nav").onclick = (e) => { const v = e.target.dataset?.v; if (v) { view = v; nav(); draw(); } };
 }
@@ -59,6 +59,75 @@ async function draw() {
         const { error } = await sb.rpc("owner_save_push", { p_endpoint: sub.endpoint });
         msg.textContent = error ? error.message : "On. You will be told when something needs you.";
       } catch (err) { msg.textContent = String(err.message ?? err); }
+    };
+  } else if (view === "tasks") {
+    const [tr, pr] = await Promise.all([
+      sb.from("tasks").select("id,title,details,status,due,priority,project_id,repeat,private,completed_at,needs_human,place,minutes,energy")
+        .eq("level", "personal").neq("status", "dropped").order("due", { ascending: true, nullsFirst: false }).limit(400),
+      sb.from("projects").select("id,name,private").order("name")]);
+    if (tr.error || pr.error) return (main.innerHTML = `<p class="mut">Sign in as the owner to manage your tasks.</p>`);
+    const projs = pr.data ?? [], pname = (id) => projs.find((x) => x.id === id)?.name;
+    const today = new Date().toLocaleDateString("en-CA"), day = (n) => new Date(Date.now() + n * 864e5).toLocaleDateString("en-CA");
+    const all = tr.data ?? [], open = all.filter((t) => t.status !== "done");
+    const weekAgo = Date.now() - 7 * 864e5;
+    const done = all.filter((t) => t.status === "done" && t.completed_at && new Date(t.completed_at) > weekAgo)
+      .sort((a, b) => new Date(b.completed_at) - new Date(a.completed_at));
+    const byPri = (a, b) => b.priority - a.priority || (a.due ?? "9").localeCompare(b.due ?? "9");
+    const groups = [
+      ["Overdue and today", open.filter((t) => t.due && t.due <= today && !["someday", "waiting"].includes(t.status)).sort(byPri)],
+      ["Inbox", open.filter((t) => t.status === "inbox" && !(t.due && t.due <= today)).sort(byPri)],
+      ["Upcoming", open.filter((t) => t.due && t.due > today && t.status !== "inbox" && !["someday", "waiting"].includes(t.status)).sort(byPri)],
+      ["Anytime", open.filter((t) => !t.due && ["next", "blocked", "doing", "review"].includes(t.status)).sort(byPri)],
+      ["Waiting", open.filter((t) => t.status === "waiting").sort(byPri)],
+      ["Someday", open.filter((t) => t.status === "someday").sort(byPri)]];
+    const shown = new Set(groups.flatMap(([, l]) => l.map((t) => t.id)));
+    const rest = open.filter((t) => !shown.has(t.id)); if (rest.length) groups.splice(3, 0, ["Upcoming and dated", rest.sort(byPri)]);
+    const PRI = ["", "low", "medium", "high"], REP = ["", "daily", "weekdays", "weekly", "monthly", "yearly"];
+    const opt = (v, cur, label) => `<option value="${esc(v)}" ${String(cur ?? "") === String(v) ? "selected" : ""}>${esc(label ?? v)}</option>`;
+    const meta = (t) => [t.due ? (t.due < today ? `overdue ${t.due}` : t.due === today ? "today" : t.due) : "", pname(t.project_id) ?? "", t.priority ? `${PRI[t.priority]} priority` : "",
+      t.repeat ? `repeats ${t.repeat}` : "", t.private ? "private" : "", t.needs_human ? "asked by a bot" : ""].filter(Boolean).map(esc).join(" · ");
+    const edit = (t) => `<div class="t"><input id="e_title" value="${esc(t.title)}"><textarea id="e_details" rows="2" placeholder="Notes">${esc(t.details ?? "")}</textarea>
+      <label>Due <input id="e_due" type="date" value="${t.due ?? ""}"></label>
+      <label>Project <select id="e_project">${opt("", t.project_id, "None (inbox)")}${projs.map((x) => opt(x.id, t.project_id, x.name + (x.private ? " (private)" : ""))).join("")}</select></label>
+      <label>Priority <select id="e_pri">${[0, 1, 2, 3].map((n) => opt(n, t.priority, PRI[n] || "none")).join("")}</select></label>
+      <label>Repeat <select id="e_rep">${REP.map((r) => opt(r, t.repeat, r || "never")).join("")}</select></label>
+      <label>List <select id="e_status">${["inbox", "next", "waiting", "someday"].map((r) => opt(r, t.status)).join("")}</select></label>
+      <label><input id="e_priv" type="checkbox" ${t.private ? "checked" : ""}> Private (no bot can see it)</label>
+      <div><button data-s="${t.id}">Save</button> <button data-d="${t.id}" data-n="1">Tomorrow</button> <button data-d="${t.id}" data-n="7">Next week</button>
+      <button data-x="${t.id}">Drop</button> <button data-e="">Close</button></div></div>`;
+    const row = (t) => editing === t.id ? edit(t) : `<div class="t"><button data-c="${t.id}" aria-label="Complete" title="Complete">○</button> <b data-e="${t.id}">${esc(t.title)}</b><small>${meta(t)}</small></div>`;
+    const doneRow = (t) => `<div class="t"><s>${esc(t.title)}</s> <button data-u="${t.id}">Undo</button></div>`;
+    main.innerHTML = `<p class="mut" id="tmsg">${lastDone ? `Done: ${esc(lastDone.title)}. <button data-u="${lastDone.id}">Undo</button>` : ""}</p>
+      <div class="t"><input id="n_title" placeholder="Add a task" autocomplete="off"><label>Due <input id="n_due" type="date"></label>
+      <select id="n_project">${opt("", "", "Inbox (no project)")}${projs.map((x) => opt(x.id, "", x.name + (x.private ? " (private)" : ""))).join("")}</select>
+      <select id="n_pri">${[0, 1, 2, 3].map((n) => opt(n, 0, PRI[n] ? PRI[n] + " priority" : "no priority")).join("")}</select>
+      <select id="n_rep">${REP.map((r) => opt(r, "", r ? "repeats " + r : "no repeat")).join("")}</select>
+      <label><input id="n_priv" type="checkbox"> Private</label> <button id="n_add">Add</button></div>
+      ${groups.filter(([, l]) => l.length).map(([h, l]) => `<h2>${esc(h)} (${l.length})</h2>${l.map(row).join("")}`).join("") || '<p class="mut">Nothing open. Add a task above.</p>'}
+      ${done.length ? `<h2>Done this week</h2>${done.map(doneRow).join("")}` : ""}
+      <h2>Projects</h2>${projs.map((x) => `<div class="t">${esc(x.name)} <label><input type="checkbox" data-pp="${x.id}" ${x.private ? "checked" : ""}> Private</label></div>`).join("")}
+      <div class="t"><input id="p_name" placeholder="New project"> <label><input id="p_priv" type="checkbox"> Private</label> <button id="p_add">Create</button></div>`;
+    const say = (m) => { const el = $("tmsg"); if (el) el.textContent = m; };
+    const call = async (fn, args) => { const { data, error } = await sb.rpc(fn, args); if (error) { say(error.message); return null; } return data ?? {}; };
+    $("n_title").onkeydown = (e) => { if (e.key === "Enter") $("n_add").click(); };
+    main.onclick = async (e) => {
+      const d = e.target.dataset ?? {}, v = (id) => $(id)?.value;
+      if (e.target.id === "n_add") {
+        if (!v("n_title")?.trim()) return;
+        const proj = v("n_project") || null;
+        if (await call("owner_add_task", { p_title: v("n_title"), p_project: proj, p_due: v("n_due") || null, p_priority: Number(v("n_pri")), p_private: $("n_priv").checked,
+          p_repeat: v("n_rep") || null, p_status: v("n_due") || proj ? "next" : "inbox" })) draw();
+      } else if (d.c) { const r = await call("owner_complete_task", { p_id: d.c });
+        if (r) { lastDone = { id: d.c, title: all.find((t) => t.id === d.c)?.title ?? "Task" }; draw(); }
+      } else if (d.u) { if (await call("owner_undo_complete", { p_id: d.u })) { lastDone = null; draw(); }
+      } else if (d.e !== undefined) { editing = d.e || null; draw();
+      } else if (d.s) {
+        if (await call("owner_update_task", { p_id: d.s, p_changes: { title: v("e_title"), details: v("e_details"), due: v("e_due") || "", project_id: v("e_project") || "",
+          priority: Number(v("e_pri")), repeat: v("e_rep") || "", status: v("e_status"), private: $("e_priv").checked } })) { editing = null; draw(); }
+      } else if (d.d) { if (await call("owner_update_task", { p_id: d.d, p_changes: { due: day(Number(d.n)) } })) { editing = null; draw(); }
+      } else if (d.x) { if (await call("owner_update_task", { p_id: d.x, p_changes: { status: "dropped" } })) { editing = null; draw(); }
+      } else if (d.pp !== undefined && e.target.type === "checkbox") { if (!(await call("owner_set_project_private", { p_id: d.pp, p_private: e.target.checked }))) e.target.checked = !e.target.checked;
+      } else if (e.target.id === "p_add") { if (v("p_name")?.trim() && await call("owner_add_project", { p_name: v("p_name"), p_private: $("p_priv").checked })) draw(); }
     };
   } else if (view === "approvals") {
     const r = await sb.from("proposals").select("id,bot,title,body,kind,preview_url,status,created_at,decided_at").order("created_at", { ascending: false }).limit(40);
