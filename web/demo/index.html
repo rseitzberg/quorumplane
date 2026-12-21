@@ -7,26 +7,12 @@
 <meta name="theme-color" content="#14181a">
 <meta name="apple-mobile-web-app-title" content="Quorumplane">
 <title>Quorumplane demo (fictional data)</title>
-<style>
- :root{--bg:#fafaf7;--ink:#1b1b1b;--mut:#666;--card:#fff;--line:#e3e3dc;--ok:#1a7f37;--warn:#b45309;--bad:#b00020}
- @media(prefers-color-scheme:dark){:root{--bg:#161616;--ink:#eee;--mut:#aaa;--card:#222;--line:#383838}}
- body{margin:0;font:16px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
- header{display:flex;gap:.5rem;align-items:center;padding:.6rem .8rem;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);flex-wrap:wrap}
- header b{margin-right:auto} nav button{font:inherit;padding:.35rem .7rem;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:6px}
- nav button[aria-current=true]{background:var(--ink);color:var(--bg)}
- main{padding:.8rem;max-width:80rem;margin:auto}
- h2{margin:1.2rem 0 .3rem;font-size:1.05rem} .mut{color:var(--mut);font-size:.85rem}
- .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(10.5rem,1fr));gap:.5rem}
- .col{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.4rem;min-height:3rem}
- .col h3{margin:.1rem 0 .3rem;font-size:.8rem;text-transform:uppercase;color:var(--mut)}
- .t{border:1px solid var(--line);border-radius:6px;padding:.3rem .45rem;margin:.3rem 0;font-size:.9rem;background:var(--bg)}
- .t.blocked{border-color:var(--bad);border-width:2px} .t small{display:block;color:var(--mut)}
- table{border-collapse:collapse;width:100%;background:var(--card)} td,th{border:1px solid var(--line);padding:.35rem .5rem;text-align:left;font-size:.88rem}
- .pill{border-radius:99px;padding:0 .5rem;font-size:.78rem;border:1px solid var(--line)} .paused{color:var(--bad)}
- #login{display:flex;gap:.4rem;flex-wrap:wrap} #login input{font:inherit;padding:.3rem .5rem;width:10rem}
-</style></head><body>
-<header><b>Quorumplane</b><nav id="nav"></nav><span id="who" class="mut"></span><span id="login"></span></header>
-<main id="main"><p class="mut">Loading…</p></main>
+<link rel="stylesheet" href="../app/theme.css">
+<script>window.QP = { mode: "demo", palette: "sage" };</script><script src="../app/theme.js"></script></head><body>
+<div class="shell" id="shell"><aside class="side" id="side"><div class="brand"><img src="../app/icons/icon-192.png" alt="" width="30" height="30">Quorumplane</div><nav id="nav" aria-label="Main"></nav>
+<div class="foot"><span id="who" class="mut"></span><span id="login"></span><button class="tog" id="modeT" role="switch" aria-checked="false"><span class="track"></span><span id="modeL">Dark mode</span></button></div></aside>
+<div class="scrim" id="scrim"></div>
+<div class="pane"><div class="top"><button class="ib" id="menuB" aria-label="Open menu" aria-expanded="false"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><b id="topT">Quorumplane</b></div>
+<main id="main"><p class="mut">Loading…</p></main></div></div>
 <script src="../vendor/supabase-js-2.121.0.js"></script>
-<script>window.QP = { mode: "demo" };</script>
 <script type="module" src="../app/app.js"></script></body></html>

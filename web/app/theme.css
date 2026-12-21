@@ -1,0 +1,93 @@
+/* Shared look for the app and the demo. Three layers, so a redesign touches one place:
+   1. tokens: the colors, per palette and per mode (light/dark)  <- the palette is one line, `palette` in config.js
+   2. aliases: the older names the screens still use (--bg, --mut, --ok, --bad)
+   3. components: shell (sidebar / slide-over menu), buttons, fields, cards, rows
+   Mode is set on <html data-theme="light|dark"> by theme.js; palette on <html data-palette>. */
+:root{--r:8px;--side:224px}
+/* palette: Sage (original near-black and off-white with green; dark mode softens green and red) */
+:root,:root[data-palette=sage]{--ink:#1b1b1b;--paper:#fafaf7;--card:#fff;--line:#e4e4de;--mute:#5f5f5a;--chip:#efefea;--go:#1a7f37;--goink:#fff;--alert:#b00020;--warn:#b45309}
+:root[data-palette=sage][data-theme=dark]{--ink:#ecece8;--paper:#151615;--card:#1e201f;--line:#313431;--mute:#a6a9a4;--chip:#272a28;--go:#8cc6a0;--goink:#0e1a12;--alert:#e2a097;--warn:#ddaa6a}
+/* palette: Ink blue (blue means go, rust means no; no red/green pair) */
+:root[data-palette=inkblue]{--ink:#14181f;--paper:#f8f9fb;--card:#fff;--line:#e1e5ec;--mute:#596270;--chip:#edf0f5;--go:#2456d6;--goink:#fff;--alert:#a8442a;--warn:#9a5b00}
+:root[data-palette=inkblue][data-theme=dark]{--ink:#e7eaf0;--paper:#12151b;--card:#1a1f27;--line:#2b323d;--mute:#9aa3b2;--chip:#232a34;--go:#8caaf5;--goink:#0e1626;--alert:#e5a58f;--warn:#d9ae62}
+/* palette: Teal on sand (warm paper and teal) */
+:root[data-palette=teal]{--ink:#231f1a;--paper:#faf6f0;--card:#fffdf9;--line:#e8e0d4;--mute:#675f54;--chip:#f0e9dd;--go:#0f766e;--goink:#fff;--alert:#b4472a;--warn:#a8620a}
+:root[data-palette=teal][data-theme=dark]{--ink:#efe9df;--paper:#171512;--card:#201d19;--line:#35302a;--mute:#aaa195;--chip:#2a2621;--go:#6fc1b5;--goink:#0c1a18;--alert:#e6a184;--warn:#ddb06a}
+:root{--bg:var(--paper);--mut:var(--mute);--ok:var(--go);--bad:var(--alert);color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;background:var(--paper);color:var(--ink);padding-bottom:env(safe-area-inset-bottom)}
+h1{margin:0;font-size:1.9rem;line-height:1.15;letter-spacing:-.02em}
+h2{margin:1.4rem 0 .4rem;font-size:.75rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+a{color:var(--go)}
+.mut{color:var(--mute);font-size:.85rem}
+.big{font-size:2rem;font-weight:700;letter-spacing:-.02em;margin:.2rem 0 .8rem;line-height:1.15}
+
+/* shell: sidebar on a wide screen, slide-over menu on a phone */
+.shell{display:flex;min-height:100vh;min-height:100dvh}
+.side{width:var(--side);flex:none;border-right:1px solid var(--line);padding:20px 12px;display:flex;flex-direction:column;position:sticky;top:0;height:100vh;height:100dvh;overflow:auto;background:var(--paper)}
+.brand{display:flex;align-items:center;gap:10px;padding:0 12px 8px;font-weight:700;font-size:1.05rem}
+.brand img{border-radius:22%}
+.sec{font-size:.75rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);padding:16px 12px 6px}
+.nav{display:flex;align-items:center;gap:14px;width:100%;height:46px;padding:0 12px;border:0;border-radius:var(--r);background:none;color:var(--mute);font:inherit;font-weight:500;text-align:left;cursor:pointer}
+.nav svg{flex:none}
+.nav[aria-current=page]{background:var(--chip);color:var(--ink);font-weight:600}
+.nav:hover{color:var(--ink)}
+.foot{margin-top:auto;border-top:1px solid var(--line);padding:12px 12px 0;display:flex;flex-direction:column;gap:10px}
+.foot #who{overflow-wrap:anywhere}
+#login{display:flex;gap:.4rem;flex-wrap:wrap}
+.tog{display:flex;align-items:center;gap:10px;min-height:44px;width:100%;border:0;background:none;color:var(--ink);font:inherit;font-size:.9rem;font-weight:600;padding:0;cursor:pointer}
+.track{width:48px;height:28px;border-radius:14px;background:var(--line);position:relative;flex:none;transition:background .15s}
+.track::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:var(--card);box-shadow:0 0 0 1px var(--mute)}
+[aria-checked=true] .track{background:var(--go)}
+[aria-checked=true] .track::after{left:23px;background:var(--goink);box-shadow:none}
+.pane{flex:1;min-width:0}
+.top{display:none}
+main{padding:36px 44px;max-width:80rem;margin:0 auto}
+.scrim{display:none}
+@media(max-width:760px){
+  .side{position:fixed;left:0;top:0;bottom:0;z-index:30;width:290px;transform:translateX(-102%);transition:transform .18s ease;padding-top:calc(20px + env(safe-area-inset-top))}
+  .menu-open .side{transform:none}
+  .menu-open .scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:20}
+  .top{display:flex;align-items:center;gap:6px;height:56px;padding:env(safe-area-inset-top) 12px 0 6px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--paper);z-index:10;box-sizing:content-box}
+  .top b{margin-right:auto}
+  .ib{width:44px;height:44px;display:flex;align-items:center;justify-content:center;border:0;background:none;color:var(--ink);cursor:pointer}
+  main{padding:16px 16px 40px}
+  h1{font-size:1.6rem}
+}
+@media(prefers-reduced-motion:reduce){.side,.track{transition:none}}
+body.signedout .side,body.signedout .top{display:none}
+body.signedout .pane{display:flex;align-items:center;justify-content:center}
+body.signedout main{width:100%}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--go);outline-offset:2px}
+
+/* components: fields, buttons, cards, rows (restyle the plain elements the screens already use) */
+button,input,select,textarea{font:inherit;color:var(--ink)}
+input,select,textarea{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.5rem .6rem;min-height:40px;max-width:100%}
+input[type=checkbox]{min-height:0;width:1.1rem;height:1.1rem;accent-color:var(--go);vertical-align:-.15rem}
+textarea{width:100%}
+main button{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.45rem .85rem;min-height:40px;cursor:pointer;font-weight:600}
+main button:hover{border-color:var(--mute)}
+main button[data-a="1"],#push,#n_add,#p_add,#go{background:var(--go);border-color:var(--go);color:var(--goink)}
+main button[data-a="0"]{border-color:var(--alert);color:var(--alert)}
+main button[data-c]{width:44px;height:44px;border-radius:50%;padding:0;font-size:1.2rem;line-height:1;color:var(--mute);float:left;margin:-.25rem .5rem 0 -.4rem;border-width:2px}
+.t{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.7rem .9rem;margin:.5rem 0;font-size:.95rem;overflow:auto}
+.t.blocked{border-color:var(--alert);border-width:2px}
+.t small{display:block;color:var(--mute);margin-top:.15rem}
+.t input,.t select,.t textarea{margin:.2rem .3rem .2rem 0}
+.t label{display:inline-block;margin:.2rem .6rem .2rem 0}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(10.5rem,1fr));gap:.6rem}
+.col{background:var(--chip);border-radius:var(--r);padding:.5rem;min-height:3rem}
+.col .t{background:var(--card)}
+.col h3{margin:.1rem 0 .3rem;font-size:.75rem;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+table{border-collapse:collapse;width:100%;background:var(--card);border:1px solid var(--line);border-radius:var(--r)}
+td,th{border-bottom:1px solid var(--line);padding:.55rem .7rem;text-align:left;font-size:.9rem;vertical-align:top}
+th{font-size:.75rem;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);font-weight:600}
+.pill{border-radius:99px;padding:.05rem .55rem;font-size:.75rem;font-weight:600;border:1px solid var(--line);color:var(--mute)}
+.paused{color:var(--alert)}
+.dot{display:inline-block;width:.6rem;height:.6rem;border-radius:50%;margin-right:.45rem;background:var(--mute)}
+.dot.green{background:var(--go)} .dot.red{background:var(--alert)}
+#signin{max-width:20rem;margin:2rem auto;text-align:center;width:100%}
+#signin input,#signin button{display:block;width:100%;margin:.5rem 0}
+#signin img{border-radius:22%;display:block;margin:0 auto 1rem}

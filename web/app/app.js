@@ -18,10 +18,26 @@ const ago = (t) => { if (!t) return "never"; const m = Math.round((Date.now() - 
 const COLS = ["inbox", "next", "doing", "review", "done"];
 let view = DEMO ? "projects" : "today", editing = null, lastDone = null;
 
+const ICO = { today: "M5 5h14v15H5z M5 10h14 M9 3v4 M15 3v4", tasks: "M12 3a9 9 0 100 18 9 9 0 000-18z M8 12l3 3 5-6", approvals: "M5 13l4 4L19 7",
+  projects: "M3 7h18v12H3z M3 7l2-3h5l2 3", bots: "M5 8h14v10H5z M12 4v4 M9 13h.01 M15 13h.01", dashboards: "M4 20V10 M10 20V4 M16 20v-7 M22 20H2", activity: "M3 12h4l3-8 4 16 3-8h4" };
+const icon = (n) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICO[n]}"/></svg>`;
+const NAV = DEMO ? [["Monitor", ["dashboards"]], ["Manage", ["projects"]]]
+  : [["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["tasks"]], ["Manage", ["projects", "approvals", "bots"]]];
+const label = (v) => v[0].toUpperCase() + v.slice(1);
+const setMenu = (open) => { document.body.classList.toggle("menu-open", open); $("menuB")?.setAttribute("aria-expanded", String(open)); };
+
 function nav() {
-  $("nav").innerHTML = (DEMO ? ["projects", "dashboards"] : ["today", "tasks", "projects", "approvals", "bots", "dashboards", "activity"]).map((v) =>
-    `<button data-v="${v}" aria-current="${v === view}">${v[0].toUpperCase() + v.slice(1)}</button>`).join("");
-  $("nav").onclick = (e) => { const v = e.target.dataset?.v; if (v) { view = v; nav(); draw(); } };
+  $("nav").innerHTML = NAV.map(([sec, vs]) => `<div class="sec">${sec}</div>` + vs.map((v) =>
+    `<button class="nav" data-v="${v}" ${v === view ? 'aria-current="page"' : ""}>${icon(v)}<span>${label(v)}</span></button>`).join("")).join("");
+  $("topT").textContent = label(view);
+  $("nav").onclick = (e) => { const v = e.target.closest("[data-v]")?.dataset.v; if (v) { view = v; setMenu(false); nav(); draw(); } };
+}
+function shell() {
+  $("menuB").onclick = () => setMenu(!document.body.classList.contains("menu-open"));
+  $("scrim").onclick = () => setMenu(false);
+  addEventListener("keydown", (e) => { if (e.key === "Escape") setMenu(false); });
+  $("modeT").onclick = () => window.QPtheme.toggle();
+  window.QPtheme.apply();
 }
 
 async function draw() {
@@ -226,7 +242,7 @@ async function auth() {
     $("login").innerHTML = `<button id="out">Sign out</button>`;
     $("out").onclick = async () => { await sb.auth.signOut(); location.reload(); };
   } else {
-    $("nav").innerHTML = "";
+    $("nav").innerHTML = ""; document.body.classList.add("signedout");
     $("main").innerHTML = `<div id="signin"><img src="icons/icon-192.png" alt="Quorumplane" width="96" height="96">
       <input id="e" type="email" placeholder="Email" autocomplete="username"><input id="p" type="password" placeholder="Password" autocomplete="current-password">
       <button id="go">Sign in</button><p class="mut" id="msg"></p></div>`;
@@ -236,6 +252,7 @@ async function auth() {
   return session;
 }
 (async () => {
+  shell();
   const session = await auth();
   if (!DEMO && !session) return;   // signed out: the sign-in form is all there is, and no data is requested
   nav(); draw();
