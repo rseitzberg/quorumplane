@@ -123,6 +123,11 @@ const st = sql("select public.run_selftest()::text").trim();
 check(st.includes('"ok": true') || st.includes('"ok":true'), "2.9 self-test run succeeds", st);
 check(Number.parseInt(sql("select count(*) from public.events where kind = 'selftest_run'"), 10) >= 1, "2.9 self-test writes a run row");
 
+// Proposals: a bot can ask, but there is no tool to approve
+const prop = await call(one, "submit_proposal", { title: "e2e proposal", body: "please approve", kind: "purchase" });
+check(!prop.isError && prop.text.includes("pending"), "a bot can submit a proposal");
+check(!names.some((x) => /approve|reject|decide/.test(x)), "no tool exists to approve or reject a proposal");
+
 // Chief of staff tools
 const cos = "e2e-token-cos";
 check((await call(one, "list_bots")).text.includes("not_chief_of_staff"), "a worker cannot list or manage bots");
