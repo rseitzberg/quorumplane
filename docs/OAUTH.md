@@ -43,3 +43,7 @@ in the SQL editor: `update public.bots set role = 'chief_of_staff' where name = 
 The chief of staff also has `brief_facts` (counts and short lists) and `submit_daily_brief`
 (plain text, one per day, filing again replaces it). The owner reads the latest brief at the top
 of Today. Filing a brief sends no notification.
+
+Any bot with a lane can file a knowledge-base record with `log_entry` (a kind plus JSON data, for
+example `job_log`) and read its lane's records with `list_entries`. Records start unreviewed; only
+the owner can confirm one, from Approvals. Records must never hold customer, site or personal names.

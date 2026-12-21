@@ -138,6 +138,14 @@ const spId = sql("select id from public.sprints where goal = 'e2e sprint' limit 
 check(!(await call(one, "submit_sprint_report", { sprint_id: spId, not_done: "nothing", learned: "x" })).isError, "a bot files a sprint report");
 check((await call(one, "submit_sprint_report", { sprint_id: spId })).text.includes("report_already_filed"), "a second report from the same bot is refused");
 
+// Knowledge-base log
+const PID = P.replace(/'/g, "");
+const le = await call(one, "log_entry", { project_id: PID, kind: "job_log", title: "e2e job", data: { symptom: "no cooling", fix: "capacitor" } });
+check(!le.isError && le.text.includes("unreviewed"), "a bot files a record, starting unreviewed");
+check((await call(one, "log_entry", { project_id: "99999999-0000-0000-0000-000000000001", kind: "job_log", title: "x", data: {} })).text.includes("out_of_lane"), "a record outside the lane is refused");
+check((await call(one, "log_entry", { project_id: PID, kind: "Bad Kind", title: "x", data: {} })).isError, "a malformed kind is refused");
+check((await call(one, "list_entries", { kind: "job_log" })).text.includes("e2e job"), "a bot reads records in its lane");
+
 // Chief of staff tools
 const cos = "e2e-token-cos";
 check((await call(one, "list_bots")).text.includes("not_chief_of_staff"), "a worker cannot list or manage bots");
