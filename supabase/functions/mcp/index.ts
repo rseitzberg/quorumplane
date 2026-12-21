@@ -10,6 +10,57 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const PROTOCOL = "2025-03-26";
 
+// OAuth 2.1 (Supabase Auth is the authorization server; clients register themselves).
+// PUBLIC_URL is the project's public address; the issuer is PUBLIC_URL/auth/v1.
+const PUBLIC_URL = (Deno.env.get("PUBLIC_URL") ?? SUPABASE_URL).replace(/\/$/, "");
+const ISSUER = `${PUBLIC_URL}/auth/v1`;
+const JWKS_URL = `${SUPABASE_URL}/auth/v1/.well-known/jwks.json`;
+let jwks: { at: number; keys: Json[] } | null = null;
+const b64 = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+
+// Verifies an ES256 or RS256 JWT against the project's published keys (no dependencies).
+async function verifyJwt(token: string): Promise<Json | null> {
+  const [h, p, sig] = token.split(".");
+  const head = JSON.parse(new TextDecoder().decode(b64(h)));
+  if (head.alg !== "ES256" && head.alg !== "RS256") return null;
+  if (!jwks || Date.now() - jwks.at > 600_000 || !jwks.keys.some((k) => k.kid === head.kid)) {
+    const r = await fetch(JWKS_URL);
+    if (!r.ok) return null;
+    jwks = { at: Date.now(), keys: ((await r.json()) as { keys: Json[] }).keys };
+  }
+  const jwk = jwks.keys.find((k) => k.kid === head.kid && k.alg === head.alg);
+  if (!jwk) return null;
+  const algo = head.alg === "ES256" ? { name: "ECDSA", namedCurve: "P-256" } : { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
+  const key = await crypto.subtle.importKey("jwk", jwk as JsonWebKey, algo, false, ["verify"]);
+  const ok = await crypto.subtle.verify(head.alg === "ES256" ? { name: "ECDSA", hash: "SHA-256" } : algo, key,
+    b64(sig), new TextEncoder().encode(`${h}.${p}`));
+  if (!ok) return null;
+  const payload = JSON.parse(new TextDecoder().decode(b64(p))) as Json;
+  if (payload.iss !== ISSUER || typeof payload.exp !== "number" || payload.exp * 1000 < Date.now()) return null;
+  return payload;
+}
+const RESOURCE = `${PUBLIC_URL}/functions/v1/mcp`;
+const META_URL = `${PUBLIC_URL}/functions/v1/mcp/.well-known/oauth-protected-resource`;
+
+function unauthorized(msg: string): Response {
+  const r = json(fail(null, -32001, msg), 401);
+  r.headers.set("WWW-Authenticate", `Bearer resource_metadata="${META_URL}"`);
+  return r;
+}
+
+// Returns a bot id for a Supabase-issued OAuth access token, or null.
+async function botForOAuth(token: string): Promise<string | null> {
+  if (token.split(".").length !== 3) return null;
+  try {
+    const payload = await verifyJwt(token);
+    if (!payload) return null;
+    const client = payload.client_id;
+    if (typeof client !== "string" || typeof payload.sub !== "string") return null;
+    const r = await rpc("bot_for_oauth", { p_client: client, p_user: payload.sub, p_name: "OAuth bot" });
+    return r.ok && typeof r.data === "string" ? r.data : null;
+  } catch { return null; }
+}
+
 type Json = Record<string, unknown>;
 
 const uuid = { type: "string", description: "Task id (uuid)" };
@@ -110,13 +161,20 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
 }
 
 Deno.serve(async (req) => {
+  const path = new URL(req.url).pathname;
+  if (req.method === "GET" && path.endsWith("/.well-known/oauth-protected-resource")) {
+    return json({ resource: RESOURCE, authorization_servers: [ISSUER],
+      bearer_methods_supported: ["header"] });
+  }
   if (req.method !== "POST") return new Response("POST only", { status: 405 });
   const auth = req.headers.get("authorization") ?? "";
   const token = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : "";
-  if (!token) return json(fail(null, -32001, "missing bearer token"), 401);
+  if (!token) return unauthorized("missing bearer token");
+  let bot: string | null = null;
   const who = await rpc("bot_for_token", { p_hash: await sha256(token) });
-  if (!who.ok || typeof who.data !== "string") return json(fail(null, -32001, "unknown token"), 401);
-  const bot = who.data;
+  if (who.ok && typeof who.data === "string") bot = who.data;
+  else bot = await botForOAuth(token);
+  if (!bot) return unauthorized("unknown token");
 
   let body: unknown;
   try { body = await req.json(); } catch { return json(fail(null, -32700, "parse error"), 400); }
