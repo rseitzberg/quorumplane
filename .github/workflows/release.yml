@@ -1,0 +1,66 @@
+name: Release to personal project
+
+# Pushing a tag like v0.1.0 starts this workflow, which then WAITS for the
+# owner's approval (the "personal" environment has required reviewers).
+# After approval: encrypted backup first, then apply the new migrations.
+# Secrets live in the "personal" environment, so they are only available
+# to this job after approval.
+#
+# Nothing here ever prints table data: this is a public repository and its
+# logs are public.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-personal
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: personal
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Only release commits that are on main
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "Tagged commit is not on main; refusing to release."; exit 1; }
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Link the personal project
+        run: supabase link --project-ref "$PROJECT_REF"
+
+      - name: Back up before changing anything (encrypted)
+        run: |
+          supabase db dump --remote -f backup-schema.sql
+          supabase db dump --remote --data-only -f backup-data.sql
+          tar czf backup.tgz backup-schema.sql backup-data.sql
+          printf '%s' "$BACKUP_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback \
+            --passphrase-fd 0 --symmetric --cipher-algo AES256 -o backup.tgz.gpg backup.tgz
+          rm -f backup-schema.sql backup-data.sql backup.tgz
+
+      - name: Keep the encrypted backup for 30 days
+        uses: actions/upload-artifact@v4
+        with:
+          name: backup-${{ github.ref_name }}
+          path: backup.tgz.gpg
+          retention-days: 30
+
+      - name: Apply new migrations
+        run: supabase db push --yes
