@@ -99,9 +99,23 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   check(pre + "Tasks lists every project, including HVAC notebook", (await p.locator(".gh").allInnerTexts()).some((t) => t.includes(`Home - HVAC notebook ${dname}`)));
   // add three tasks to HVAC
   for (const title of [`Replace filter ${dname}`, `Call installer ${dname}`, `Order parts ${dname}`]) {
-    await p.selectOption("#qproj", hv.id); await p.fill("#qadd", title); await p.tap("[data-add]"); await settle(p);
+    await p.fill("#qadd", title); await p.tap("[data-add]"); await settle(p);
   }
-  let rows = await db("tasks", `project_id=eq.${hv.id}&order=sort_order`);
+  let rows = await db("tasks", `title=like.*${dname}&level=eq.personal&project_id=is.null&status=eq.inbox&private=eq.false`);
+  check(pre + "a new task needs only its text and lands in the Inbox", rows.length === 3, JSON.stringify(rows.map((r) => [r.title, r.status])));
+  check(pre + "the Inbox group is shown first", (await p.locator(".gh").first().innerText()).includes("Inbox"));
+  // private from the add bar
+  await p.tap("[data-lockq]"); await p.fill("#qadd", `Secret errand ${dname}`); await p.tap("[data-add]"); await settle(p);
+  await p.tap("[data-lockq]");
+  rows = await db("tasks", `title=eq.Secret errand ${dname}`); check(pre + "the lock button adds a private task with no project", rows[0]?.private === true && rows[0]?.project_id === null, JSON.stringify(rows[0]));
+  // pick the project in the task sheet (info button)
+  await p.locator(".tk", { hasText: `Order parts ${dname}` }).locator("[data-detail]").tap(); await p.waitForSelector(".sheet [data-f=project_id]");
+  await p.selectOption(".sheet [data-f=project_id]", hv.id); await settle(p);
+  rows = await db("tasks", `title=eq.Order parts ${dname}`); check(pre + "the info sheet puts a task in a project", rows[0].project_id === hv.id, JSON.stringify(rows[0]));
+  await p.tap(".sheet [data-close]");
+  for (const t of [`Replace filter ${dname}`, `Call installer ${dname}`]) await rest("tasks?title=eq." + encodeURIComponent(t), "PATCH", { project_id: hv.id });
+  await p.reload(); await p.waitForTimeout(900);
+  rows = await db("tasks", `project_id=eq.${hv.id}&order=sort_order`);
   check(pre + "add saves three tasks in order", rows.map((r) => r.title).join() === `Replace filter ${dname},Call installer ${dname},Order parts ${dname}`, JSON.stringify(rows.map((r) => r.title)));
   await p.reload(); await p.waitForTimeout(900);
   check(pre + "added tasks are still there after reload", (await p.locator(".tk").allInnerTexts()).join().includes(`Order parts ${dname}`));
@@ -152,7 +166,9 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   rows = await db("tasks", `title=eq.Order parts ${dname}`); check(pre + "touch drag onto a project heading moves it there", rows[0].project_id === wk.id, JSON.stringify(rows[0]));
   // drag to reorder within a group
   await p.reload(); await p.waitForTimeout(900);
-  await p.selectOption("#qproj", wk.id); await p.fill("#qadd", `Write launch email ${dname}`); await p.tap("[data-add]"); await settle(p);
+  await p.fill("#qadd", `Write launch email ${dname}`); await p.tap("[data-add]"); await settle(p);
+  await p.locator(".tk", { hasText: `Write launch email ${dname}` }).locator("[data-detail]").tap(); await p.waitForSelector(".sheet [data-f=project_id]");
+  await p.selectOption(".sheet [data-f=project_id]", wk.id); await settle(p); await p.tap(".sheet [data-close]"); await p.waitForTimeout(500);
   const h2 = p.locator(".tk", { hasText: `Write launch email ${dname}` }).locator("[data-drag]");
   await touchDrag(p, h2, `.tk:has-text("Order parts ${dname}")`, 0.2);
   rows = await db("tasks", `project_id=eq.${wk.id}&level=eq.personal&order=sort_order`);
@@ -236,8 +252,27 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   // a project asking to join: one tap creates the project and its bot
   const jn = `Join me ${dname}`;
   const [jr] = await rest("join_requests", "POST", { connection_id: bot.id, project_name: jn, norm_name: jn.toLowerCase(), bot_name: `join-me-${dname}`, purpose: "test", brief: "A brief" });
-  await p.goto(BASE + "#approvals"); await p.reload(); await p.waitForSelector(`[data-jr="${jr.id}"]`);
-  await p.locator(`[data-jr="${jr.id}"] [data-ja=approve]`).tap(); await settle(p);
+  const rtitle = `Free HVAC sources ${dname}`, longUrl = "https://www.epa.gov/section608/managing-refrigerant-stationary-refrigeration-and-air-conditioning-equipment/and-a-very-long-tail-" + dname;
+  const [rec] = await rest("entries", "POST", { project_id: wk.id, kind: "reference_list", title: rtitle, trust: "unreviewed", bot: bn, data: { gap: "No free airflow guide yet", sources: [{ url: longUrl, name: "EPA Section 608", use: "Refrigerant rules" }, { url: "https://example.org/tips/", name: "Tips", note: "Terms unclear" }] } });
+  await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1200);
+  const tt = await p.locator("main").innerText();
+  check(pre + "Today's Decide lists a project asking to join but not records", tt.includes(jn) && !tt.includes(rtitle), tt.slice(0, 300));
+  check(pre + "the menu counts what waits on you", (await p.locator(".nav[data-v=approvals] .bdg").count()) > 0);
+  await p.goto(BASE + "#knowledge"); await p.reload(); await p.waitForTimeout(1200);
+  await p.locator("main .row2", { hasText: rtitle }).locator(".rt").tap(); await p.waitForSelector(".sheet [data-act=e-yes]");
+  const stxt = await p.locator(".sheet").innerText();
+  check(pre + "a record reads as plain lists, not raw JSON", stxt.includes("Sources") && stxt.includes("EPA Section 608") && !stxt.includes('{"url"') && !stxt.includes("reference_list") && stxt.includes("unconfirmed"), stxt.slice(0, 200));
+  check(pre + "no sideways overflow with a long link", await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  await shot(p, `${dname}-record-sheet`);
+  await p.tap(".sheet [data-act=e-yes]"); await settle(p);
+  rows = await db("entries", `id=eq.${rec.id}`); check(pre + "confirming a record from its sheet saves", rows[0].trust === "approved", rows[0].trust);
+  await p.goto(BASE + "#approvals"); await p.reload(); await p.waitForTimeout(1200);
+  check(pre + "Approvals no longer lists records to confirm", !(await p.locator("main").innerText()).includes("Records to confirm"));
+  check(pre + "join requests start as short rows", (await p.locator("main .row2", { hasText: jn }).count()) === 1 && !(await p.locator("main").innerText()).includes("Project brief"));
+  await p.locator("main .row2", { hasText: jn }).locator(".rt").tap(); await p.waitForSelector(".sheet [data-act=j-yes]");
+  check(pre + "the brief opens in the sheet and stays editable", (await p.locator(".sheet [data-jbr]").inputValue()) === "A brief");
+  await shot(p, `${dname}-join-sheet`);
+  await p.tap(".sheet [data-act=j-yes]"); await settle(p);
   rows = await db("join_requests", `id=eq.${jr.id}`); const made = await db("projects", `name=eq.${jn}`);
   check(pre + "approving a join request saves, creates the project and its bot", rows[0].status === "approved" && made.length === 1 && (await db("bots", `name=eq.join-me-${dname}`)).length === 1, JSON.stringify(rows[0]));
   check(pre + "no script errors or alerts", p.errors.length === 0, p.errors.join(" | "));

@@ -30,9 +30,10 @@ const left = (t) => { if (!t) return ""; const m = Math.round((new Date(t) - Dat
   return m < 0 ? "expired" : m < 60 ? `${m} min left` : m < 1440 ? `${Math.round(m / 60)} h left` : `${Math.round(m / 1440)} d left`; };
 const setMenu = (open) => { document.body.classList.toggle("menu-open", open); $("menuB")?.setAttribute("aria-expanded", String(open)); };
 
+let BADGE = 0;
 function nav() {
   $("nav").innerHTML = NAV.map(([sec, vs]) => `<div class="sec">${sec}</div>` + vs.map((v) =>
-    `<button class="nav" data-v="${v}" ${v === view ? 'aria-current="page"' : ""}>${icon(v)}<span>${label(v)}</span></button>`).join("")).join("");
+    `<button class="nav" data-v="${v}" ${v === view ? 'aria-current="page"' : ""}>${icon(v)}<span>${label(v)}</span>${v === "approvals" && BADGE ? `<span class="bdg" aria-label="${BADGE} waiting">${BADGE}</span>` : ""}</button>`).join("")).join("");
   $("topT").textContent = label(view);
   $("nav").onclick = (e) => { const v = e.target.closest("[data-v]")?.dataset.v; if (v) { setMenu(false); go(v); } };
 }
@@ -61,9 +62,20 @@ function shell() {
   window.QPtheme.apply();
 }
 
+// How many things wait on Robert: shown beside Approvals in the menu so nothing hides.
+async function refreshBadge() {
+  const n = async (q) => { const r = await q; return r.error ? 0 : r.count ?? 0; };
+  const [p, r, j] = await Promise.all([
+    n(sb.from("proposals").select("id", { count: "exact", head: true }).eq("status", "pending")),
+    n(sb.from("tasks").select("id", { count: "exact", head: true }).eq("status", "review").eq("level", "project")),
+    sb.rpc("owner_join_requests")]);
+  const tot = p + r + (j.error ? 0 : (j.data ?? []).length);
+  if (tot !== BADGE) { BADGE = tot; nav(); }
+}
 async function draw() {
   document.querySelectorAll(".sheet[data-route]").forEach((sh) => { const d = sh.previousElementSibling; if (d?.classList.contains("dim")) d.remove(); sh.remove(); });
   await drawView();
+  if (!DEMO && (await isOwner())) refreshBadge();
   if (sub[view] === "manage" && ["projects", "bots", "tasks"].includes(view)) $("main").insertAdjacentHTML("afterbegin", V.subSwitch(view, "manage"));
   if (DEMO && view !== "settings") $("main").querySelectorAll("button:not([data-info],[data-go],[data-brief],[data-open],[data-sub],[data-pv],[data-urange],[data-usort],[data-fold],[data-select],[data-detail],[data-goto],[data-connect],.gh,.rt,.pcard,.prow),input:not([data-showdone]),select:not(#qproj),textarea").forEach((el) => { el.disabled = true; });
 }
@@ -96,6 +108,50 @@ const INFO = {};
 const heading = (cls, ic, title, n, go) => `<button class="hd ${n ? cls : "q"}" data-go="${go}"><span aria-hidden="true">${ic}</span><span>${esc(title)}</span><span class="n">${n || "none"}</span>${n ? '<span class="go2" aria-hidden="true">›</span>' : ""}</button>`;
 const infoBtn = (key) => `<button class="info" data-info="${esc(key)}" aria-label="Details">i</button>`;
 const decideBtns = (kind, id) => `<div class="acts"><button data-act="${kind}-no" data-id="${esc(id)}">${kind === "p" ? "Reject" : "Send back"}</button><button class="yes" data-act="${kind}-yes" data-id="${esc(id)}">Approve</button></div>`;
+// Records and join requests are shown as short rows; the full text lives in the info sheet.
+const plain = (k) => String(k).replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+const shortUrl = (u) => { try { const x = new URL(u); const s = x.host.replace(/^www\./, "") + x.pathname.replace(/\/$/, ""); return s.length > 46 ? s.slice(0, 45) + "…" : s; } catch { return String(u).slice(0, 46); } };
+const aLink = (u, text) => `<a href="${esc(u)}" rel="noopener noreferrer" target="_blank">${esc(text ?? shortUrl(u))}</a>`;
+const linkify = (s) => String(s).split(/(https?:\/\/[^\s"'<>)]+)/).map((p, i) => (i % 2 ? aLink(p) : esc(p))).join("");
+function recVal(v) {
+  if (v === null || v === undefined || v === "") return '<span class="mut">none</span>';
+  if (Array.isArray(v)) return v.length ? `<ul class="rl">${v.map((x) => `<li>${recVal(x)}</li>`).join("")}</ul>` : '<span class="mut">none</span>';
+  if (typeof v === "object") {
+    const { url, name, title, ...rest } = v, head = name ?? title;
+    const lines = Object.entries(rest).map(([k, x]) => `<div class="rk"><span class="mut">${esc(plain(k))}:</span> ${recVal(x)}</div>`).join("");
+    return `${url ? `<b>${aLink(url, head ?? shortUrl(url))}</b>` : head ? `<b>${esc(head)}</b>` : ""}${lines}`;
+  }
+  return linkify(v);
+}
+const recordHtml = (data) => Object.entries(data ?? {}).map(([k, v]) => `<div class="rk"><span class="mut">${esc(plain(k))}:</span> ${recVal(v)}</div>`).join("");
+const TRUST = { approved: "approved", bot_checked: "checked by a bot", unreviewed: "unconfirmed" };
+function recordRow(x, pn) {
+  const key = "e" + x.id, trust = TRUST[x.trust] ?? x.trust;
+  const meta = [pn?.[x.project_id], who(x.bot), ago(x.created_at)].filter(Boolean).join(" · ");
+  INFO[key] = { title: x.title, html: `<p class="mut">${esc(plain(x.kind))} · ${esc(trust)} · ${meta}</p>${recordHtml(x.data)}`, acts: x.trust !== "approved" ? `<div class="acts"><button data-act="e-yes" data-id="${esc(x.id)}">Mark as approved (optional)</button></div>` : "" };
+  return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(x.title)}</b><small>${esc(plain(x.kind))} · ${esc(trust)} · ${meta}</small></button>${infoBtn(key)}</div>`;
+}
+const JOINS = {};
+function joinRow(q, bl, pjs) {
+  const key = "j" + q.id, mine = (bl ?? []).filter((b) => b.parent_bot === q.connection_id);
+  JOINS[q.id] = q;
+  INFO[key] = { title: q.project_name, html: `<p class="mut">Asked through ${esc(q.connection)} · ${ago(q.created_at)}. The name and purpose were written by the project, so read them as you would any message.</p>
+    ${q.purpose ? `<p>${linkify(q.purpose)}</p>` : ""}
+    <p class="mut">${q.match_project_id ? "A project with this name exists; approving links to it." : q.private_match ? "A private project has this name. Pick a project below or change the bot name; it is never linked automatically." : "Approving creates a new project."}</p>
+    <label class="mut">Project brief: the project bot is served this at the start of every session. Read and edit it before approving; it was written by the project from its own instructions, and may leave out private details on purpose.<textarea data-jbr rows="8" maxlength="4000" placeholder="(the project sent no brief)">${esc(q.brief ?? "")}</textarea></label>
+    <label class="mut">Bot name <input data-jn value="${esc(q.bot_name)}" maxlength="40" autocapitalize="none"></label>
+    <label class="mut">Project <select data-jp><option value="">${q.match_project_id ? "The one with this name" : "Create a new project"}</option>${(pjs ?? []).map((p) => `<option value="${p.id}">${esc(p.name)}${p.private ? " (private)" : ""}</option>`).join("")}</select></label>
+    ${mine.length ? `<label class="mut">Same project as an existing bot? <select data-jb><option value="">No, make a new project bot</option>${mine.map((b) => `<option value="${b.id}">${esc(b.display_name || b.name)}</option>`).join("")}</select></label>` : ""}`,
+    acts: `<div class="acts"><button data-act="j-no" data-id="${esc(q.id)}">Decline</button><button class="yes" data-act="j-yes" data-id="${esc(q.id)}">Approve</button></div>` };
+  return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(q.project_name)}</b><small>Wants to join · asked through ${esc(q.connection)} · ${ago(q.created_at)}</small></button>${infoBtn(key)}</div>`;
+}
+const JOIN_WHY = { matches_private_project: "That name matches a private project. Pick a project or change the bot name.", name_taken: "That bot name is already used. Change it.", name_refused: "That project cannot be used.", already_decided: "Already decided." };
+async function joinDecide(id, decision, v) {
+  const args = { p_id: id, p_decision: decision, p_bot_name: v.name || null, p_project: v.project || null, p_link_bot: v.link || null };
+  let { error } = await sb.rpc("owner_decide_join", { ...args, p_brief: v.brief || null });
+  if (error && error.code === "PGRST202") ({ error } = await sb.rpc("owner_decide_join", args));   // a database released before briefs existed
+  return error ? (JOIN_WHY[error.message] ?? error.message) : null;
+}
 // A bare task id in a bot's text reads badly; show it short and quiet.
 const bodyHtml = (s) => esc(s).replace(/\b([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g, '<span class="mut" title="task id">task ref $1</span>');
 function proposalRow(x, compact) {
@@ -145,6 +201,13 @@ function openSheet(key) {
 }
 async function sheetAct(btn) {
   const kind = btn.dataset.act, id = btn.dataset.id; let r, c = null;
+  if (kind.startsWith("j-")) {
+    const sh = btn.closest(".sheet"), g = (s) => sh.querySelector(s)?.value || null;
+    const err = await joinDecide(id, kind === "j-yes" ? "approve" : "decline", { name: g("[data-jn]"), project: g("[data-jp]"), link: g("[data-jb]"), brief: g("[data-jbr]") });
+    if (err) return void alert(err);
+    closeSheet(); return void draw();
+  }
+  if (kind === "e-yes") { const e = await sb.rpc("owner_set_entry_trust", { p_id: id, p_trust: "approved" }); if (e.error) return void alert(e.error.message); closeSheet(); return void draw(); }
   if (kind.startsWith("r-")) { const box = document.getElementById("sh_c"); c = box ? box.value.trim() : kind === "r-no" ? prompt("What should the bot change? (optional; it sees this as a note on the task)", "") : null; if (c === null) return; }
   if (kind.startsWith("p-")) {
     const note = document.getElementById("sh_n")?.value.trim();
@@ -171,7 +234,7 @@ async function drawView() {
       sb.from("tasks").select("id,title,details,done_test,claimed_by,project_id,updated_at").eq("status", "review").order("updated_at"),
       sb.from("tasks").select("id,title,details,status,place,minutes,energy,needs_human,source_task,due").eq("level", "personal").not("status", "in", "(done,dropped,someday)").order("updated_at", { ascending: false }).limit(30),
       sb.rpc("is_owner"), sb.from("daily_briefs").select("day,bot,body").order("day", { ascending: false }).limit(1),
-      sb.from("projects").select("id,name"), sb.rpc("owner_usage_alerts"), sb.rpc("owner_chief_status")]);
+      sb.from("projects").select("id,name,private"), sb.rpc("owner_usage_alerts"), sb.rpc("owner_chief_status")]);
     const owner = DEMO || (!pp.error && io.data === true);
     const vapid = (CONF.vapid ?? {})[which];
     const standalone = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
@@ -185,7 +248,11 @@ async function drawView() {
     const pushOk = why === "";
     const needN = (t) => (t.needs_human ? 0 : 1);
     const mine = (me.data ?? []).slice().sort((a, b) => needN(a) - needN(b));
-    const dec = owner ? (pp.data ?? []) : [], rvs = rv.data ?? [];
+    // Everything waiting on Robert goes under Decide: proposals, projects asking to join, records to confirm.
+    const [jrq, bls] = owner && !DEMO ? await Promise.all([sb.rpc("owner_join_requests"), sb.from("bots").select("id,name,display_name,parent_bot")]) : [{}, {}];
+    for (const k in JOINS) delete JOINS[k];
+    const dec = owner ? [...(pp.data ?? []).map((x) => ({ k: "p", x })), ...(jrq.error ? [] : jrq.data ?? []).map((x) => ({ k: "j", x })) ] : [], rvs = rv.data ?? [];
+    const decRow = (it) => it.k === "p" ? proposalRow(it.x, true) : it.k === "j" ? joinRow(it.x, bls.data, pj.data) : "";
     const pjn = Object.fromEntries((pj.data ?? []).map((x) => [x.id, x.name]));
     const section = (cls, ic, title, items, go, rowFn) => `${heading(cls, ic, title, items.length, go)}${items.slice(0, 3).map(rowFn).join("")}${items.length > 3 ? `<button class="more" data-go="${go}">See all ${items.length} ›</button>` : ""}`;
     const rnotes = await loadNotes(rvs.map((t) => t.id));
@@ -196,7 +263,7 @@ async function drawView() {
         const why = c.stopped ? (c.paused ? "is paused" : "was stopped by the usage limit") : c.silent_hours == null ? "has not connected yet" : `has been silent for ${Math.round(c.silent_hours)} hours`;
         return `<div class="t warnbox" role="status"><b>⚠ Your chief of staff ${why}.</b><div class="mut">${n ? `${n} thing${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} for you (${w.proposals ?? 0} to decide, ${w.review ?? 0} in review, ${w.joins ?? 0} asking to join). Alerts that come through it may not reach you, so check here.` : "Alerts that come through it may not reach you."}</div></div>`; })()}
       ${(() => { const al = ua.error ? [] : (ua.data ?? []).slice().sort((a, b) => (b.level === "block") - (a.level === "block")); return al.length ? `${heading("r", "⛔", "Bots needing attention", al.length, "bots")}${al.map((x) => `<div class="row2"><button class="rt" data-goto="bots/${esc(x.bot_id)}/usage"><b>${esc(x.display_name || x.name)}${x.level === "block" ? " is blocked" : ""}</b><small>${esc(x.text)} · ${ago(x.since)}</small></button></div>`).join("")}` : ""; })()}
-      ${section("r", "⚑", "Decide", dec, "approvals", (x) => proposalRow(x, true))}
+      ${section("r", "⚑", "Decide", dec, "approvals", decRow)}
       ${section("a", "▣", "In review", rvs, "approvals", (t) => reviewRow({ ...t, notes: rnotes[t.id] }, pjn))}
       ${section("b", "✓", "Your tasks", mine, "tasks", taskRow)}
       ${pushOk ? `<p><button id="push">Turn on phone notifications</button> <span class="mut" id="pushmsg"></span></p>` : ""}`;
@@ -330,15 +397,14 @@ async function drawView() {
     if (er.error || !(er.data ?? []).length) return stateMsg(main, er, "the knowledge base", "Nothing here yet. Entries appear when a bot files one (for example a job log after you say &ldquo;log it&rdquo; to your chief of staff), and you read them here.");
     const pn = Object.fromEntries((pr.data ?? []).map((p) => [p.id, p.name]));
     const kinds = [...new Set(er.data.map((x) => x.kind))];
-    const card = (x) => `<div class="t"><b>${esc(x.title)}</b> ${x.trust === "approved" ? "" : `<span class="pill">${x.trust === "unreviewed" ? "to confirm" : "bot checked"}</span>`}<small>${esc(pn[x.project_id] ?? "")} · ${who(x.bot)} · ${ago(x.created_at)}</small>
-      <div>${Object.entries(x.data).map(([a, v]) => `<div><span class="mut">${esc(a.replace(/_/g, " "))}:</span> ${esc(typeof v === "string" ? v : JSON.stringify(v))}</div>`).join("")}</div></div>`;
+    const card = (x) => recordRow(x, pn);
     const sel = (id, label, opts) => `<select id="${id}" aria-label="${label}"><option value="">${label}: any</option>${opts.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("")}</select> `;
     const tagsSel = (() => { const t = [...new Set(er.data.flatMap((x) => x.tags ?? []))].sort(); return t.length ? sel("kfg", "Tag", t.map((k) => [k, k])) : ""; })();
     const list = (rows) => rows.map((x) => card(x)).join("");
     const grouped = (rows) => [...new Set(rows.map((x) => x.kind))].map((k) => `<h2>${esc(k)}</h2>` + list(rows.filter((x) => x.kind === k))).join("");
     main.innerHTML = `<p class="mut">Facts, decisions and lessons the bots have filed. Records you have not confirmed yet are marked.</p>
       <p><input id="kq" type="search" placeholder="Search the knowledge base" aria-label="Search the knowledge base" style="width:100%;max-width:28rem" autocomplete="off"></p>
-      <p id="kf" class="mut">Narrow it: ${sel("kfp", "Project", Object.entries(pn))}${sel("kfk", "Kind", kinds.map((k) => [k, k]))}${sel("kft", "Trust", [["approved", "Approved"], ["bot_checked", "Bot checked"], ["unreviewed", "To confirm"]])}${sel("kfb", "Bot", [...new Set(er.data.map((x) => x.bot))].map((k) => [k, who(k)]))}${sel("kfd", "When", [["7", "Last 7 days"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["365", "Last year"]])}${tagsSel}</p><div id="kres">${grouped(er.data)}</div>`;
+      <details id="kf" class="kfilters"><summary>Filters</summary><div class="kgrid">${sel("kfp", "Project", Object.entries(pn))}${sel("kfk", "Kind", kinds.map((k) => [k, k]))}${sel("kft", "Trust", [["approved", "Approved"], ["bot_checked", "Bot checked"], ["unreviewed", "To confirm"]])}${sel("kfb", "Bot", [...new Set(er.data.map((x) => x.bot))].map((k) => [k, who(k)]))}${sel("kfd", "When", [["7", "Last 7 days"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["365", "Last year"]])}${tagsSel}</div></details><div id="kres">${grouped(er.data)}</div>`;
     let kt;
     const val = (id) => $(id)?.value ?? "";
     const run = () => { clearTimeout(kt); kt = setTimeout(async () => {
@@ -364,26 +430,14 @@ async function drawView() {
     if (r.error || (!r.data.length && !(await isOwner()))) return stateMsg(main, r, "approvals", "");
     const pend = r.data.filter((x) => x.status === "pending"), done = r.data.filter((x) => x.status !== "pending");
     const card = (x) => proposalRow(x, true);
-    const en = await sb.from("entries").select("id,kind,title,data,bot,created_at").eq("trust", "unreviewed").order("created_at", { ascending: false }).limit(20);
-    const ecard = (x) => `<div class="t"><b>${esc(x.title)}</b> <span class="pill">${esc(x.kind)}</span><small>${who(x.bot)} · ${ago(x.created_at)}</small>
-      <div style="white-space:pre-wrap">${esc(Object.entries(x.data).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`).join("\n"))}</div>
-      <div><button data-e="${x.id}">Confirm</button></div></div>`;
     // Projects asking to join: one tap creates the project and its project bot, or links to ones that exist.
     let fin = "";
     if (!DEMO) {
       const [jr, bl, pj3] = await Promise.all([sb.rpc("owner_join_requests"), sb.from("bots").select("id,name,display_name,parent_bot"), sb.from("projects").select("id,name,private").order("name")]);
-      const reqs = jr.error ? [] : (jr.data ?? []);
+      const reqs = jr.error ? [] : (jr.data ?? []); for (const k in JOINS) delete JOINS[k];
       if (reqs.length) {
-        const jcard = (q) => { const mine = (bl.data ?? []).filter((b) => b.parent_bot === q.connection_id);
-          return `<div class="t" data-jr="${q.id}"><b>${esc(q.project_name)}</b><small>asked through ${esc(q.connection)} · ${ago(q.created_at)}</small>
-          ${q.purpose ? `<div>${esc(q.purpose)}</div>` : ""}
-          <div class="mut">${q.match_project_id ? "A project with this name exists; approving links to it." : q.private_match ? "A private project has this name. Pick a project below or change the bot name; it is never linked automatically." : "Approving creates a new project."}</div>
-          <p><label>Project brief: the project bot is served this at the start of every session. Read and edit it before approving; it was written by the project from its own instructions, and may leave out private details on purpose.<textarea data-jbr rows="7" style="width:100%" maxlength="4000" placeholder="(the project sent no brief)">${esc(q.brief ?? "")}</textarea></label></p>
-          <p><label>Bot name <input data-jn value="${esc(q.bot_name)}" maxlength="40" autocapitalize="none"></label></p>
-          <p><label>Project <select data-jp><option value="">${q.match_project_id ? "The one with this name" : "Create a new project"}</option>${(pj3.data ?? []).map((p) => `<option value="${p.id}">${esc(p.name)}${p.private ? " (private)" : ""}</option>`).join("")}</select></label></p>
-          ${mine.length ? `<p><label>Same project as an existing bot? <select data-jb><option value="">No, make a new project bot</option>${mine.map((b) => `<option value="${b.id}">${esc(b.display_name || b.name)}</option>`).join("")}</select></label></p>` : ""}
-          <div><button data-ja="approve" data-id="${q.id}">Approve</button> <button data-ja="decline" data-id="${q.id}">Decline</button></div></div>`; };
-        fin += `<h2>Projects asking to join (${reqs.length})</h2><p class="mut">The name and purpose were written by the project, so read them as you would any message.</p>${reqs.map(jcard).join("")}${reqs.length > 1 ? '<p><button data-ja="all">Approve all with these settings</button></p>' : ""}`;
+        const jcard = (q) => joinRow(q, bl.data, pj3.data);
+        fin += `<h2>Projects asking to join (${reqs.length})</h2>${reqs.map(jcard).join("")}${reqs.length > 1 ? '<p class="mut">Open a row to read or edit its brief first. This approves every request as it was sent.</p><p><button data-ja="all">Approve all as sent</button></p>' : ""}`;
       }
     }
     if (!DEMO) {
@@ -399,21 +453,14 @@ async function drawView() {
       if (!rv.error && (rv.data ?? []).length) fin += `<h2>Finished work to check (${rv.data.length})</h2>${rv.data.map(rcard).join("")}`;
       if (!dn.error && (dn.data ?? []).length) fin += `<details class="t"><summary><b>Recently finished by bots (${dn.data.length})</b></summary><p class="mut">Closed too early? Reopen it and the task goes back to Next for a bot to pick up.</p>${dn.data.map((t) => `<div>${esc(t.title)} <small class="mut">${esc(pn2[t.project_id] ?? "")} · ${who(t.claimed_by)} · ${ago(t.updated_at)}</small> <button class="mut" data-rv="${t.id}" data-a="reopen">Reopen</button></div>`).join("")}</details>`;
     }
-    main.innerHTML = `${fin}<h2>To decide (${pend.length})</h2>${pend.map(card).join("") || '<p class="mut">Nothing waiting.</p>'}${(en.data ?? []).length ? `<h2>Records to confirm (${en.data.length})</h2>${en.data.map(ecard).join("")}` : ""}<h2>Decided</h2>${done.map(card).join("")}`;
+    main.innerHTML = `${fin}<h2>To decide (${pend.length})</h2>${pend.map(card).join("") || '<p class="mut">Nothing waiting.</p>'}<h2>Decided</h2>${done.map(card).join("")}`;
     main.onclick = async (e) => {
       const ja = e.target.dataset?.ja;
       if (ja) {
-        const why = { matches_private_project: "That name matches a private project. Pick a project or change the bot name.", name_taken: "That bot name is already used. Change it.", name_refused: "That project cannot be used.", already_decided: "Already decided." };
-        const one = async (card, decision) => { const g = (sel) => card.querySelector(sel)?.value || null;
-          const args = { p_id: card.dataset.jr, p_decision: decision, p_bot_name: g("[data-jn]"), p_project: g("[data-jp]"), p_link_bot: g("[data-jb]") };
-          let { error } = await sb.rpc("owner_decide_join", { ...args, p_brief: g("[data-jbr]") });
-          if (error && error.code === "PGRST202") ({ error } = await sb.rpc("owner_decide_join", args));   // a database released before briefs existed
-          return error ? (why[error.message] ?? error.message) : null; };
         if (ja === "all") {
-          let failed = 0; for (const c of main.querySelectorAll("[data-jr]")) if (await one(c, "approve")) failed++;
+          let failed = 0; for (const q of Object.values(JOINS)) if (await joinDecide(q.id, "approve", { name: q.bot_name, brief: q.brief })) failed++;
           if (failed) alert(`${failed} could not be approved automatically. Open each one and check its settings.`); draw(); return; }
-        const err = await one(e.target.closest("[data-jr]"), ja);
-        if (err) alert(err); else draw(); return; }
+        return; }
       const rv = e.target.dataset?.rv;
       if (rv) {
         const a = e.target.dataset.a; let c = null;
@@ -523,11 +570,11 @@ async function drawView() {
     const order = [...Object.keys(LAB).filter((k) => docs.some((d) => d.key === k)), ...docs.filter((d) => d.key.startsWith("project:")).map((d) => d.key)];
     const doc = (k) => docs.find((d) => d.key === k);
     main.innerHTML = `<p class="mut">These are the rules and project briefs your bots fetch at the start of every session. They are instructions to the bots, so only you can change them; bots can propose a change and you decide. Every bot can read the rules for every bot and its own role, and a project's bots read that project's brief, so keep secrets and private details out. Every change keeps a version you can go back to.</p>
-      ${proposals.length ? `<h2>Changes proposed by bots (${proposals.length})</h2>${proposals.map((q) => `<div class="t" data-rp="${q.id}"><b>${esc(lab(q.key, docs.find((d) => d.key === q.key)?.project))}</b><small>${who(q.bot)} · ${ago(q.created_at)}${q.current_version !== q.base_version ? " · the rule changed since this was proposed" : ""}</small>
+      ${proposals.length ? `<h2>Changes proposed by bots (${proposals.length})</h2>${proposals.map((q) => `<details class="t" data-rp="${q.id}"><summary><b>${esc(lab(q.key, docs.find((d) => d.key === q.key)?.project))}</b> <span class="mut">${who(q.bot)} · ${ago(q.created_at)}${q.current_version !== q.base_version ? " · the rule changed since this was proposed" : ""}</span></summary>
         <div><span class="mut">Why:</span> ${esc(q.reason)}</div>
         <details><summary class="mut">The current text (version ${q.current_version})</summary><pre style="white-space:pre-wrap">${esc(q.current_body ?? "(none yet)")}</pre></details>
         <p><label>Proposed text (you can edit it before approving)<textarea data-rpb rows="8" style="width:100%">${esc(q.body)}</textarea></label></p>
-        <div><button data-rd="approve" data-id="${q.id}">Approve</button> <button data-rd="reject" data-id="${q.id}">Reject</button></div></div>`).join("")}` : ""}
+        <div><button data-rd="approve" data-id="${q.id}">Approve</button> <button data-rd="reject" data-id="${q.id}">Reject</button></div></details>`).join("")}` : ""}
       <h2>Current rules</h2>${order.map((k) => { const d = doc(k); return `<details class="t"><summary><b>${esc(lab(k, d.project))}</b> <span class="mut">version ${d.version} · ${d.changed_by === "seed" ? "default" : esc(d.changed_by)} · ${ago(d.at)}</span></summary>
         <p><textarea data-rb="${esc(k)}" rows="12" style="width:100%">${esc(d.body)}</textarea></p>
         <p><input data-rn="${esc(k)}" placeholder="What changed (optional)" maxlength="300" style="width:100%;max-width:24rem"></p>
