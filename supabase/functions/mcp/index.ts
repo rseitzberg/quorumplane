@@ -53,10 +53,10 @@ const PING_URL = Deno.env.get("GROK_WEBHOOK_URL");
 const PING_KEY = Deno.env.get("GROK_WEBHOOK_KEY");
 const APP_URL = Deno.env.get("APP_URL") ?? "https://rseitzberg.github.io/quorumplane/app/";
 // Bursts become one ping: at most one every 5 minutes. Logs the outcome, never the URL or key.
-async function pingChief(info?: PingInfo): Promise<void> {
+async function pingChief(info?: PingInfo, key = "grok", seconds = 300): Promise<void> {
   if (!PING_URL || !PING_KEY || isRecovery(info)) return;
   try {
-    const c = await rpc("notify_claim", { p_key: "grok", p_seconds: 300 });
+    const c = await rpc("notify_claim", { p_key: key, p_seconds: seconds });
     if (c.data !== true) return;
     const r = await sendPing(PING_URL, PING_KEY, APP_URL, info);
     await rpc("notify_log", { p_channel: "grok", p_ok: r.ok, p_status: r.status, p_attempts: r.attempts });
@@ -65,6 +65,16 @@ async function pingChief(info?: PingInfo): Promise<void> {
 // Work that sat in review over a day: a scheduled database job calls POST .../mcp/sweep. It needs
 // no login because it can only send pings that are due, once per item, so a stranger calling it
 // changes nothing. Recovery items are marked done silently and never pinged.
+// Every 5 minutes: the second ask for a warning nobody answered, ending quiet episodes, rolling old hours into days.
+async function usageTick(): Promise<Response> {
+  let sent = 0;
+  try {
+    const t = await rpc("usage_tick", {});
+    if (t.ok && Array.isArray(t.data)) for (const it of t.data as Json[]) { await notifyOwner({ kind: "usage", title: USAGE_PING[String(it.kind)] ?? USAGE_PING.second }, "grok-usage", 20); sent++; }
+  } catch { /* the next tick tries again */ }
+  return json({ sent });
+}
+
 async function sweep(): Promise<Response> {
   if (!PING_URL || !PING_KEY) return json({ sent: 0 });
   const due = await rpc("overdue_unpinged", { p_limit: 5 });
@@ -83,9 +93,9 @@ async function sweep(): Promise<Response> {
 }
 // Tell the owner that something needs him: phone push (if set up) and the chief of staff ping.
 // Never throws, never blocks a tool for long.
-async function notifyOwner(info?: PingInfo): Promise<void> {
+async function notifyOwner(info?: PingInfo, key = "grok", seconds = 300): Promise<void> {
   if (isRecovery(info)) return;
-  await pingChief(info);
+  await pingChief(info, key, seconds);
   if (!VAPID_PUBLIC || !VAPID_JWK) return;
   try {
     const list = await rpc("push_list", {});
@@ -141,6 +151,9 @@ const WHY: Record<string, string> = {
   status_change_not_allowed_here: "this tool can set inbox, next, waiting, someday or dropped, and not from doing, review or done; those follow the claim and review paths",
   priority_must_be_0_to_3: "priority is a whole number from 0 (none) to 3 (high)",
   status_path_refused: "that status change is not allowed for your role on this path",
+  usage_blocked: "this bot (or its whole connection) made far more calls than normal and is paused by the usage limit for a while; the owner has been told. Stop, say so, and do not retry",
+  cannot_pause_self: "a chief of staff cannot pause itself",
+  cannot_answer_for_itself: "record the owner's answer only for another bot",
   assigned_to_other: "the owner assigned this task to another bot",
   unknown_action: "no such action; call list_actions for the current list",
   use_change_action: "that action changes something; run it with change_action",
@@ -252,6 +265,13 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
   { name: "pause_bot", rpc: "set_paused", description: "Chief of staff only. Pause (true) or resume (false) a bot. Logged.",
     schema: { type: "object", properties: { bot_id: { type: "string" }, paused: { type: "boolean" } }, required: ["bot_id", "paused"] },
     args: (a) => ({ p_target: a.bot_id, p_paused: a.paused }) },
+  { name: "usage_overview", rpc: "usage_overview",
+    description: "Chief of staff only. How much each bot did (calls, reads, changes, refused, data, items added, tasks finished), with its normal level and any alert. range 24h, 7d or 30d.",
+    schema: { type: "object", properties: { range: { type: "string", enum: ["24h", "7d", "30d"] } } }, args: (a) => ({ p_range: a.range ?? "24h" }) },
+  { name: "usage_owner_answer", rpc: "usage_owner_answer",
+    description: "Chief of staff only. Record the owner's answer about a bot in my_brief usage_alerts: leave (keep it running) or pause. Not for your own alert.",
+    schema: { type: "object", properties: { episode: { type: "string" }, answer: { type: "string", enum: ["leave", "pause"] } }, required: ["episode", "answer"] },
+    args: (a) => ({ p_episode: a.episode, p_answer: a.answer }) },
   { name: "get_capability_prompt", rpc: "get_capability_prompt",
     description: "The capability questionnaire. Answer it, then file the whole answer with file_capability_report.",
     schema: { type: "object", properties: {} }, args: () => ({}) },
@@ -386,7 +406,7 @@ const json = (body: unknown, status = 200) =>
 // three permanent tools sit beside the named ones: list_actions (everything current, with inputs),
 // read_action (runs a read-only action by name) and change_action (runs an action that changes
 // something). They go through exactly the same code and database checks as the named tools.
-const READ_ONLY = new Set(["get_rules", "search_knowledge", "read_entry", "my_brief", "list_tasks", "list_projects", "get_task", "read_memory", "list_bots", "list_entries", "brief_facts", "get_capability_prompt", "list_memory", "list_memory_proposals", "capability_status", "list_capabilities", "capability_changes"]);
+const READ_ONLY = new Set(["usage_overview", "get_rules", "search_knowledge", "read_entry", "my_brief", "list_tasks", "list_projects", "get_task", "read_memory", "list_bots", "list_entries", "brief_facts", "get_capability_prompt", "list_memory", "list_memory_proposals", "capability_status", "list_capabilities", "capability_changes"]);
 const mode = (name: string) => (READ_ONLY.has(name) ? "read" : "change");
 const WHATS_NEW = "Actions can be added after you connect. If an action you expect is missing from your tool menu, " +
   "call list_actions, then run it with read_action (reads) or change_action (changes). Your menu may be out of date.";
@@ -395,7 +415,7 @@ const WHATS_NEW = "Actions can be added after you connect. If an action you expe
 // or change_action, with exactly the same database checks, and is refused there for a role that may not use it.
 const CHIEF_ONLY = new Set(["list_memory_proposals", "review_memory_proposal", "list_bots", "update_bot", "create_sub_bot", "pause_bot",
   "file_pasted_capability_report", "capability_status", "list_capabilities", "capability_changes", "request_capability_reports",
-  "dispute_capability", "prove_capability", "review_task", "update_task", "brief_facts", "submit_daily_brief", "propose_sprint"]);
+  "dispute_capability", "prove_capability", "usage_overview", "usage_owner_answer", "review_task", "update_task", "brief_facts", "submit_daily_brief", "propose_sprint"]);
 const NOT_CHIEF = new Set(["request_to_join"]);
 const isChief = (role: unknown) => role === "chief_of_staff";
 const visibleTools = (role: unknown) => tools.filter((t) => (isChief(role) ? !NOT_CHIEF.has(t.name) : !CHIEF_ONLY.has(t.name)));
@@ -469,6 +489,29 @@ const withAs = (schema: Json): Json => {
   return { ...schema, properties: props };
 };
 
+// ---- usage counting and the brake. Counting never changes or fails a call: errors are ignored (fail open).
+const canon = (v: unknown): string => Array.isArray(v) ? "[" + v.map(canon).join(",") + "]"
+  : v && typeof v === "object" ? "{" + Object.keys(v as Json).sort().map((k) => JSON.stringify(k) + ":" + canon((v as Json)[k])).join(",") + "}" : JSON.stringify(v ?? null);
+const ADDS: Record<string, [number, number, number]> = { create_task: [1, 0, 0], add_note: [0, 1, 0], write_memory: [0, 1, 0], propose_system_memory: [0, 1, 0], log_entry: [0, 0, 1] };
+const USAGE_PING: Record<string, string> = { early: "may be stuck or overused: check Bots", second: "still running with no answer: you may pause it", block: "was stopped by the usage limit" };
+async function usageGate(conn: string, bot: string): Promise<Json | null> {
+  try { const g = await rpc("usage_gate", { p_conn: conn, p_bot: bot }); return g.ok && g.data && typeof g.data === "object" ? g.data as Json : null; } catch { return null; }
+}
+async function usageRecord(bot: string, tool: string, args: Json, res: unknown, bytesIn: number): Promise<void> {
+  try {
+    const r = (res as { result?: { isError?: boolean; content?: { text?: string }[] } })?.result;
+    const refused = !!r?.isError, text = r?.content?.[0]?.text ?? "";
+    const add = refused ? [0, 0, 0] : (ADDS[tool] ?? [0, 0, 0]);
+    const { as: _as, ...rest } = args;
+    const out = await rpc("usage_record", { p_bot: bot, p_tool: tool, p_mode: mode(tool), p_refused: refused, p_in: bytesIn, p_out: text.length,
+      p_tasks: add[0], p_notes: add[1], p_entries: add[2], p_finished: !refused && tool === "set_status" && (args.to === "review" || args.to === "done") ? 1 : 0,
+      p_claim: !refused && tool === "claim_task" ? 1 : 0, p_release: !refused && tool === "release_task" ? 1 : 0,
+      p_sig: (await sha256(tool + ":" + canon(rest))).slice(0, 12) });
+    const ping = (out.data as Json | null)?.ping;
+    if (typeof ping === "string" && USAGE_PING[ping]) await notifyOwner({ kind: "usage", title: USAGE_PING[ping] }, "grok-usage", 20);
+  } catch { /* counting must never break a call */ }
+}
+
 async function handle(msg: Json, bot: string): Promise<unknown | null> {
   const id = msg.id;
   switch (msg.method) {
@@ -489,7 +532,13 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
       const innerArgs = typeof args.arguments === "object" && args.arguments !== null && !Array.isArray(args.arguments) ? args.arguments as Json : {};
       const acting = (p.name === "list_actions") ? { bot } : await actingBot(bot, args.as ?? innerArgs.as);
       if ("why" in acting) return refused(id, acting.why);
+      const conn = bot;
       bot = acting.bot;
+      const bytesIn = JSON.stringify(p.arguments ?? {}).length;
+      if (p.name !== "list_actions") {
+        const g = await usageGate(conn, bot);
+        if (g) return refused(id, "usage_blocked");
+      }
       if (p.name === "list_actions") {
         const role = await roleOf(bot);
         return reply(id, { content: [{ type: "text", text: JSON.stringify({ tools_version: await version(role), whats_new: WHATS_NEW,
@@ -503,11 +552,15 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
         if (mode(tool.name) !== want) return refused(id, want === "read" ? "use_change_action" : "use_read_action");
         const inner = args.arguments;
         if (inner !== undefined && (typeof inner !== "object" || inner === null || Array.isArray(inner))) return refused(id, "arguments_must_be_an_object");
-        return await callTool(id, tool, (inner ?? {}) as Json, bot);
+        const res = await callTool(id, tool, (inner ?? {}) as Json, bot);
+        await usageRecord(bot, tool.name, (inner ?? {}) as Json, res, bytesIn);
+        return res;
       }
       const tool = tools.find((t) => t.name === p.name);
       if (!tool) return fail(id, -32602, "unknown tool");
-      return await callTool(id, tool, args, bot);
+      const res = await callTool(id, tool, args, bot);
+      await usageRecord(bot, tool.name, args, res, bytesIn);
+      return res;
     }
     default:
       if (typeof msg.method === "string" && msg.method.startsWith("notifications/")) return null;
@@ -522,6 +575,7 @@ Deno.serve(async (req) => {
       bearer_methods_supported: ["header"] });
   }
   if (req.method === "POST" && path.endsWith("/sweep")) return await sweep();
+  if (req.method === "POST" && path.endsWith("/usage-tick")) return await usageTick();
   if (req.method !== "POST") return new Response("POST only", { status: 405 });
   const auth = req.headers.get("authorization") ?? "";
   const token = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : "";
