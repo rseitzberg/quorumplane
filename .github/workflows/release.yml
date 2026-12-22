@@ -82,3 +82,13 @@ jobs:
               and exists (select 1 from public.owners o join auth.users u on u.id = o.user_id)) as owner_is_the_one_login;
           SQL
           supabase db query --remote --yes -f owner-check.sql
+
+      - name: Check the 5-minute usage job and the hourly check are scheduled (prints only true or false)
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          cat > cron-check.sql <<'SQL'
+          select exists (select 1 from cron.job where jobname = 'usage-tick') as usage_job_scheduled,
+                 exists (select 1 from cron.job where jobname = 'review-sweep') as review_check_scheduled;
+          SQL
+          supabase db query --remote --yes -f cron-check.sql
