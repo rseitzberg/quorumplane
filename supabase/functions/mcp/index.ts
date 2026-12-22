@@ -53,14 +53,15 @@ const PING_URL = Deno.env.get("GROK_WEBHOOK_URL");
 const PING_KEY = Deno.env.get("GROK_WEBHOOK_KEY");
 const APP_URL = Deno.env.get("APP_URL") ?? "https://rseitzberg.github.io/quorumplane/app/";
 // Bursts become one ping: at most one every 5 minutes. Logs the outcome, never the URL or key.
-async function pingChief(info?: PingInfo, key = "grok", seconds = 300): Promise<void> {
-  if (!PING_URL || !PING_KEY || isRecovery(info)) return;
+async function pingChief(info?: PingInfo, key = "grok", seconds = 300): Promise<boolean> {
+  if (!PING_URL || !PING_KEY || isRecovery(info)) return false;
   try {
     const c = await rpc("notify_claim", { p_key: key, p_seconds: seconds });
-    if (c.data !== true) return;
+    if (c.data !== true) return false;
     const r = await sendPing(PING_URL, PING_KEY, APP_URL, info);
     await rpc("notify_log", { p_channel: "grok", p_ok: r.ok, p_status: r.status, p_attempts: r.attempts });
-  } catch { /* a failed ping must never break a tool call */ }
+    return r.ok;
+  } catch { return false; /* a failed ping must never break a tool call */ }
 }
 // Work that sat in review over a day: a scheduled database job calls POST .../mcp/sweep. It needs
 // no login because it can only send pings that are due, once per item, so a stranger calling it
@@ -71,6 +72,12 @@ async function usageTick(): Promise<Response> {
   try {
     const t = await rpc("usage_tick", {});
     if (t.ok && Array.isArray(t.data)) for (const it of t.data as Json[]) { await notifyOwner({ kind: "usage", title: USAGE_PING[String(it.kind)] ?? USAGE_PING.second }, "grok-usage", 20); sent++; }
+    // requests that came in during the quiet window of the first ping get one catch-up alert
+    const j = await rpc("joins_unnotified", { p_older_secs: 120 });
+    if (j.ok && Number(j.data) > 0) {
+      const n = Number(j.data);
+      if (await notifyOwner({ kind: "approval", title: n === 1 ? "A project asked to join" : `${n} projects asked to join` }, "grok-join", 120)) { await rpc("mark_joins_notified", {}); sent++; }
+    }
   } catch { /* the next tick tries again */ }
   return json({ sent });
 }
@@ -93,19 +100,20 @@ async function sweep(): Promise<Response> {
 }
 // Tell the owner that something needs him: phone push (if set up) and the chief of staff ping.
 // Never throws, never blocks a tool for long.
-async function notifyOwner(info?: PingInfo, key = "grok", seconds = 300): Promise<void> {
-  if (isRecovery(info)) return;
-  await pingChief(info, key, seconds);
-  if (!VAPID_PUBLIC || !VAPID_JWK) return;
+async function notifyOwner(info?: PingInfo, key = "grok", seconds = 300): Promise<boolean> {
+  if (isRecovery(info)) return false;
+  const sent = await pingChief(info, key, seconds);
+  if (!VAPID_PUBLIC || !VAPID_JWK) return sent;
   try {
     const list = await rpc("push_list", {});
-    if (!list.ok || !Array.isArray(list.data)) return;
+    if (!list.ok || !Array.isArray(list.data)) return sent;
     await Promise.all((list.data as string[]).map(async (endpoint) => {
       const r = await fetch(endpoint, { method: "POST", signal: AbortSignal.timeout(4000),
         headers: { Authorization: await vapidAuth(VAPID_JWK, VAPID_PUBLIC, VAPID_SUBJECT, new URL(endpoint).origin), TTL: "86400", Urgency: "normal" } });
       if (r.status === 404 || r.status === 410) await rpc("push_drop", { p_endpoint: endpoint });
     }));
   } catch { /* a failed push must never break a tool call */ }
+  return sent;
 }
 
 // Plain-language reasons for refusals that bots tend to get stuck on.
@@ -483,7 +491,10 @@ async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, b
     return refused(id, friendly(e?.message ?? "error"));
   }
   if (tool.name === "propose_rule" && (out.data as Json)?.status === "pending") await notifyOwner({ kind: "approval", title: "A rule change was proposed" });
-  if (tool.name === "request_to_join" && (out.data as Json)?.new === true) await notifyOwner({ kind: "approval", title: "A project asked to join" });
+  if (tool.name === "request_to_join" && (out.data as Json)?.new === true) {
+    // one alert for a burst: the first request pings and marks everything waiting as mentioned; later ones are caught by the tick
+    if (await notifyOwner({ kind: "approval", title: "A project asked to join" }, "grok-join", 120)) await rpc("mark_joins_notified", {});
+  }
   if (tool.name === "submit_proposal" || tool.name === "propose_sprint" ||
       (tool.name === "set_status" && args.to === "blocked")) {
     let info: PingInfo | undefined;

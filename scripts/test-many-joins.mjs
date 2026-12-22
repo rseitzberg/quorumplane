@@ -25,8 +25,10 @@ sql(`delete from public.owners; insert into auth.users (id, instance_id, aud, ro
   insert into public.owners (user_id) values ('eeeeeeee-0000-4000-8000-00000000f20f');
   update public.bots set paused = true where role = 'chief_of_staff';
   insert into public.bots (name, platform, role, lane_projects, token_hash, oauth_client_id) values
-    ('many-claude', 'claude', 'worker', '{}', encode(extensions.digest('many-token', 'sha256'), 'hex'), 'many-client');`);
+    ('many-claude', 'claude', 'worker', '{}', encode(extensions.digest('many-token', 'sha256'), 'hex'), 'many-client'),
+    ('many-chief', 'grok', 'chief_of_staff', '{}', encode(extensions.digest('many-chief-token', 'sha256'), 'hex'), 'many-chief-client');`);
 const T = "many-token";
+const C = "many-chief-token";
 const names = Array.from({ length: COUNT }, (_, i) => `Dry Run Project ${String(i + 1).padStart(2, "0")}`);
 const brief = (nm) => `Purpose: marker ${nm.replace(/ /g, "-")}-only.\n` + "Project rule: made-up text for a dry run. ".repeat(60);
 
@@ -38,6 +40,9 @@ check(cards.length === COUNT && new Set(cards.map((c) => c.id)).size === COUNT, 
 // the same project asking five times at once is still one card
 const same = await Promise.all(Array.from({ length: 5 }, () => change(T, "request_to_join", { project_name: names[0], purpose: "again" })));
 check(same.every((j) => j.data?.status === "pending") && JSON.parse(owner("select public.owner_join_requests()").split("\n").find((l) => l.startsWith("["))).length === COUNT, "1 asking five times at once for the same project still leaves one card");
+const wo = (await call(C, "my_brief")).data?.waiting_for_owner;
+check(wo?.joins === COUNT && wo.join_projects.length === 10, "1 the chief's brief says how many join requests wait for the owner, with up to 10 names");
+check(sql("select public.joins_unnotified(0)") === String(COUNT), "1 requests nobody was alerted about are counted for the catch-up ping");
 // 2. the owner approves them all
 for (const c of cards) owner(`select public.owner_decide_join('${c.id}', 'approve', null, null, null, null)`);
 const [again, tAgain] = await timed(() => Promise.all(names.map((nm) => change(T, "request_to_join", { project_name: nm }))));
@@ -60,9 +65,6 @@ check(calls >= COUNT * 10, `4 every call was counted (${calls})`);
 const lane = sql(`select count(*) from public.bots b where b.parent_bot is not null and cardinality(b.lane_projects) <> 1`);
 check(lane === "0", "5 each project bot has exactly its own project as its lane");
 // 6. past joining: the chief gives each project a task, the project bot claims it, finishes it, the chief reviews it - all at once
-sql(`insert into public.bots (name, platform, role, lane_projects, token_hash, oauth_client_id) values
-  ('many-chief', 'grok', 'chief_of_staff', '{}', encode(extensions.digest('many-chief-token', 'sha256'), 'hex'), 'many-chief-client');`);
-const C = "many-chief-token";
 const pid = Object.fromEntries(sql("select b.name || '|' || b.lane_projects[1] from public.bots b where b.parent_bot is not null").split("\n").map((l) => l.split("|")));
 const [made, tMake] = await timed(() => Promise.all(as.map((a) => call(C, "create_task", { project_id: pid[a], title: `Dry run job for ${a}`, owner_bot: a, done_test: "A note says it is done", status: "next" }))));
 check(made.every((m) => !m.isError && m.data?.status === "next"), `6 the chief creates and assigns ${COUNT} tasks at once (${tMake} ms)`);
