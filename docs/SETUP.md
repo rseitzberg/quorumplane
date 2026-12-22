@@ -44,9 +44,9 @@ Stop it with `npx supabase stop`.
 ## Hosted projects (maintainers and anyone running their own copy)
 
 The same migrations run everywhere. What differs is one row in
-`deployment_settings`: only the public demo sets `public_read` to `true`
-(`supabase/demo-setup.sql`), which lets logged-out visitors read, and only read.
-A private project never runs that file, so logged-out requests return nothing.
+`deployment_settings`. Logged-out read access (`public_read`) exists as a switch but is off everywhere,
+including the demo (`supabase/demo-setup.sql` marks the demo project and sets it to `false`), so
+logged-out requests return nothing. The public demo page is static and uses no database.
 
 GitHub Actions deploys through two environments (Settings > Environments):
 
@@ -93,5 +93,5 @@ node scripts/test-mcp.mjs
 
 `web/app/` is the signed-in app (a PWA, published with GitHub Pages at `/quorumplane/app/`). To
 anyone who is not signed in it shows only a sign-in form and requests no data. The app opens the personal project by default (`defaultProject` in `web/app/config.js`); add
-`?project=demo` for the demo project. `web/demo/` is the separate public read-only demo with fictional
-data (projects board and dashboards only, no sign-in).
+`?project=demo` for the demo project. `web/demo/` is the separate public view-only demo
+(see [DEMO.md](DEMO.md)): fictional data bundled in the page, no sign-in, no database.
