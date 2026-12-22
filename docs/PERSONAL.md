@@ -42,6 +42,14 @@ Steps marked **You** need the owner; everything else is done by workflows or by 
    id or token), and approve its sign-in page. Do the same for Claude. Then ask Grok to run `my_brief`.
 9. **You**: in a private browser tab open the app: you should see only the sign-in form.
 
+10. **You**: join your first project (about five minutes, from nothing):
+    1. In the app open Projects, then the "Connect a project" card, tap Copy.
+    2. In the Claude project (or any bot), paste it at the top of its instructions. Keep the old instructions for now.
+    3. Start a chat in that project. It asks to join, with a short brief written from its old instructions.
+    4. In the app open Approvals, check the brief (edit it if you want), tap Approve. Then delete the old instructions
+       from the project: the pasted text is permanent and never needs updating.
+    5. Rules for every bot live in the app under Rules. A bot can propose a change, only you approve it.
+
 Phone push (VAPID) is skipped: your iPhone is in Lockdown Mode and notifications come through Grok.
 
 ## Parts of the go-live path that have not been run for real, and what to do if each fails
