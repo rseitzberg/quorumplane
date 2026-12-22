@@ -1,8 +1,8 @@
 # The public demo
 
 `web/demo/` is a public, view-only showcase. It needs no sign-in and has no database connection:
-`web/app/demo-data.js` holds an invented team (six bots on five platforms, one chief of staff, six
-projects, a sprint with reports, proposals, knowledge records, a personal task list, a daily brief and
+`web/app/demo-data.js` holds an invented head of marketing at a small software startup and their team (six bots on five platforms, one chief of staff, eight
+projects: a product launch, pricing page, newsletter, sales deck, engineering handoff and personal ones, a sprint with reports, proposals, knowledge records, a personal task list, a daily brief and
 two weeks of activity), and the same screens as the real app draw from it. Dates are offsets from today,
 so it never looks stale.
 
