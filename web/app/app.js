@@ -120,7 +120,7 @@ function reviewRow(t, pjn, compact = true) {
 function taskRow(t) {
   const key = "t" + t.id;
   const meta = [esc(t.status), t.due ? V.fmtDue(t.due) : "", t.minutes ? `${t.minutes} min` : "", esc(t.place), t.energy ? `${esc(t.energy)} energy` : "", t.needs_human ? "asked by a bot" : ""].filter(Boolean).join(" · ");
-  INFO[key] = { title: t.title, html: `<p class="mut">${meta}</p>${t.details ? `<div class="pre">${esc(t.details)}</div>` : ""}`, acts: `<div class="acts"><button data-go="tasks">Open in Tasks</button><button class="yes" data-act="t-done" data-id="${esc(t.id)}">Mark done</button></div>` };
+  INFO[key] = { title: t.title, html: `<p class="mut">${meta}</p>${t.details ? `<div class="pre">${esc(t.details)}</div>` : ""}${t.needs_human && t.source_task ? '<label class="mut">Answer for the bot (optional)<textarea id="sh_a" rows="2" maxlength="2000"></textarea></label>' : ""}`, acts: `<div class="acts"><button data-go="tasks">Open in Tasks</button><button class="yes" data-act="t-done" data-id="${esc(t.id)}">Mark done</button></div>` };
   return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(t.title)}</b><small>${meta}</small></button>${infoBtn(key)}</div>`;
 }
 function closeSheet() { document.querySelectorAll(".sheet:not([data-route])").forEach((sh) => { const d = sh.previousElementSibling; if (d?.classList.contains("dim")) d.remove(); sh.remove(); }); }
@@ -146,7 +146,11 @@ async function sheetAct(btn) {
   if (kind === "r-no") { const box = document.getElementById("sh_c"); c = box ? box.value.trim() : prompt("What should the bot change? (optional; it sees this as a note on the task)", ""); if (c === null) return; }
   if (kind.startsWith("p-")) r = await sb.rpc("owner_decide_proposal", { p_id: id, p_approve: kind === "p-yes" });
   else if (kind.startsWith("r-")) r = await sb.rpc("owner_review_task", { p_id: id, p_decision: kind === "r-yes" ? "approve" : "send_back", p_comment: c || null });
-  else if (kind === "t-done") r = await sb.rpc("owner_complete_task", { p_id: id });
+  else if (kind === "t-done") {
+    const ans = document.getElementById("sh_a")?.value.trim();
+    r = await sb.rpc("owner_complete_task", ans ? { p_id: id, p_answer: ans } : { p_id: id });
+    if (ans && r?.error && /could not find the function|PGRST202/.test((r.error.code ?? "") + r.error.message)) r = await sb.rpc("owner_complete_task", { p_id: id });
+  }
   if (r?.error) return void alert(r.error.message === "status_path_refused" ? "That task has already moved on." : r.error.message);
   closeSheet(); draw();
 }
@@ -160,7 +164,7 @@ async function drawView() {
     const [pp, rv, me, io, br, pj, ua] = await Promise.all([
       sb.from("proposals").select("id,bot,title,body,kind,preview_url,status,created_at").eq("status", "pending").order("created_at", { ascending: false }),
       sb.from("tasks").select("id,title,details,done_test,claimed_by,project_id,updated_at").eq("status", "review").order("updated_at"),
-      sb.from("tasks").select("id,title,details,status,place,minutes,energy,needs_human,due").eq("level", "personal").not("status", "in", "(done,dropped,someday)").order("updated_at", { ascending: false }).limit(30),
+      sb.from("tasks").select("id,title,details,status,place,minutes,energy,needs_human,source_task,due").eq("level", "personal").not("status", "in", "(done,dropped,someday)").order("updated_at", { ascending: false }).limit(30),
       sb.rpc("is_owner"), sb.from("daily_briefs").select("day,bot,body").order("day", { ascending: false }).limit(1),
       sb.from("projects").select("id,name"), sb.rpc("owner_usage_alerts")]);
     const owner = DEMO || (!pp.error && io.data === true);
