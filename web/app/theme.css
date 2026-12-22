@@ -121,3 +121,8 @@ input[type=color]{padding:2px;width:3.2rem;min-height:40px;cursor:pointer}
 .cap textarea{width:100%;min-height:7rem}
 .cap input[type=text]{width:100%}
 button:disabled,select:disabled,input:disabled,textarea:disabled{opacity:.6;cursor:not-allowed}
+/* long names on a phone: wrap instead of widening the page */
+td,th{overflow-wrap:break-word}
+.tscroll{overflow-x:auto;max-width:100%}
+label{max-width:100%}
+label select,label input:not([type=checkbox]):not([type=radio]),label textarea{width:100%;box-sizing:border-box}
