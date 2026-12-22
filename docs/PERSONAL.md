@@ -6,8 +6,10 @@ Steps marked **You** need the owner; everything else is done by workflows or by 
 ## Before you start
 - **You**: the `personal` environment (GitHub, Settings, Environments, personal) has the secrets
   `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `SUPABASE_PROJECT_REF` and `BACKUP_PASSPHRASE` (a long random
-  phrase kept in your password manager; without it a backup cannot be opened). Also `GROK_WEBHOOK_URL` and
+  phrase of at least 16 characters kept in your password manager; without it a backup cannot be opened). Also `GROK_WEBHOOK_URL` and
   `GROK_WEBHOOK_KEY` (the same values as the demo's).
+- **You**: the `personal` environment allows deployments from tags `v*` and from the branch `main` (Settings,
+  Environments, personal, Deployment branches and tags). The setup workflows run from `main`.
 - **You**: two-step sign-in is on for your GitHub and Supabase accounts, and `main` is protected
   (Settings, Rules, Rulesets: require a pull request and the "Database tests" check).
 
@@ -32,6 +34,26 @@ Steps marked **You** need the owner; everything else is done by workflows or by 
 9. **You**: in a private browser tab open the app: you should see only the sign-in form.
 
 Phone push (VAPID) is skipped: your iPhone is in Lockdown Mode and notifications come through Grok.
+
+## Parts of the go-live path that have not been run for real, and what to do if each fails
+Each of these is built and tested locally or on the demo, but has never run against the personal project. All of them
+fail safely (they stop and say why; none half-applies anything private).
+
+| Step | If it fails | What to do |
+| --- | --- | --- |
+| Release workflow stops with "Branch ... is not allowed to deploy to personal" or the run never asks for approval | The `personal` environment only allows tags, or the tag was made on a commit that is not on `main` | GitHub, Settings, Environments, personal, Deployment branches and tags: allow tags `v*` (for the release) and the branch `main` (for the setup workflows below). Re-run |
+| Release stops at the backup step | `BACKUP_PASSPHRASE` is missing or shorter than 16 characters, or the service key lookup was refused | Save a longer passphrase in the personal environment and re-run. Nothing has been changed yet at that point; the backup runs before any migration |
+| Release stops during the migration step | A migration failed on the real data | Supabase applies each migration file as one transaction, so a failed one should leave nothing half-done (not yet seen on the personal project). Do not re-tag; tell Claude, who fixes it in a new migration and a new tag. The backup from this run is in the private `backups` bucket |
+| "Set up the personal project's sign-in": settings update answers HTTP 401 or 403 | The Supabase token saved in the environment cannot change auth settings | Make a new access token in the Supabase account (it only needs to reach the personal project), replace `SUPABASE_ACCESS_TOKEN` in the personal environment, re-run. Or set the same six values by hand in the dashboard (Authentication: sign-ups off; URL Configuration: site URL and redirect; OAuth Server: on, dynamic registration, consent path), then re-run for the owner step |
+| Same workflow: "expected exactly one login ... found 0 (or 2)" | The login was not created yet, or another login exists | Create your login (step 2) or delete the extra one in Authentication, Users, then re-run. If it says "owner already set" you are done |
+| Same workflow: the logged-out check says something unexpected | Public read or a missing row security rule on the personal project | Stop. Do not connect bots. Tell Claude; the database already refuses public read outside the demo, so this would mean a changed table |
+| "Connect the chief of staff ping" test answers HTTP 4xx | The webhook address or key saved in the environment is wrong | Copy them again from Grok's routine, replace both secrets, re-run |
+| Bot connector cannot finish signing in | The OAuth server is off or the consent path is wrong | Run the sign-in workflow again and read its settings output: `oauth_server` and `dynamic_registration` must be true and `consent_page` must be `/quorumplane/oauth/consent-personal.html`. The page itself must open at `https://rseitzberg.github.io/quorumplane/oauth/consent-personal.html` |
+| The hourly review check never fires | `pg_cron` or `pg_net` is not enabled on the project (the release step skips quietly) | Dashboard, Database, Extensions: enable both, then re-run the release step by re-running the workflow, or ignore it: nothing else depends on it |
+| Signed in but the app shows nothing | The app is still pointing at the demo project | Open `.../app/?project=personal` once; Claude switches the default after step 3 |
+
+Not rebuilt by the backup: the login itself. `supabase db dump` leaves out Supabase's own user table, so after a
+restore into a new project you create your login again and re-run the sign-in workflow (it makes that login the owner).
 
 ## Hardening: before daily use, and what can wait
 Before daily use (all cheap): step "Before you start" above (account two-step sign-in, protected `main`, a long unique

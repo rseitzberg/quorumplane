@@ -8,6 +8,7 @@ select is((select count(*) from public.tasks), 0::bigint, 'private: anon sees no
 reset role;
 
 -- Turn on the demo setting.
+insert into public.deployment_settings (key, value) values ('environment', 'demo') on conflict (key) do nothing;
 insert into public.deployment_settings (key, value) values ('public_read', 'true');
 
 set local role anon;

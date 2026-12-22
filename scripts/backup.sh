@@ -5,6 +5,7 @@
 # Prints only file names and counts, never data or keys.
 set -euo pipefail
 : "${SUPABASE_URL:?}" "${SERVICE_KEY:?}" "${BACKUP_PASSPHRASE:?}"
+[[ ${#BACKUP_PASSPHRASE} -ge 16 ]] || { echo "BACKUP_PASSPHRASE must be at least 16 characters"; exit 1; }
 FLAG="${DUMP_FLAG:---remote}"; KEEP_DAYS="${KEEP_DAYS:-30}"; KEEP_MIN="${KEEP_MIN:-3}"
 dir="$(mktemp -d)"; trap 'rm -rf "$dir"' EXIT
 name="backup-$(date -u +%Y%m%dT%H%M%SZ).tgz.gpg"
@@ -17,6 +18,8 @@ auth=(-H "apikey: $SERVICE_KEY" -H "Authorization: Bearer $SERVICE_KEY")
 # A private bucket, created once. 400/409 means it already exists.
 curl -s -o /dev/null "${auth[@]}" -H 'Content-Type: application/json' -X POST "$SUPABASE_URL/storage/v1/bucket" \
   -d '{"id":"backups","name":"backups","public":false,"file_size_limit":52428800}' || true
+# if the bucket already existed, make sure it is private
+curl -s -o /dev/null "${auth[@]}" -H 'Content-Type: application/json' -X PUT "$SUPABASE_URL/storage/v1/bucket/backups" -d '{"public":false,"file_size_limit":52428800}' || true
 code=$(curl -s -o /dev/null -w '%{http_code}' "${auth[@]}" -H 'Content-Type: application/octet-stream' \
   -X POST "$SUPABASE_URL/storage/v1/object/backups/$name" --data-binary "@$dir/$name")
 [[ "$code" == 200 ]] || { echo "upload failed (HTTP $code)"; exit 1; }

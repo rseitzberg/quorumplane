@@ -24,8 +24,9 @@ One-time setup per Supabase project (dashboard, no secrets involved):
    the authorization path to the consent page.
 4. Authentication > URL Configuration: set Site URL to where `web/` is hosted.
 
-Trust on first use: the first user to approve a bot becomes the owner; any other user's
-approvals are refused, which is why sign-ups must be off.
+Only an owner can enroll a bot. The owner is set on purpose (the personal sign-in workflow does it, or the
+SQL editor: `insert into public.owners (user_id) select id from auth.users where email = '<you>';`). Nobody becomes
+the owner by signing in first. Any other user's approvals are refused. Sign-ups should still be off.
 
 Tested locally and in CI: `scripts/test-oauth.mjs` (registration, consent, PKCE token,
 first-use enrolment, tampered token, wrong redirect, non-owner).

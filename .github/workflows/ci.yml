@@ -59,6 +59,11 @@ jobs:
           export SERVICE_KEY="$SERVICE_ROLE_KEY"
           node scripts/test-oauth.mjs
 
+      - name: Attacker's-eye checks (logged out, signed-in stranger, forged tokens, sweep)
+        run: |
+          eval "$(supabase status -o env | sed 's/^/export /')"
+          node scripts/test-attacker.mjs
+
       - name: Check the push helper
         run: node --experimental-strip-types scripts/test-push.mjs
 
