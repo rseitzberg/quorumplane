@@ -9,7 +9,7 @@ let failed = 0, n = 0;
 const check = (name, ok, extra = "") => { n++; if (!ok) failed++; console.log(`${ok ? "ok  " : "FAIL"} ${n} ${name} ${ok ? "" : extra}`); };
 const text = async (r) => { try { return await r.text(); } catch { return ""; } };
 const anon = { apikey: ANON };
-const TABLES = ["capability_reports", "capability_proofs", "bots", "daily_briefs", "deployment_settings", "entries", "events", "memory_notes", "notify_state", "owner_prefs", "owners", "ping_sent", "projects", "proposals", "push_endpoints", "sprint_reports", "sprints", "tasks"];
+const TABLES = ["memory_proposals", "capability_reports", "capability_proofs", "bots", "daily_briefs", "deployment_settings", "entries", "events", "memory_notes", "notify_state", "owner_prefs", "owners", "ping_sent", "projects", "proposals", "push_endpoints", "sprint_reports", "sprints", "tasks"];
 
 // 1. logged out: no table gives a row (empty list or refused), and no write works
 for (const t of TABLES) {
@@ -18,7 +18,7 @@ for (const t of TABLES) {
   const w = await fetch(`${API}/rest/v1/${t}`, { method: "POST", headers: { ...anon, "content-type": "application/json" }, body: "{}" });
   check(`logged out cannot write ${t}`, w.status === 401 || w.status === 403 || w.status === 404, String(w.status));
 }
-const FUNCS = ["owner_add_task", "owner_get_prefs", "owner_set_prefs", "owner_update_bot", "owner_decide_proposal", "owner_complete_task", "owner_add_project", "my_brief", "update_bot", "update_task", "list_projects", "bot_for_oauth", "bot_for_token", "run_selftest", "notify_claim", "overdue_unpinged", "push_list", "expire_stale_claims", "submit_daily_brief", "file_capability_report", "file_pasted_capability_report", "list_capabilities", "capability_status", "capability_changes", "request_capability_reports", "prove_capability", "dispute_capability", "get_capability_prompt", "capability_prompt", "_file_capability", "_parse_capability", "_cap_view"];
+const FUNCS = ["owner_add_task", "owner_get_prefs", "owner_set_prefs", "owner_update_bot", "owner_decide_proposal", "owner_complete_task", "owner_add_project", "my_brief", "update_bot", "update_task", "list_projects", "bot_for_oauth", "bot_for_token", "run_selftest", "notify_claim", "overdue_unpinged", "push_list", "expire_stale_claims", "submit_daily_brief", "file_capability_report", "file_pasted_capability_report", "list_capabilities", "capability_status", "capability_changes", "request_capability_reports", "prove_capability", "dispute_capability", "get_capability_prompt", "capability_prompt", "read_memory", "write_memory", "list_memory", "propose_system_memory", "list_memory_proposals", "decide_memory_proposal", "_mem_apply", "_mem_args", "_file_capability", "_parse_capability", "_cap_view"];
 for (const f of FUNCS) {
   const r = await fetch(`${API}/rest/v1/rpc/${f}`, { method: "POST", headers: { ...anon, "content-type": "application/json" }, body: "{}" });
   check(`logged out cannot call ${f}`, r.status === 401 || r.status === 403 || r.status === 404, String(r.status));

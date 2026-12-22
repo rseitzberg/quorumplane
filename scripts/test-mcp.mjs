@@ -93,6 +93,7 @@ check(Number.parseInt(ev, 10) >= 1, "2.8 claims are recorded with the bot's name
 const T3 = sql("insert into public.tasks (project_id, title, status) values (" + P + ", 'e2e lease test', 'next') returning id").trim().split("\n")[0];
 check(!(await call(one, "claim_task", { task_id: T3 })).isError, "2.2 claim for the lease test");
 sql("update public.tasks set claim_expires = now() - interval '1 minute' where id = '" + T3 + "'");
+const cos = "e2e-token-cos";
 await call(two, "list_tasks");
 await call(two, "my_brief");
 const after = sql("select status || ',' || retries from public.tasks where id = '" + T3 + "'").trim();
@@ -110,13 +111,37 @@ await call(one, "add_note", { task_id: kt, text: "repeat me", client_key: "k-e2e
 const cnt = sql("select count(*) from public.events where kind = 'note' and payload->>'key' = 'k-e2e-1'").trim();
 check(cnt === "1", "2.7 a repeated write with the same key is ignored", cnt);
 
-// 2.10 stale memory edit is refused
-sql("delete from public.memory_notes where key = 'e2e-note'");
+// 2.10 memory notes: version check, and three scopes (bot, project, system)
+sql("delete from public.memory_notes where key like 'e2e-%'; delete from public.memory_proposals where key like 'e2e-%'; delete from public.proposals where title like 'System note: e2e-%'");
+sql("insert into public.bots (name, platform, role, lane_projects, token_hash) values ('e2e-out', 'claude', 'worker', '{}', encode(extensions.digest('e2e-token-out', 'sha256'), 'hex')) on conflict (name) do update set paused = false, token_hash = excluded.token_hash");
+const out = "e2e-token-out";
 const m0 = await call(one, "write_memory", { key: "e2e-note", content: "v1", if_version: 0 });
 check(!m0.isError, "2.10 new memory note written");
-const rd = await call(two, "read_memory", { key: "e2e-note" });
 check(!(await call(one, "write_memory", { key: "e2e-note", content: "from chat A", if_version: 1 })).isError, "2.10 first writer succeeds");
-check((await call(two, "write_memory", { key: "e2e-note", content: "from chat B", if_version: 1 })).text.includes("stale_version"), "2.10 second write from the same version is refused");
+check((await call(one, "write_memory", { key: "e2e-note", content: "from chat B", if_version: 1 })).text.includes("stale_version"), "2.10 second write from the same version is refused");
+check(JSON.parse((await call(two, "read_memory", { key: "e2e-note" })).text).data.version === 0, "a note is the bot's own: another bot in the same project reads nothing");
+check(JSON.parse((await call(cos, "read_memory", { key: "e2e-note" })).text).data.version === 0, "and the chief of staff does not read it either");
+const PP = "11111111-1111-4111-8111-1111111111e1";
+const pprop = await call(one, "write_memory", { key: "e2e-proj", content: "side door", if_version: 0, scope: "project", project_id: PP });
+check(!pprop.isError && pprop.text.includes("proposed"), "a project bot's project note is a proposal");
+check(JSON.parse((await call(two, "read_memory", { key: "e2e-proj", scope: "project", project_id: PP })).text).data.version === 0, "nothing is readable until the chief of staff accepts");
+check((await call(one, "list_memory_proposals")).text.includes("not_chief_of_staff"), "a worker cannot list proposals");
+const lp = JSON.parse((await call(cos, "list_memory_proposals", {})).text).data;
+check(lp.length === 1 && lp[0].key === "e2e-proj", "the chief of staff sees the proposal");
+check(JSON.parse((await call(cos, "review_memory_proposal", { proposal_id: lp[0].id, accept: true })).text).data.status === "accepted", "and accepts it");
+check(JSON.parse((await call(two, "read_memory", { key: "e2e-proj", scope: "project", project_id: PP })).text).data.content === "side door", "now the project's bots read it");
+check((await call(out, "read_memory", { key: "e2e-proj", scope: "project", project_id: PP })).text.includes("out_of_lane"), "a bot outside the project cannot read it");
+check((await call(out, "write_memory", { key: "e2e-proj", content: "overwrite", if_version: 1, scope: "project", project_id: PP })).text.includes("out_of_lane"), "or change it");
+check((await call(out, "list_memory", { scope: "project", project_id: PP })).text.includes("out_of_lane"), "or list it");
+check((await call(one, "write_memory", { key: "e2e-sys", content: "rule", if_version: 0, scope: "system" })).text.includes("system_memory_needs_proposal"), "no bot writes a system note directly");
+check((await call(cos, "write_memory", { key: "e2e-sys", content: "rule", if_version: 0, scope: "system" })).text.includes("system_memory_needs_proposal"), "not even the chief of staff");
+const sp = await call(one, "change_action", { action: "propose_system_memory", arguments: { key: "e2e-sys", content: "Be brief.", if_version: 0 } });
+check(!sp.isError && sql("select count(*) from public.proposals where kind = 'memory' and title = 'System note: e2e-sys' and status = 'pending'").trim() === "1", "a system note is proposed for Robert (through change_action too)");
+check(JSON.parse((await call(out, "read_memory", { key: "e2e-sys", scope: "system" })).text).data.version === 0, "and does not exist until he approves");
+check((await call(one, "read_memory", { key: "my recovery codes" })).text.includes("memory_key_refused"), "no note may be about recovery");
+sql("update public.projects set private = true where id = '11111111-1111-4111-8111-1111111111e1'");
+check((await call(two, "read_memory", { key: "e2e-proj", scope: "project", project_id: PP })).text.includes("out_of_lane"), "marking the project private closes its notes");
+sql("update public.projects set private = false where id = '11111111-1111-4111-8111-1111111111e1'");
 
 // 2.9 self-test run writes a run row
 const st = sql("select public.run_selftest()::text").trim();
@@ -147,7 +172,6 @@ check((await call(one, "log_entry", { project_id: PID, kind: "Bad Kind", title: 
 check((await call(one, "list_entries", { kind: "job_log" })).text.includes("e2e job"), "a bot reads records in its lane");
 
 // Chief of staff tools
-const cos = "e2e-token-cos";
 check((await call(one, "list_bots")).text.includes("not_chief_of_staff"), "a worker cannot list or manage bots");
 const listed = (await call(cos, "list_bots")).text;
 check(listed.includes("e2e-two"), "chief of staff lists bots");
