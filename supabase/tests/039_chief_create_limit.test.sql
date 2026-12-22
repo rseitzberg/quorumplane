@@ -1,6 +1,6 @@
 -- The chief's higher daily task limit, the owner's control of it, and creating a task already assigned.
 begin;
-select plan(16);
+select plan(19);
 insert into auth.users (id, instance_id, aud, role, email) values
   ('eeeeeeee-0000-4000-8000-0000000000c1', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'own10@example.test');
 insert into public.owners (user_id) values ('eeeeeeee-0000-4000-8000-0000000000c1');
@@ -27,6 +27,13 @@ select throws_ok($$select public.create_task('cccccccc-0000-4000-8000-0000000000
 select throws_ok($$select public.update_bot('cccccccc-0000-4000-8000-0000000000c2', 'cccccccc-0000-4000-8000-0000000000c2', '{"daily_create_cap": 500}')$$, 'P0001', 'cannot_change_own_limits', 'the chief cannot raise its own limit');
 select throws_ok($$select public.update_bot('cccccccc-0000-4000-8000-0000000000c2', 'cccccccc-0000-4000-8000-0000000000c1', '{"daily_create_cap": 500}')$$, 'P0001', 'limit_out_of_range', 'nor set a huge one for another bot');
 select lives_ok($$select public.update_bot('cccccccc-0000-4000-8000-0000000000c2', 'cccccccc-0000-4000-8000-0000000000c1', '{"daily_create_cap": 6}')$$, 'a small change for a worker is fine');
+-- proposals and knowledge entries: higher for the chief only
+do $$ begin for i in 1..10 loop perform public.submit_proposal('cccccccc-0000-4000-8000-0000000000c2', 'p' || i, 'b'); end loop; end $$;
+select throws_ok($$select public.submit_proposal('cccccccc-0000-4000-8000-0000000000c2', 'p11', 'b')$$, 'P0001', 'daily_cap_reached', 'the chief can make 10 proposals a day, not more');
+do $$ begin for i in 1..3 loop perform public.submit_proposal('cccccccc-0000-4000-8000-0000000000c1', 'w' || i, 'b'); end loop; end $$;
+select throws_ok($$select public.submit_proposal('cccccccc-0000-4000-8000-0000000000c1', 'w4', 'b')$$, 'P0001', 'daily_cap_reached', 'a worker stays at 3');
+do $$ begin for i in 1..40 loop perform public.log_entry('cccccccc-0000-4000-8000-0000000000c2', '99999999-0000-4000-8000-0000000000c1', 'note', 'entry ' || i, '{}'::jsonb); end loop; end $$;
+select throws_ok($$select public.log_entry('cccccccc-0000-4000-8000-0000000000c2', '99999999-0000-4000-8000-0000000000c1', 'note', 'entry 41', '{}'::jsonb)$$, 'P0001', 'daily_cap_reached', 'the chief can log 40 knowledge entries a day');
 -- the owner sees and changes them
 select set_config('request.jwt.claims', '{"sub":"eeeeeeee-0000-4000-8000-0000000000c1","role":"authenticated"}', true);
 set local role authenticated;
