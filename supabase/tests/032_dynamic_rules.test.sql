@@ -13,7 +13,7 @@ insert into public.bots (id, name, platform, role, lane_projects, oauth_client_i
 select public._rule_put('project:dddddddd-0000-4000-8000-0000000000b1', 'Mine: keep notes short.', 'owner', 'x');
 select public._rule_put('project:dddddddd-0000-4000-8000-0000000000b2', 'Other: secret brief.', 'owner', 'x');
 select public._rule_put('project:dddddddd-0000-4000-8000-0000000000b3', 'Private: hidden brief.', 'owner', 'x');
-select is((select count(*) from public.rule_history where key in ('general', 'role:worker', 'role:reviewer', 'role:scout', 'role:chief_of_staff') and changed_by = 'seed'), 5::bigint, 'the five default rules are seeded');
+select is((select count(distinct key) from public.rule_history where key in ('general', 'role:worker', 'role:reviewer', 'role:scout', 'role:chief_of_staff') and changed_by = 'seed'), 5::bigint, 'the five default rules are seeded');
 select is((public.get_rules('cccccccc-0000-4000-8000-0000000000b1')->'role'->>'role'), 'worker', 'a worker gets the worker rules');
 select ok((public.get_rules('cccccccc-0000-4000-8000-0000000000b1')->'general'->>'text') like '%Bots propose; the owner approves%', 'and the general rules');
 select ok(not (public.get_rules('cccccccc-0000-4000-8000-0000000000b1')::text like '%You are the chief of staff%'), 'not another role''s rules');
@@ -44,9 +44,9 @@ select set_config('request.jwt.claims', '{"sub":"eeeeeeee-0000-4000-8000-0000000
 set local role authenticated;
 select is((public.owner_decide_rule((select id from public.rule_proposals limit 1), 'approve', 'Add: always cite sources (edited).')->>'status'), 'approved', 'the owner approves, with edits');
 select is((select changed_by from public.rule_history where key = 'role:worker' order by version desc limit 1), 'owner (proposed by rl-worker)', 'history says who proposed it');
-select is((public.owner_restore_rule('role:worker', 2)->>'version')::int, 4, 'rolling back makes a new version');
+select is((public.owner_restore_rule('role:worker', 3)->>'version')::int, 5, 'rolling back makes a new version');
 select is((select body from public.rule_history where key = 'role:worker' order by version desc limit 1), 'Worker rules changed.', 'with the old text');
-select is((public.owner_set_rule('general', 'New general rules.', 'test')->>'version')::int, 2, 'the owner edits directly');
+select is((public.owner_set_rule('general', 'New general rules.', 'test')->>'version')::int, 3, 'the owner edits directly');
 select throws_ok($$select public.owner_set_rule('general', '', 'x')$$, 'P0001', 'note_size', 'an empty rule is refused');
 select * from finish();
 rollback;

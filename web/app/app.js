@@ -410,7 +410,7 @@ async function drawView() {
     const withBrief = new Set(docs.filter((d) => d.key.startsWith("project:")).map((d) => d.key.slice(8)));
     const order = [...Object.keys(LAB).filter((k) => docs.some((d) => d.key === k)), ...docs.filter((d) => d.key.startsWith("project:")).map((d) => d.key)];
     const doc = (k) => docs.find((d) => d.key === k);
-    main.innerHTML = `<p class="mut">These are the rules and project briefs your bots fetch at the start of every session. They are instructions to the bots, so only you can change them; bots can propose a change and you decide. Every change keeps a version you can go back to.</p>
+    main.innerHTML = `<p class="mut">These are the rules and project briefs your bots fetch at the start of every session. They are instructions to the bots, so only you can change them; bots can propose a change and you decide. Every bot can read the rules for every bot and its own role, and a project's bots read that project's brief, so keep secrets and private details out. Every change keeps a version you can go back to.</p>
       ${proposals.length ? `<h2>Changes proposed by bots (${proposals.length})</h2>${proposals.map((q) => `<div class="t" data-rp="${q.id}"><b>${esc(lab(q.key, docs.find((d) => d.key === q.key)?.project))}</b><small>${who(q.bot)} · ${ago(q.created_at)}${q.current_version !== q.base_version ? " · the rule changed since this was proposed" : ""}</small>
         <div><span class="mut">Why:</span> ${esc(q.reason)}</div>
         <details><summary class="mut">The current text (version ${q.current_version})</summary><pre style="white-space:pre-wrap">${esc(q.current_body ?? "(none yet)")}</pre></details>
