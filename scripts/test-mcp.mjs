@@ -241,7 +241,7 @@ check((await call(one, "log_entry", { project_id: P.replace(/'/g, ""), kind: "jo
 check(JSON.parse((await call(one, "search_knowledge", { query: "pangolin", tag: "boiler" })).text).data.length === 1, "2.13 filter by tag");
 check(JSON.parse((await call(one, "search_knowledge", { query: "pangolin", trust: "approved" })).text).data.length === 1, "2.13 filter by trust level");
 check(JSON.parse((await call(one, "search_knowledge", { query: "pangolin", since: "2999-01-01" })).text).data.length === 0, "2.13 filter by date");
-check((await call(one, "log_entry", { project_id: P.replace(/'/g, ""), kind: "job", title: "e2e search badtag", data: { a: "b" }, tags: ["Bad Tag!"] })).text.includes("tags are up to 8"), "2.13 bad tags are refused in plain words");
+check(!(await call(one, "log_entry", { project_id: P.replace(/'/g, ""), kind: "job", title: "e2e search badtag", data: { a: "b" }, tags: ["Bad Tag!", "a","b","c","d","e","f","g","h"] })).isError, "2.13 odd tags are tidied and extra tags dropped instead of refused");
 check((await call(one, "search_knowledge", { query: "x" })).text.includes("query_required"), "2.13 a too-short query is refused in plain words");
 
 // 2.11 project limits: an open project's weekly allowance, parked and focus projects
@@ -282,7 +282,7 @@ const PID = P.replace(/'/g, "");
 const le = await call(one, "log_entry", { project_id: PID, kind: "job_log", title: "e2e job", data: { symptom: "no cooling", fix: "capacitor" } });
 check(!le.isError && le.text.includes("unreviewed"), "a bot files a record, starting unreviewed");
 check((await call(one, "log_entry", { project_id: "99999999-0000-0000-0000-000000000001", kind: "job_log", title: "x", data: {} })).text.includes("out_of_lane"), "a record outside the lane is refused");
-check((await call(one, "log_entry", { project_id: PID, kind: "Bad Kind", title: "x", data: {} })).isError, "a malformed kind is refused");
+check((await call(one, "log_entry", { project_id: PID, kind: "9", title: "x", data: {} })).isError, "a malformed kind is refused");
 check((await call(one, "list_entries", { kind: "job_log" })).text.includes("e2e job"), "a bot reads records in its lane");
 
 // Chief of staff tools

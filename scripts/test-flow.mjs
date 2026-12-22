@@ -158,5 +158,49 @@ owner(`select public.owner_complete_task((select id from public.tasks where need
 const Lb4 = (await OLD.read(CLAUDE, "my_brief", {}, AS)).data;
 check(Lb4?.available?.find((t) => t.id === T3)?.latest_note?.text === "Answer: The second edition", "9 the bot gets the owner's answer Lback with the task");
 
+// 10. the two things a real test tripped on: reopening your own blocked task after the owner replied, and tags in odd formats
+const Lre2 = await OLD.change(CLAUDE, "set_status", { task_id: T2, to: "next" }, AS);
+check(!Lre2.isError && sql(`select status from public.tasks where id = '${T2}'`) === "next", "10 after the owner's rejection note the bot can move its blocked task back to next");
+await OLD.change(CLAUDE, "claim_task", { task_id: T2 }, AS);
+await OLD.change(CLAUDE, "set_status", { task_id: T2, to: "blocked" }, AS);
+const Lno = await OLD.change(CLAUDE, "set_status", { task_id: T2, to: "next" }, AS);
+check(Lno.isError && Lno.text.includes("waiting_for_reply") && Lno.text.includes("latest_note"), "10 blocked again with no new reply: refused, and the message says what to do");
+check((await OLD.change(CLAUDE, "set_status", { task_id: T2, to: "done" }, AS)).isError, "10 the bot still cannot mark its own task done");
+// the chief changes the blocked task instead (what the real HVAC test did): the bot must then see it as available and claim it
+const Lup = await call(GROK, "update_task", { task_id: T2, title: "List free sources", details: "no buying", done_test: "4 free sources listed", owner_bot: AS, status: "next" });
+check(!Lup.isError && Lup.data?.status === "next", "10 the chief changes a blocked task: title, details, done test, owner and status next");
+const Lb5 = (await OLD.read(CLAUDE, "my_brief", {}, AS)).data;
+check(Lb5?.available?.some((t) => t.id === T2 && t.title === "List free sources"), "10 the bot's next brief lists it as available");
+sql(`update public.projects set state = 'focus' where id = '${PID}'`);
+const Lcl = await OLD.change(CLAUDE, "claim_task", { task_id: T2 }, AS); if (Lcl.isError) console.log(Lcl.text);
+check(!Lcl.isError, "10 and the bot can claim it");
+check(Lb5?.assigned_to_me !== undefined && (await call(GROK, "get_task", { task_id: T2 })).data?.task?.owner === AS, "10 get_task shows the assigned owner");
+// every path that puts a task back to next frees the claim: block it as the holder, then the chief edits, sends back, the owner answers
+sql(`update public.tasks set status = 'doing', claimed_by = '${AS}', claim_expires = now() + interval '1 hour' where id = '${T2}'`);
+await OLD.change(CLAUDE, "set_status", { task_id: T2, to: "blocked" }, AS);
+const Lb6 = (await OLD.read(CLAUDE, "my_brief", {}, AS)).data;
+check(Lb6?.assigned_to_me?.some((t) => t.id === T2 && t.status === "blocked"), "10 a blocked task assigned to the bot still shows in its brief");
+sql(`update public.tasks set claimed_by = '${AS}' where id = '${T2}'`);
+check(sql(`select claimed_by is null from public.tasks where id = '${T2}'`) === "f", "10 (setup: a stale holder on a blocked task)");
+sql(`update public.tasks set status = 'next' where id = '${T2}'`);
+check(sql(`select claimed_by is null and claim_expires is null from public.tasks where id = '${T2}'`) === "t", "10 any move back to next frees the claim");
+// the exact stuck state from the real test (trigger disabled to recreate it): named holder on a next task; release and claim must agree
+sql(`alter table public.tasks disable trigger tasks_free_claim_when_idle; update public.tasks set status = 'next', claimed_by = '${AS}' where id = '${T2}'; alter table public.tasks enable trigger tasks_free_claim_when_idle;`);
+const Lrel = await OLD.change(CLAUDE, "release_task", { task_id: T2 }, AS);
+check(!Lrel.isError && sql(`select claimed_by is null from public.tasks where id = '${T2}'`) === "t", "10 a bot named on a task that is back at next can release it");
+check(!(await OLD.change(CLAUDE, "claim_task", { task_id: T2 }, AS)).isError, "10 and then claim it");
+const tagsCases = [["refrigeration, Superheat  Check", ["refrigeration", "superheat-check"]], [["Refrigeration", "R-410A", "r-410a"], ["refrigeration", "r-410a"]], ["a;b\nc", ["a", "b", "c"]]];
+for (const [input, want] of tagsCases) {
+  const r = await OLD.change(CLAUDE, "log_entry", { project_id: PID, kind: "Job Log", title: "Tag format " + JSON.stringify(input).slice(0, 20), data: { text: "x" }, tags: input }, AS);
+  const got = r.isError ? r.text : sql(`select tags::text from public.entries where id = '${r.data.entry}'`);
+  check(!r.isError && got === "{" + want.join(",") + "}", "10 tags " + JSON.stringify(input) + " are tidied to " + want.join(","));
+}
+const Lkind = sql("select kind from public.entries order by created_at desc limit 1");
+check(Lkind === "job_log", "10 a kind with capitals and spaces becomes job_log");
+const Lbad = await OLD.change(CLAUDE, "log_entry", { project_id: PID, kind: "job_log", title: "Bad data", data: "{\"a\": 1}", tags: "ok" }, AS);
+check(!Lbad.isError, "10 data sent as text that holds an object is accepted");
+const Lbad2 = await OLD.change(CLAUDE, "log_entry", { project_id: PID, kind: "x", title: "Short kind", data: {} }, AS);
+check(Lbad2.isError && Lbad2.text.includes("kind"), "10 a really bad kind says what a good one looks like");
+
 console.log(bad ? `FAIL (${bad} of ${n})` : `PASS (${n} checks)`);
 process.exit(bad ? 1 : 0);
