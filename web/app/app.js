@@ -73,7 +73,7 @@ async function drawView() {
     const vapid = (CONF.vapid ?? {})[which];
     const standalone = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
     const why = DEMO ? "this is the read-only demo. In the real app you can turn them on from your phone's Home Screen icon." : !owner ? "You are not signed in as the owner of this project, so notifications are not offered."
-      : !vapid ? `No notification key is set up for the "${which}" project yet.`
+      : !vapid ? "Phone notifications from this screen are not used on this project. Alerts come through your chief of staff instead."
       : !("serviceWorker" in navigator) ? "This browser cannot run the background part that notifications need. Lockdown Mode on iPhone is a likely cause; the owner's alerts can come another way."
       : !("PushManager" in window) ? (/iPhone|iPad/.test(navigator.userAgent) && !standalone
         ? "Open the app from its Home Screen icon, not from Safari. iPhone only allows notifications there (needs iOS 16.4 or newer)."
@@ -81,7 +81,7 @@ async function drawView() {
       : "";
     const pushOk = why === "";
     const need = (owner ? pp.data.length : 0) + (rv.data ?? []).length + (me.data ?? []).filter((t) => t.needs_human).length;
-    main.innerHTML = `<div class="big">${need === 0 ? "Nothing needs you" : need === 1 ? "1 thing needs you" : `${need} things need you`}</div>${pushOk ? `<p><button id="push">Turn on phone notifications</button> <span class="mut" id="pushmsg"></span></p>` : `<p class="mut">Notifications are off: ${esc(why)}</p>`}${(br.data ?? [])[0] ? `<h2>Daily brief · ${esc(br.data[0].day)}</h2><div class="t" style="white-space:pre-wrap">${esc(br.data[0].body)}<small>${who(br.data[0].bot)}</small></div>` : ""}<h2>Waiting on you</h2>
+    main.innerHTML = `<div class="big">${need === 0 ? "Nothing needs you" : need === 1 ? "1 thing needs you" : `${need} things need you`}</div>${pushOk ? `<p><button id="push">Turn on phone notifications</button> <span class="mut" id="pushmsg"></span></p>` : `<p class="mut">${!vapid && owner && !DEMO ? esc(why) : "Notifications are off: " + esc(why)}</p>`}${(br.data ?? [])[0] ? `<h2>Daily brief · ${esc(br.data[0].day)}</h2><div class="t" style="white-space:pre-wrap">${esc(br.data[0].body)}<small>${who(br.data[0].bot)}</small></div>` : ""}<h2>Waiting on you</h2>
       <p>${owner ? `<b>${pp.data.length}</b> proposal(s) to decide` : '<span class="mut">Sign in as the owner to see proposals.</span>'}</p>
       <h2>In review (${(rv.data ?? []).length})</h2>${(rv.data ?? []).map((t) => `<div class="t">${esc(t.title)}<small>${who(t.claimed_by)}</small></div>`).join("") || '<p class="mut">Nothing in review.</p>'}
       <h2>Your tasks</h2>${(me.data ?? []).map((t) => `<div class="t"><b>${esc(t.title)}</b><small>${esc(t.status)}${t.minutes ? ` · ${t.minutes} min` : ""}${t.place ? ` · ${esc(t.place)}` : ""}${t.energy ? ` · ${esc(t.energy)} energy` : ""}</small></div>`).join("") || '<p class="mut">No personal tasks.</p>'}`;
@@ -269,7 +269,7 @@ async function drawView() {
       const { error } = await sb.rpc("owner_set_project_state", { p_id: id, p_state: state, p_cap: capv });
       if (error) alert(error.message === "too_many_focus_projects" ? "At most 3 projects can be in focus. Move one to open first." : error.message); draw(); };
   } else if (view === "bots") {
-    let r = await sb.from("bots").select("id,name,display_name,platform,role,paused,last_seen,doing_cap,lane_projects").order("name");
+    let r = await sb.from("bots").select("id,name,display_name,parent_bot,platform,role,paused,last_seen,doing_cap,lane_projects").order("name");
     const canName = !r.error;   // an older database has no display names yet: the screen still works, without Rename
     if (!canName) r = await sb.from("bots").select("id,name,platform,role,paused,last_seen,doing_cap,lane_projects").order("name");
     if (r.error || !r.data.length) { await stateMsg(main, r, "bots", "No bots yet. A bot appears here the first time it connects: add the Quorumplane connector in the bot's app and approve it when asked."); return drawCapabilities(main); }
@@ -277,16 +277,29 @@ async function drawView() {
     const n = {}; (held.data ?? []).forEach((t) => (n[t.claimed_by] = (n[t.claimed_by] ?? 0) + 1));
     const pname = Object.fromEntries((pj.data ?? []).map((p) => [p.id, p.name]));
     main.innerHTML = `<table><tr><th>Bot</th><th>Role</th><th>Holding</th><th>Lane</th><th></th></tr>${r.data.map((b) =>
-      `<tr><td><span class="dot ${b.paused ? "red" : b.last_seen && Date.now() - new Date(b.last_seen) < 3600e3 ? "green" : "grey"}" title="${b.paused ? "paused" : "last seen " + ago(b.last_seen)}"></span>${esc(b.display_name || b.name)}${canName ? ` <button class="mut" data-rename="${b.id}" data-cur="${esc(b.display_name || "")}" aria-label="Rename ${esc(b.display_name || b.name)}">Rename</button>` : ""}<div class="mut">${esc(b.platform)} · ${b.paused ? "paused" : ago(b.last_seen)}</div><small class="mut">id: ${esc(b.name)}</small></td>
+      `<tr><td><span class="dot ${b.paused ? "red" : b.last_seen && Date.now() - new Date(b.last_seen) < 3600e3 ? "green" : "grey"}" title="${b.paused ? "paused" : "last seen " + ago(b.last_seen)}"></span>${esc(b.display_name || b.name)}${canName ? ` <button class="mut" data-rename="${b.id}" data-cur="${esc(b.display_name || "")}" aria-label="Rename ${esc(b.display_name || b.name)}">Rename</button>` : ""}<div class="mut">${esc(b.platform)} · ${b.paused ? "paused" : ago(b.last_seen)}${b.parent_bot ? ` · project bot of ${esc((r.data.find((x) => x.id === b.parent_bot)?.display_name) || (r.data.find((x) => x.id === b.parent_bot)?.name) || "a connection")}` : ""}</div><small class="mut">id: ${esc(b.name)}</small></td>
        <td><select data-role="${b.id}">${["worker", "reviewer", "scout", "chief_of_staff"].map((x) => `<option ${x === b.role ? "selected" : ""}>${x}</option>`).join("")}</select></td>
        <td>${n[b.name] ?? 0} / ${b.doing_cap}</td>
        <td>${(pj.data ?? []).map((p) => `<label style="display:block"><input type="checkbox" data-lane="${b.id}" value="${p.id}" ${b.lane_projects.includes(p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("") || "<span class=mut>no projects</span>"}</td>
        <td><button data-pause="${b.id}" data-to="${!b.paused}">${b.paused ? "Resume" : "Pause"}</button></td></tr>`).join("")}</table>
-      <p class="mut">Changes save immediately and are logged as you.</p>`;
+      <p class="mut">Changes save immediately and are logged as you.</p>
+      ${canName && r.data.some((b) => !b.parent_bot && b.role !== "chief_of_staff") ? `<details class="t"><summary><b>Add a project bot</b></summary>
+        <p class="mut">One connection (for example your claude.ai account) can serve several projects. Give each project its own named bot with its own lane; the project's instructions then say which one it acts as. Projects on one account share a sign-in, so this keeps work organised but is not a security wall between them.</p>
+        <p><label>Connection <select id="sb_parent">${r.data.filter((b) => !b.parent_bot && b.role !== "chief_of_staff").map((b) => `<option value="${b.id}">${esc(b.display_name || b.name)}</option>`).join("")}</select></label></p>
+        <p><label>Name <input id="sb_name" maxlength="40" placeholder="e.g. hvac-notebook" autocapitalize="none"></label></p>
+        <p><label>Project <select id="sb_proj"><option value="">(none yet)</option>${(pj.data ?? []).map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select></label></p>
+        <p><label>Role <select id="sb_role"><option>worker</option><option>reviewer</option><option>scout</option></select></label></p>
+        <button id="sb_add">Add</button> <span class="mut" id="sb_msg"></span></details>` : ""}`;
     const save = async (id, changes) => { const { error } = await sb.rpc("owner_update_bot", { p_target: id, p_changes: changes }); if (error) alert(error.message); else draw(); };
     main.onchange = (e) => { const d = e.target.dataset;
       if (d.role) save(d.role, { role: e.target.value });
       if (d.lane) save(d.lane, { lane_projects: [...main.querySelectorAll(`input[data-lane="${d.lane}"]:checked`)].map((i) => i.value) }); };
+    if ($("sb_add")) $("sb_add").onclick = async () => {
+      const proj = $("sb_proj").value;
+      const { error } = await sb.rpc("owner_add_sub_bot", { p_parent: $("sb_parent").value, p_name: $("sb_name").value, p_role: $("sb_role").value, p_lane: proj ? [proj] : [] });
+      const why = { name_taken: "That name is already used.", invalid_bot_name: "Use 1 to 40 letters, numbers, spaces, dots, dashes or underscores.", too_many_sub_bots: "A connection can have at most 40 project bots." };
+      if (error) $("sb_msg").textContent = why[error.message] ?? "Not added: " + error.message; else draw();
+    };
     main.onclick = (e) => { const d = e.target.dataset; if (d.pause) save(d.pause, { paused: d.to === "true" });
       if (d.rename) { const v = prompt("A name you will recognise (up to 40 characters). The bot's id stays the same.", d.cur); if (v && v.trim()) save(d.rename, { display_name: v.trim() }); } };
     drawCapabilities(main);

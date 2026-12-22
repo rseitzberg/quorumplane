@@ -143,6 +143,44 @@ sql("update public.projects set private = true where id = '11111111-1111-4111-81
 check((await call(two, "read_memory", { key: "e2e-proj", scope: "project", project_id: PP })).text.includes("out_of_lane"), "marking the project private closes its notes");
 sql("update public.projects set private = false where id = '11111111-1111-4111-8111-1111111111e1'");
 
+// 2.12 one connection, several named bots (sub-bots): who may act as whom
+const PA = P.replace(/'/g, "");
+const oneId = sql("select id from public.bots where name = 'e2e-one'").trim();
+const cosId = sql("select id from public.bots where name = 'e2e-cos'").trim();
+const P2 = "11111111-1111-4111-8111-1111111111e2";
+sql("insert into public.projects (id, name) values ('" + P2 + "', 'e2e sub-bot other project') on conflict do nothing");
+sql("delete from public.bots where parent_bot is not null");
+check((await call(one, "create_sub_bot", { connection_id: oneId, name: "e2e-sub-a" })).text.includes("not_chief_of_staff"), "2.12 a worker cannot create a sub-bot");
+const mkA = await call(cos, "create_sub_bot", { connection_id: oneId, name: "e2e-sub-a", lane_projects: [PA] });
+const mkB = await call(cos, "create_sub_bot", { connection_id: oneId, name: "e2e-sub-b", lane_projects: [P2] });
+check(!mkA.isError && !mkB.isError, "2.12 the chief of staff creates two sub-bots under one connection");
+check((await call(cos, "create_sub_bot", { connection_id: cosId, name: "e2e-sub-x" })).text.includes("invalid_connection"), "2.12 no sub-bot under the chief of staff");
+check((await call(cos, "create_sub_bot", { connection_id: oneId, name: "e2e-sub-a" })).text.includes("name_taken"), "2.12 a name is unique");
+check((await call(cos, "create_sub_bot", { connection_id: oneId, name: "e2e-sub-c", role: "chief_of_staff" })).text.includes("invalid_role"), "2.12 a sub-bot is never the chief of staff");
+check((await call(cos, "create_sub_bot", { connection_id: oneId, name: "bad;name" })).text.includes("invalid_bot_name"), "2.12 odd characters in a name are refused");
+const subA = JSON.parse(mkA.text).data.id;
+check((await call(one, "my_brief", { as: "e2e-sub-a" })).text.includes("e2e-sub-a"), "2.12 the connection acts as its sub-bot with `as`");
+check((await call(two, "my_brief", { as: "e2e-sub-a" })).text.includes("unknown_sub_bot"), "2.12 another connection cannot act as it");
+check((await call(one, "my_brief", { as: "e2e-cos" })).text.includes("unknown_sub_bot"), "2.12 nor as the chief of staff or any bot that is not its own");
+check((await call(one, "my_brief", { as: "nobody" })).text.includes("unknown_sub_bot"), "2.12 nor as one that does not exist");
+check((await call(cos, "my_brief", { as: "e2e-sub-a" })).text.includes("sub_bot_not_allowed"), "2.12 the chief of staff connection cannot use `as`");
+check((await call(one, "read_action", { action: "my_brief", arguments: {}, as: "e2e-sub-a" })).text.includes("e2e-sub-a"), "2.12 `as` also works through read_action");
+check((await call(one, "change_action", { action: "add_note", arguments: { task_id: "00000000-0000-4000-8000-000000000000", text: "x", as: "e2e-sub-b" } })).text.includes("task_not_found"), "2.12 and inside change_action's arguments");
+// assign work to project A's bot; project B's bot cannot touch it
+const subTask = sql("insert into public.tasks (project_id, title, status) values ('" + PA + "', 'e2e sub-bot task', 'next') returning id").trim().split("\n")[0];
+check((await call(one, "claim_task", { task_id: subTask, as: "e2e-sub-b" })).text.includes("out_of_lane"), "2.12 project B's bot cannot claim project A's task");
+check(!(await call(one, "get_task", { task_id: subTask, as: "e2e-sub-b" })).text.includes("e2e sub-bot task"), "2.12 nor read it");
+check(!(await call(one, "claim_task", { task_id: subTask, as: "e2e-sub-a" })).isError, "2.12 project A's bot claims it");
+check(sql("select claimed_by from public.tasks where id = '" + subTask + "'").trim() === "e2e-sub-a", "2.12 the claim is recorded under the sub-bot's own name");
+check(!(await call(one, "add_note", { task_id: subTask, text: "done by A", as: "e2e-sub-a" })).isError, "2.12 it adds a note");
+check(!(await call(one, "set_status", { task_id: subTask, to: "review", as: "e2e-sub-a" })).isError, "2.12 and sends it to review");
+check((await call(one, "my_brief")).text.includes("e2e-one"), "2.12 without `as` the connection still acts as itself");
+sql("update public.bots set paused = true where name = 'e2e-one'");
+check((await call(one, "my_brief", { as: "e2e-sub-a" })).text.includes("bot_paused"), "2.12 pausing the connection stops its sub-bots");
+sql("update public.bots set paused = false where name = 'e2e-one'");
+check((await call(cos, "pause_bot", { bot_id: subA, paused: true })).text.length > 0 && (await call(one, "my_brief", { as: "e2e-sub-a" })).text.includes("bot_paused"), "2.12 the chief of staff pauses one sub-bot");
+check(!(await call(cos, "pause_bot", { bot_id: subA, paused: false })).isError, "2.12 and resumes it");
+
 // 2.11 project limits: an open project's weekly allowance, parked and focus projects
 sql("insert into public.tasks (id, project_id, title, status) values ('11111111-1111-4111-8111-111111111f01', " + P + ", 'e2e limit task', 'next')");
 sql("update public.projects set weekly_background_cap = 0 where id = " + P);
