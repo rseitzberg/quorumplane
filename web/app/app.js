@@ -124,12 +124,12 @@ function recVal(v) {
   return linkify(v);
 }
 const recordHtml = (data) => Object.entries(data ?? {}).map(([k, v]) => `<div class="rk"><span class="mut">${esc(plain(k))}:</span> ${recVal(v)}</div>`).join("");
-const TRUST = { approved: "approved", bot_checked: "checked by a bot", unreviewed: "unconfirmed" };
+const TRUST = { approved: "", bot_checked: "checked by a bot", unreviewed: "not checked yet", disputed: "disputed" };
 function recordRow(x, pn) {
-  const key = "e" + x.id, trust = TRUST[x.trust] ?? x.trust;
-  const meta = [pn?.[x.project_id], who(x.bot), ago(x.created_at)].filter(Boolean).join(" · ");
-  INFO[key] = { title: x.title, html: `<p class="mut">${esc(plain(x.kind))} · ${esc(trust)} · ${meta}</p>${recordHtml(x.data)}`, acts: x.trust !== "approved" ? `<div class="acts"><button data-act="e-yes" data-id="${esc(x.id)}">Mark as approved (optional)</button></div>` : "" };
-  return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(x.title)}</b><small>${esc(plain(x.kind))} · ${esc(trust)} · ${meta}</small></button>${infoBtn(key)}</div>`;
+  const key = "e" + x.id, trust = TRUST[x.trust] ?? "";
+  const meta = [plain(x.kind), trust, pn?.[x.project_id], who(x.bot), ago(x.created_at)].filter(Boolean).map(esc).join(" · ");
+  INFO[key] = { title: x.title, html: `<p class="mut">${meta}</p>${recordHtml(x.data)}`, acts: x.trust !== "approved" ? `<div class="acts"><button data-act="e-yes" data-id="${esc(x.id)}">Vouch</button></div>` : '<p class="mut">You have vouched for this.</p>' };
+  return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(x.title)}</b><small>${meta}</small></button>${infoBtn(key)}</div>`;
 }
 const JOINS = {};
 function joinRow(q, bl, pjs) {
@@ -143,7 +143,7 @@ function joinRow(q, bl, pjs) {
     <label class="mut">Project <select data-jp><option value="">${q.match_project_id ? "The one with this name" : "Create a new project"}</option>${(pjs ?? []).map((p) => `<option value="${p.id}">${esc(p.name)}${p.private ? " (private)" : ""}</option>`).join("")}</select></label>
     ${mine.length ? `<label class="mut">Same project as an existing bot? <select data-jb><option value="">No, make a new project bot</option>${mine.map((b) => `<option value="${b.id}">${esc(b.display_name || b.name)}</option>`).join("")}</select></label>` : ""}`,
     acts: `<div class="acts"><button data-act="j-no" data-id="${esc(q.id)}">Decline</button><button class="yes" data-act="j-yes" data-id="${esc(q.id)}">Approve</button></div>` };
-  return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(q.project_name)}</b><small>Wants to join · asked through ${esc(q.connection)} · ${ago(q.created_at)}</small></button>${infoBtn(key)}</div>`;
+  return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(q.project_name)}</b><small>Wants to join · ${esc(q.connection)} · ${ago(q.created_at)}</small></button>${infoBtn(key)}</div>`;
 }
 const JOIN_WHY = { matches_private_project: "That name matches a private project. Pick a project or change the bot name.", name_taken: "That bot name is already used. Change it.", name_refused: "That project cannot be used.", already_decided: "Already decided." };
 async function joinDecide(id, decision, v) {
@@ -173,7 +173,7 @@ function reviewRow(t, pjn, compact = true) {
   const key = "r" + t.id;
   INFO[key] = { title: t.title, html: `<p class="mut">${esc(pjn?.[t.project_id] ?? "")} · ${who(t.claimed_by)} · ${ago(t.updated_at)}</p>${t.details ? `<div class="pre">${esc(t.details)}</div>` : ""}${t.done_test ? `<p><span class="mut">Done when:</span> ${esc(t.done_test)}</p>` : '<p class="mut">No done test was written.</p>'}${t.notes ?? ""}
     <label class="mut">Note for the bot (optional; if sending back, what to change)<textarea id="sh_c" rows="2"></textarea></label>`, acts: decideBtns("r", t.id) };
-  return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(t.title)}</b><small>${esc(pjn?.[t.project_id] ?? "")}${pjn?.[t.project_id] ? " · " : ""}${who(t.claimed_by)}</small></button>${infoBtn(key)}${compact ? "" : decideBtns("r", t.id)}</div>`;
+  return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(t.title)}</b><small>${[esc(pjn?.[t.project_id] ?? ""), who(t.claimed_by)].filter(Boolean).join(" · ")}</small></button>${infoBtn(key)}${compact ? "" : decideBtns("r", t.id)}</div>`;
 }
 function taskRow(t) {
   const key = "t" + t.id;
@@ -401,10 +401,10 @@ async function drawView() {
     const sel = (id, label, opts) => `<select id="${id}" aria-label="${label}"><option value="">${label}: any</option>${opts.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("")}</select> `;
     const tagsSel = (() => { const t = [...new Set(er.data.flatMap((x) => x.tags ?? []))].sort(); return t.length ? sel("kfg", "Tag", t.map((k) => [k, k])) : ""; })();
     const list = (rows) => rows.map((x) => card(x)).join("");
-    const grouped = (rows) => [...new Set(rows.map((x) => x.kind))].map((k) => `<h2>${esc(k)}</h2>` + list(rows.filter((x) => x.kind === k))).join("");
-    main.innerHTML = `<p class="mut">Facts, decisions and lessons the bots have filed. Records you have not confirmed yet are marked.</p>
+    const grouped = (rows) => [...new Set(rows.map((x) => x.kind))].map((k) => `<h2>${esc(plain(k))}</h2>` + list(rows.filter((x) => x.kind === k))).join("");
+    main.innerHTML = `<p class="mut">Facts, decisions and lessons the bots have filed. Open a record to read it. Nothing here needs you; the label shows whether another bot has checked it.</p>
       <p><input id="kq" type="search" placeholder="Search the knowledge base" aria-label="Search the knowledge base" style="width:100%;max-width:28rem" autocomplete="off"></p>
-      <details id="kf" class="kfilters"><summary>Filters</summary><div class="kgrid">${sel("kfp", "Project", Object.entries(pn))}${sel("kfk", "Kind", kinds.map((k) => [k, k]))}${sel("kft", "Trust", [["approved", "Approved"], ["bot_checked", "Bot checked"], ["unreviewed", "To confirm"]])}${sel("kfb", "Bot", [...new Set(er.data.map((x) => x.bot))].map((k) => [k, who(k)]))}${sel("kfd", "When", [["7", "Last 7 days"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["365", "Last year"]])}${tagsSel}</div></details><div id="kres">${grouped(er.data)}</div>`;
+      <details id="kf" class="kfilters"><summary>Filters</summary><div class="kgrid">${sel("kfp", "Project", Object.entries(pn))}${sel("kfk", "Kind", kinds.map((k) => [k, k]))}${sel("kft", "Checked", [["bot_checked", "Checked by a bot"], ["unreviewed", "Not checked yet"], ["disputed", "Disputed"]])}${sel("kfb", "Bot", [...new Set(er.data.map((x) => x.bot))].map((k) => [k, who(k)]))}${sel("kfd", "When", [["7", "Last 7 days"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["365", "Last year"]])}${tagsSel}</div></details><div id="kres">${grouped(er.data)}</div>`;
     let kt;
     const val = (id) => $(id)?.value ?? "";
     const run = () => { clearTimeout(kt); kt = setTimeout(async () => {

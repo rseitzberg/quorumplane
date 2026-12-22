@@ -103,6 +103,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   }
   let rows = await db("tasks", `title=like.*${dname}&level=eq.personal&project_id=is.null&status=eq.inbox&private=eq.false`);
   check(pre + "a new task needs only its text and lands in the Inbox", rows.length === 3, JSON.stringify(rows.map((r) => [r.title, r.status])));
+  await shot(p, `${dname}-tasks`);
   check(pre + "the Inbox group is shown first", (await p.locator(".gh").first().innerText()).includes("Inbox"));
   // private from the add bar
   await p.tap("[data-lockq]"); await p.fill("#qadd", `Secret errand ${dname}`); await p.tap("[data-add]"); await settle(p);
@@ -254,18 +255,22 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   const [jr] = await rest("join_requests", "POST", { connection_id: bot.id, project_name: jn, norm_name: jn.toLowerCase(), bot_name: `join-me-${dname}`, purpose: "test", brief: "A brief" });
   const rtitle = `Free HVAC sources ${dname}`, longUrl = "https://www.epa.gov/section608/managing-refrigerant-stationary-refrigeration-and-air-conditioning-equipment/and-a-very-long-tail-" + dname;
   const [rec] = await rest("entries", "POST", { project_id: wk.id, kind: "reference_list", title: rtitle, trust: "unreviewed", bot: bn, data: { gap: "No free airflow guide yet", sources: [{ url: longUrl, name: "EPA Section 608", use: "Refrigerant rules" }, { url: "https://example.org/tips/", name: "Tips", note: "Terms unclear" }] } });
+  for (const k of [1, 2]) await rest("join_requests", "POST", { connection_id: bot.id, project_name: `Personal - Extra request ${k} ${dname}`, norm_name: `extra ${k} ${dname}`.toLowerCase(), bot_name: `extra-${k}-${dname}`, purpose: "Keep certifications and experience hours on track and land the next job. ".repeat(2), brief: "PURPOSE\n" + "A long line of brief text that goes on. ".repeat(20) });
   await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1200);
+  await shot(p, `${dname}-today-decide`);
   const tt = await p.locator("main").innerText();
   check(pre + "Today's Decide lists a project asking to join but not records", tt.includes(jn) && !tt.includes(rtitle), tt.slice(0, 300));
   check(pre + "the menu counts what waits on you", (await p.locator(".nav[data-v=approvals] .bdg").count()) > 0);
-  await p.goto(BASE + "#knowledge"); await p.reload(); await p.waitForTimeout(1200);
+  await p.goto(BASE + "#approvals"); await p.reload(); await p.waitForTimeout(1200); await shot(p, `${dname}-approvals`);
+  await p.goto(BASE + "#knowledge"); await p.reload(); await p.waitForTimeout(1200); await shot(p, `${dname}-knowledge`);
+  await p.locator("#kf summary").tap(); await shot(p, `${dname}-knowledge-filters`); await p.locator("#kf summary").tap();
   await p.locator("main .row2", { hasText: rtitle }).locator(".rt").tap(); await p.waitForSelector(".sheet [data-act=e-yes]");
   const stxt = await p.locator(".sheet").innerText();
-  check(pre + "a record reads as plain lists, not raw JSON", stxt.includes("Sources") && stxt.includes("EPA Section 608") && !stxt.includes('{"url"') && !stxt.includes("reference_list") && stxt.includes("unconfirmed"), stxt.slice(0, 200));
+  check(pre + "a record reads as plain lists, not raw JSON", stxt.includes("Sources") && stxt.includes("EPA Section 608") && !stxt.includes('{"url"') && !stxt.includes("reference_list") && stxt.includes("not checked yet"), stxt.slice(0, 200));
   check(pre + "no sideways overflow with a long link", await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   await shot(p, `${dname}-record-sheet`);
   await p.tap(".sheet [data-act=e-yes]"); await settle(p);
-  rows = await db("entries", `id=eq.${rec.id}`); check(pre + "confirming a record from its sheet saves", rows[0].trust === "approved", rows[0].trust);
+  rows = await db("entries", `id=eq.${rec.id}`); check(pre + "vouching for a record from its sheet saves", rows[0].trust === "approved", rows[0].trust);
   await p.goto(BASE + "#approvals"); await p.reload(); await p.waitForTimeout(1200);
   check(pre + "Approvals no longer lists records to confirm", !(await p.locator("main").innerText()).includes("Records to confirm"));
   check(pre + "join requests start as short rows", (await p.locator("main .row2", { hasText: jn }).count()) === 1 && !(await p.locator("main").innerText()).includes("Project brief"));
