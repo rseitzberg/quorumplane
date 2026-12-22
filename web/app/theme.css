@@ -239,3 +239,13 @@ main .tools button,main .dock button{min-height:40px}
 .sheet .seg button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
 .bar2 label{display:flex;align-items:center;gap:.4rem;min-height:40px}.bar2 label input{margin:0}
 .fld .seg{margin:.2rem .4rem}
+/* polish: light info circle, compact bars, tighter handle, overdue */
+:is(main,.sheet) button.info{position:relative;width:26px;height:26px;min-height:26px;padding:0;border-radius:50%;border:1px solid var(--line);background:none;color:var(--mute);font-size:.8rem;flex:none}
+button.info::after{content:"";position:absolute;inset:-9px}
+.od{color:var(--alert);font-weight:600}
+.bar2 .seg button,.bar2 .cs{min-height:34px;font-size:.82rem}
+:is(main,.sheet) .bar2 .seg button{padding:0 10px}
+.cs{border-radius:99px;padding:.2rem .6rem;max-width:8.5rem;min-height:36px;font-size:.82rem;text-overflow:ellipsis}
+.quick .cs{flex:none;max-width:7rem}
+.tk .h{min-width:26px;padding:.6rem .1rem;letter-spacing:-.3em;font-size:1rem;text-align:center}
+.bar2{gap:.4rem}

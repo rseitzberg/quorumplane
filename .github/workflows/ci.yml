@@ -95,3 +95,40 @@ jobs:
 
       - name: Backup, wipe, restore, compare (made-up data only)
         run: bash scripts/test-restore.sh
+
+  ui-e2e:
+    # Drives the signed-in screens with touch events in a real browser against a local database, and checks every
+    # change was saved. Then runs the classic screens against the database as it was before the redesign (v0.6.0).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install the test browser
+        run: |
+          npm install --no-save --no-package-lock playwright@1.55.0
+          npx playwright install --with-deps chromium
+
+      - name: Start local Supabase (database, sign-in, data API)
+        run: supabase start -x realtime,storage-api,imgproxy,mailpit,studio,logflare,vector,supavisor,postgres-meta,edge-runtime
+
+      - name: Current database
+        run: |
+          supabase db reset
+          eval "$(supabase status -o env | grep '^[A-Z_]*=' | sed 's/^/export /')"
+          API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-ui.mjs
+
+      - name: Database from before the redesign (classic screens must still work)
+        run: |
+          mkdir -p /tmp/newer
+          for f in supabase/migrations/*.sql; do [[ "$(basename "$f")" > "20261222115959" ]] && mv "$f" /tmp/newer/; done
+          supabase db reset
+          eval "$(supabase status -o env | grep '^[A-Z_]*=' | sed 's/^/export /')"
+          OLD_DB=1 API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-ui.mjs

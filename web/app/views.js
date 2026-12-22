@@ -13,6 +13,13 @@ const lock = '<span class="lock" title="Private" aria-label="Private">🔒</span
 const STATUS = { inbox: "Inbox", next: "Next", doing: "Doing", review: "Review", blocked: "Blocked", waiting: "Waiting", someday: "Someday", done: "Done" };
 const NICE = { owner_task_added: "added a task", owner_task_edited: "edited a task", note: "left a note", claimed: "claimed", done: "finished", released: "released", created: "created", proposal: "proposed" };
 const nice = (k) => NICE[k] ?? String(k ?? "").replace(/^owner_/, "").replace(/_/g, " ");
+// "Today", "Tomorrow", a weekday within the week, otherwise "Dec 28". Overdue gets words and color.
+export function fmtDue(d) {
+  if (!d) return "";
+  const t0 = new Date(); t0.setHours(0, 0, 0, 0); const dt = new Date(d + "T00:00:00"), n = Math.round((dt - t0) / 864e5);
+  const lab = n === 0 ? "Today" : n === 1 ? "Tomorrow" : n > 1 && n < 7 ? dt.toLocaleDateString("en-US", { weekday: "short" }) : dt.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(dt.getFullYear() !== t0.getFullYear() ? { year: "numeric" } : {}) });
+  return n < 0 ? `<span class="od">Overdue · ${esc(lab)}</span>` : esc(lab);
+}
 const err = (e) => alert(e?.message === "status_path_refused" ? "That task has already moved on." : (e?.message ?? String(e)));
 
 // A layer is a sheet over the current screen (bottom sheet on a phone, side panel on a wide screen).
@@ -78,7 +85,7 @@ async function openProject(el, id, tab0, mode) {
       const ts = await taskRows("open"); if (!ts) return;
       const by = new Map(ts.map((t) => [t.id, { ...t, kids: [] }])), tops = [];
       for (const t of by.values()) (t.parent_id && by.get(t.parent_id) ? by.get(t.parent_id).kids : tops).push(t);
-      const row = (t, lvl) => `<div class="brow" style="padding-left:${lvl * 22}px"><span class="st s-${esc(t.status)}">${esc(STATUS[t.status] ?? t.status)}</span><button class="rt" data-task="${t.id}"><b>${esc(t.title)}</b><small>${t.assigned_to || t.claimed_by ? who(t.claimed_by || t.assigned_to) : ""}${t.due ? ` due ${esc(t.due)}` : ""}</small></button>${t.hidden ? lock : ""}</div>${t.kids.map((k) => row(k, lvl + 1)).join("")}`;
+      const row = (t, lvl) => `<div class="brow" style="padding-left:${lvl * 22}px"><span class="st s-${esc(t.status)}">${esc(STATUS[t.status] ?? t.status)}</span><button class="rt" data-task="${t.id}"><b>${esc(t.title)}</b><small>${t.assigned_to || t.claimed_by ? who(t.claimed_by || t.assigned_to) : ""}${t.due ? ` · ${fmtDue(t.due)}` : ""}</small></button>${t.hidden ? lock : ""}</div>${t.kids.map((k) => row(k, lvl + 1)).join("")}`;
       const grp = (name, items) => `<details class="sec2" open><summary><b>${esc(name)}</b> <span class="n">${items.length}</span></summary>${items.map((t) => row(t, 0)).join("") || '<p class="mut">Empty.</p>'}</details>`;
       b.innerHTML = o.sections.map((s) => grp(s.name, tops.filter((t) => t.section_id === s.id))).join("") + grp(o.sections.length ? "No section" : "All open tasks", tops.filter((t) => !t.section_id)) || '<p class="mut">No open tasks.</p>';
     },
@@ -89,7 +96,7 @@ async function openProject(el, id, tab0, mode) {
       const wk = Date.now() - 14 * 864e5;
       b.innerHTML = `<div class="kb">${COL.map(([k, l]) => { const items = ts.filter((t) => colOf(t) === k && !(k === "done" && (!t.completed_at || new Date(t.completed_at) < wk)));
         if (!items.length && !["next", "doing", "review"].includes(k)) return "";
-        return `<div class="kcol"><h4>${l} <span class="n">${items.length}</span></h4>${items.map((t) => `<button class="kcard" data-task="${t.id}"><b>${esc(t.title)}</b>${t.hidden ? lock : ""}<small>${t.claimed_by ? who(t.claimed_by) : ""}${t.due ? ` due ${esc(t.due)}` : ""}</small></button>`).join("") || '<p class="s">Nothing</p>'}</div>`; }).join("")}</div>`;
+        return `<div class="kcol"><h4>${l} <span class="n">${items.length}</span></h4>${items.map((t) => `<button class="kcard" data-task="${t.id}"><b>${esc(t.title)}</b>${t.hidden ? lock : ""}<small>${t.claimed_by ? who(t.claimed_by) : ""}${t.due ? ` · ${fmtDue(t.due)}` : ""}</small></button>`).join("") || '<p class="s">Nothing</p>'}</div>`; }).join("")}</div>`;
     },
     activity: async (b) => feed(b, (before) => sb.rpc("owner_project_activity", { p_id: id, p_before: before, p_limit: 30 })),
     bots: async (b) => { b.innerHTML = (o.bots.map((x) => `<button class="rowb" data-bot="${x.id}"><b>${esc(x.display_name || x.name)}</b><span class="s">${esc(x.platform ?? "")} · ${esc(x.role)}${x.paused ? " · paused" : ""} · seen ${ago(x.last_seen)}</span></button>`).join("")) || '<p class="mut">No bot works on this project. Add it to a bot\'s lane in that bot\'s settings.</p>'; },
@@ -170,7 +177,7 @@ export async function drawBots(main, route) {
       <span class="s">${esc(b.platform ?? "")} · seen ${ago(b.last_seen)} · holding ${n[b.name] ?? 0} · ${b.lane_projects.length} project${b.lane_projects.length === 1 ? "" : "s"}</span>
       ${u ? `<span class="ubar"><i style="width:${Math.round((u.requests ?? 0) / top * 100)}%" class="${u.warning ? "w" : ""}"></i></span><span class="s"><b>${(u.requests ?? 0).toLocaleString()}</b> requests${u.bytes_out != null ? " · " + mb(u.bytes_out) + " written" : ""}${u.tasks_done != null ? " · " + u.tasks_done + " tasks done" : ""}</span>${u.warning ? `<span class="warn2">⚠ ${esc(u.warning.text ?? u.warning)}</span>` : ""}` : ""}</button>`; };
   const full = route?.id && route.full;
-  main.innerHTML = full ? "" : `<div class="bar2">${hasUsage ? seg("urange", [["24h", "24 hours"], ["7d", "7 days"], ["30d", "30 days"]], range) + seg("usort", [["busiest", "Busiest"], ["warn", "Warnings first"]], sort) : ""}<span class="sp"></span><button class="yes" data-connect>+ Connect</button></div>
+  main.innerHTML = full ? "" : `<div class="bar2">${hasUsage ? seg("urange", [["24h", "24 hours"], ["7d", "7 days"], ["30d", "30 days"]], range) + `<select class="cs" data-usort-sel aria-label="Sort"><option value="busiest" ${sort === "busiest" ? "selected" : ""}>Busiest first</option><option value="warn" ${sort === "warn" ? "selected" : ""}>Warnings first</option></select>` : ""}<span class="sp"></span><button class="yes" data-connect>+ Connect</button></div>
     <div class="pgrid">${bots.map(item).join("") || '<p class="mut">No bots yet. Use + Connect: a bot appears here the first time it connects.</p>'}</div>`;
   if (route?.id) {
     if (full) { main.innerHTML = `<div class="page" id="pp"></div>`; openBot(document.getElementById("pp"), route.id, route.tab, "page", hasUsage); }
@@ -216,7 +223,7 @@ async function openBot(el, id, tab0, mode, hasUsage) {
     tasks: async (x) => {
       const r = await sb.rpc("owner_bot_tasks", { p_id: id, p_limit: 50 }); if (r.error) return void (x.innerHTML = `<p class="mut">${esc(r.error.message)}</p>`);
       const ts = r.data.tasks ?? r.data ?? [];
-      x.innerHTML = ts.map((t) => `<div class="brow"><span class="st s-${esc(t.status)}">${esc(STATUS[t.status] ?? t.status)}</span><button class="rt" data-task="${t.id}"><b>${esc(t.title)}</b><small>${t.due ? "due " + esc(t.due) : ""}</small></button></div>`).join("") || '<p class="mut">Nothing held or assigned.</p>';
+      x.innerHTML = ts.map((t) => `<div class="brow"><span class="st s-${esc(t.status)}">${esc(STATUS[t.status] ?? t.status)}</span><button class="rt" data-task="${t.id}"><b>${esc(t.title)}</b><small>${fmtDue(t.due)}</small></button></div>`).join("") || '<p class="mut">Nothing held or assigned.</p>';
     },
     usage: async (x) => {
       const [r, all] = await Promise.all([sb.rpc("owner_bot_usage", { p_id: id, p_hours: 24 }), sb.rpc("owner_bots_usage", { p_range: "24h" })]);
@@ -239,6 +246,8 @@ async function openBot(el, id, tab0, mode, hasUsage) {
       x.innerHTML = `<div class="sw2"><span>Paused</span><button class="switch" role="switch" aria-checked="${!!b.paused}" data-pause="${b.paused ? "0" : "1"}"><span class="track"></span></button></div>
         <label class="fld">Role <select data-role>${["worker", "reviewer", "scout", "chief_of_staff"].map((r) => `<option ${r === b.role ? "selected" : ""}>${r}</option>`).join("")}</select></label>
         <label class="fld">Name you will recognise <input data-rename value="${esc(b.display_name ?? "")}" maxlength="40" placeholder="${esc(b.name)}"></label>
+        ${b.daily_create_cap !== undefined ? `<h2>Limits</h2><label class="fld">New tasks per day (0 to 200)<input type="number" min="0" max="200" data-cap="daily_create_cap" value="${Number(b.daily_create_cap)}"></label>
+          <label class="fld">Tasks at once (1 to 20)<input type="number" min="1" max="20" data-cap="doing_cap" value="${Number(b.doing_cap)}"></label>` : ""}
         <h2>Projects it works on</h2>${(pj.data ?? []).map((p) => `<label class="chk"><input type="checkbox" data-lane value="${p.id}" ${d.projects.some((q) => q.id === p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("")}`;
     },
   };
@@ -253,9 +262,10 @@ async function openBot(el, id, tab0, mode, hasUsage) {
     if (q("[data-bot]")) return void C.go("bots/" + q("[data-bot]").dataset.bot);
     if (q("[data-pause]")) return void save({ paused: q("[data-pause]").dataset.pause === "1" });
   };
-  el.onchange = (e) => { const t = e.target;
+  el.onchange = async (e) => { const t = e.target;
     if (t.dataset.role !== undefined) save({ role: t.value });
     if (t.dataset.rename !== undefined && t.value.trim()) save({ display_name: t.value.trim() });
+    if (t.dataset.cap !== undefined) { const r = await sb.rpc("owner_update_bot", { p_target: id, p_changes: { [t.dataset.cap]: Number(t.value) } }); if (r.error) { alert(r.error.message === "limit_out_of_range" ? "That number is out of range." : r.error.message); C.draw(); } }
     if (t.dataset.lane !== undefined) save({ lane_projects: [...el.querySelectorAll("[data-lane]:checked")].map((i) => i.value) }); };
   paint();
 }
@@ -270,7 +280,6 @@ export async function taskDetail(id, after) {
   const projs = pj.data ?? [];
   let bots = []; if (t.project_id) { const b = await sb.from("bots").select("id,name,display_name,lane_projects,paused"); bots = (b.data ?? []).filter((x) => (x.lane_projects ?? []).includes(t.project_id)); }
   const personal = t.level === "personal", sub = kids.data ?? [], PRI = ["none", "low", "medium", "high"];
-  const done = () => { document.querySelector(`.sheet[data-l]:last-of-type`)?.remove(); };
   el.innerHTML = `<div class="phead"><h3>Task</h3><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>
     <label class="fld">Title <input data-f="title" value="${esc(t.title)}" maxlength="200"></label>
     <label class="fld">Notes <textarea data-f="details" rows="3" placeholder="Notes">${esc(t.details ?? "")}</textarea></label>
@@ -282,7 +291,7 @@ export async function taskDetail(id, after) {
     <div class="sw2"><span>${lock} Private <span class="s">(no bot can see it)</span></span><button class="switch" role="switch" aria-checked="${!!t.private}" data-f="private"><span class="track"></span></button></div>
     <h2>Subtasks</h2>${sub.map((s) => `<div class="brow"><span class="st s-${esc(s.status)}">${esc(STATUS[s.status] ?? s.status)}</span><button class="rt" data-open-task="${s.id}"><b>${esc(s.title)}</b></button></div>`).join("")}
     <div class="bar2"><input data-newsub maxlength="200" placeholder="Add a subtask"><button data-addsub>Add</button></div>
-    <div class="acts">${t.parent_id || true ? '<button data-ind="out">⇤ Outdent</button><button data-ind="in">⇥ Indent</button>' : ""}${personal && t.status !== "done" ? '<button class="yes" data-complete>Mark done</button>' : ""}<button data-drop>Drop</button></div><p class="mut" data-msg></p>`;
+    <div class="acts">${t.parent_id ? '<button data-ind="out">⇤ Outdent</button>' : ""}<button data-ind="in">⇥ Indent</button>${personal && t.status !== "done" ? '<button class="yes" data-complete>Mark done</button>' : ""}<button data-drop>Drop</button></div><p class="mut" data-msg></p>`;
   const msg = (m) => { el.querySelector("[data-msg]").textContent = m; };
   const upd = async (changes) => { const r = await sb.rpc("owner_update_task", { p_id: id, p_changes: changes }); if (r.error) { err(r.error); return false; } msg("Saved."); after?.(); return true; };
   const closeMe = () => { const s = el.closest(".sheet"); document.querySelector(`.dim[data-l="${s.dataset.l}"]`)?.remove(); s.remove(); after?.(); };
@@ -309,7 +318,7 @@ export async function taskDetail(id, after) {
 }
 
 // ---------- tasks (Reminders style) ----------
-let selected = null, showDone = false, collapsed = new Set(JSON.parse(pref("tcol", "[]")));
+let selected = null, lastGroup = "", showDone = false, collapsed = new Set(JSON.parse(pref("tcol", "[]")));
 export async function drawTasks(main) {
   const [tr, pr] = await Promise.all([
     sb.from("tasks").select("id,title,status,due,priority,project_id,private,completed_at,needs_human,parent_id,sort_order,assigned_to,created_at").eq("level", "personal").neq("status", "dropped").limit(600),
@@ -325,17 +334,17 @@ export async function drawTasks(main) {
   const groups = [{ id: null, name: "No project (just me)" }, ...projs];
   const cnt = (g) => vis.filter((t) => (t.project_id ?? null) === g.id && t.status !== "done").length;
   groups.sort((a, b) => (a.id === null ? -1 : b.id === null ? 1 : (cnt(b) > 0) - (cnt(a) > 0)));
-  const meta = (t) => [t.due ? (t.due < new Date().toLocaleDateString("en-CA") ? `overdue ${t.due}` : t.due) : "", t.assigned_to ? "bot: " + who(t.assigned_to) : "", t.needs_human ? "asked by a bot" : ""].filter(Boolean).map((x) => x.startsWith("bot:") ? x : esc(x)).join(" · ");
+  const meta = (t) => [fmtDue(t.due), t.assigned_to ? "bot: " + who(t.assigned_to) : "", t.needs_human ? "asked by a bot" : ""].filter(Boolean).join(" · ");
   const row = (t, lvl) => `<div class="tk ${t.status === "done" ? "done" : ""} ${selected === t.id ? "sel" : ""}" data-id="${t.id}" data-pid="${t.project_id ?? ""}" style="margin-left:${lvl * 26}px">
     <button class="ck ${t.status === "done" ? "on" : ""}" data-check="${t.id}" aria-label="${t.status === "done" ? "Done" : "Mark done"}">${t.status === "done" ? "✓" : ""}</button>
     <button class="rt" data-select="${t.id}"><b>${esc(t.title)}</b>${t.private ? lock : ""}<small>${meta(t)}</small></button>
     <button class="info" data-detail="${t.id}" aria-label="Details">i</button><span class="h" data-drag="${t.id}" role="button" aria-label="Drag to reorder" title="Drag to reorder">⋮⋮</span></div>${(kids.get(t.id) ?? []).sort(ord).map((k) => row(k, lvl + 1)).join("")}`;
   const sel = all.find((t) => t.id === selected);
-  main.innerHTML = `<div class="bar2"><h2 style="margin:0">Tasks</h2><span class="sp"></span><label class="mut"><input type="checkbox" data-showdone ${showDone ? "checked" : ""}> Show done</label></div>
+  main.innerHTML = `<div class="bar2"><span class="sp"></span><label class="mut"><input type="checkbox" data-showdone ${showDone ? "checked" : ""}> Show done</label></div>
     <div class="tlist">${groups.map((g) => { const ts = tops(g.id), c = cnt(g), col = collapsed.has(g.id ?? "none");
       return `<div class="grp" data-gid="${g.id ?? ""}"><button class="gh" data-fold="${g.id ?? "none"}" aria-expanded="${!col}"><span class="chev">${col ? "▸" : "▾"}</span><b>${esc(g.name)}</b>${g.private ? lock : ""}<span class="n">${c || ""}</span></button>${col ? "" : ts.map((t) => row(t, 0)).join("") || '<p class="mut empty">Nothing here. Add a task below, or drag one in.</p>'}</div>`; }).join("")}</div>
     <div class="dock">${sel ? `<div class="tools"><button data-ind="in">⇥ Indent</button><button data-ind="out">⇤ Outdent</button><button data-moveto>Move to…</button><button data-up>Move up</button><button data-down>Move down</button><button data-priv>${sel.private ? "Make visible" : `${"🔒"} Make private`}</button></div>` : ""}
-      <div class="quick"><select id="qproj" aria-label="Add to">${groups.map((g) => `<option value="${g.id ?? ""}" ${sel && (sel.project_id ?? "") === (g.id ?? "") ? "selected" : ""}>${esc(g.name)}</option>`).join("")}</select><input id="qadd" placeholder="New task" maxlength="200" aria-label="New task"><button class="yes" data-add>Add</button></div></div>`;
+      <div class="quick"><input id="qadd" placeholder="New task" maxlength="200" aria-label="New task"><select id="qproj" class="cs" aria-label="Add to project">${groups.map((g) => `<option value="${g.id ?? ""}" ${(sel ? sel.project_id ?? "" : lastGroup) === (g.id ?? "") ? "selected" : ""}>${esc(g.id === null ? "No project" : g.name)}</option>`).join("")}</select><button class="yes" data-add>Add</button></div></div>`;
   const rerender = () => C.draw();
   const doMove = async (id, to) => { const r = await sb.rpc("owner_move_task", { p_id: id, p_to: to }); if (r.error) err(r.error); rerender(); };
   const flat = () => [...main.querySelectorAll(".tk")].map((e) => e.dataset.id);
@@ -344,8 +353,8 @@ export async function drawTasks(main) {
     if (q("[data-check]")) { const id = q("[data-check]").dataset.check, t = all.find((x) => x.id === id); const r = t.status === "done" ? await sb.rpc("owner_update_task", { p_id: id, p_changes: { status: "next" } }) : await sb.rpc("owner_complete_task", { p_id: id }); if (r.error) err(r.error); else rerender(); }
     else if (q("[data-detail]")) taskDetail(q("[data-detail]").dataset.detail, rerender);
     else if (q("[data-select]")) { selected = selected === q("[data-select]").dataset.select ? null : q("[data-select]").dataset.select; rerender(); }
-    else if (q("[data-fold]")) { const k = q("[data-fold]").dataset.fold; collapsed.has(k) ? collapsed.delete(k) : collapsed.add(k); setPref("tcol", JSON.stringify([...collapsed])); rerender(); }
-    else if (q("[data-add]")) { const v = main.querySelector("#qadd").value.trim(); if (!v) return; const p = main.querySelector("#qproj").value || null; const r = await sb.rpc("owner_add_task", { p_title: v, p_project: p }); if (r.error) err(r.error); else rerender(); }
+    else if (q("[data-fold]")) { const k = q("[data-fold]").dataset.fold; lastGroup = k === "none" ? "" : k; collapsed.has(k) ? collapsed.delete(k) : collapsed.add(k); setPref("tcol", JSON.stringify([...collapsed])); rerender(); }
+    else if (q("[data-add]")) { const v = main.querySelector("#qadd").value.trim(); if (!v) return; const p = main.querySelector("#qproj").value || null; lastGroup = p ?? ""; const r = await sb.rpc("owner_add_task", { p_title: v, p_project: p }); if (r.error) err(r.error); else rerender(); }
     else if (q("[data-ind]") && sel) { const r = await sb.rpc(q("[data-ind]").dataset.ind === "in" ? "owner_indent_task" : "owner_outdent_task", { p_id: sel.id }); if (r.error) err(r.error); else rerender(); }
     else if (q("[data-up]") || q("[data-down]")) {
       const ids = flat(), i = ids.indexOf(sel.id), sibs = ids.filter((x) => { const t = all.find((y) => y.id === x); return (t.project_id ?? null) === (sel.project_id ?? null) && (t.parent_id ?? null) === (sel.parent_id ?? null); }), k = sibs.indexOf(sel.id);
@@ -364,8 +373,12 @@ export async function drawTasks(main) {
   main.querySelectorAll("[data-drag]").forEach((h) => h.addEventListener("pointerdown", (ev) => {
     ev.preventDefault(); h.setPointerCapture(ev.pointerId);
     const row = h.closest(".tk"), id = h.dataset.drag, y0 = ev.clientY; row.classList.add("drag");
-    const mv = (m) => { row.style.transform = `translateY(${m.clientY - y0}px)`; };
+    // Near the top or bottom edge (the bottom edge is above the add bar) the page scrolls, so a far-away group can be reached.
+    let lastY = ev.clientY; const sc0 = scrollY;
+    const tick = setInterval(() => { if (lastY > innerHeight - 150) scrollBy(0, 14); else if (lastY < 90) scrollBy(0, -14); row.style.transform = `translateY(${lastY - y0 + (scrollY - sc0)}px)`; }, 16);
+    const mv = (m) => { lastY = m.clientY; };
     const up = (u) => {
+      clearInterval(tick);
       h.removeEventListener("pointermove", mv); h.removeEventListener("pointerup", up); h.removeEventListener("pointercancel", up);
       row.style.pointerEvents = "none"; const hit = document.elementFromPoint(u.clientX, u.clientY); row.style.pointerEvents = ""; row.style.transform = ""; row.classList.remove("drag");
       const tgt = hit?.closest(".tk, .gh, .grp"); if (!tgt || tgt === row || u.type === "pointercancel") return;

@@ -40,6 +40,7 @@ function shell() {
   $("menuB").onclick = () => setMenu(!document.body.classList.contains("menu-open"));
   $("scrim").onclick = () => setMenu(false);
   addEventListener("keydown", (e) => { if (e.key === "Escape") { setMenu(false); closeTop(); } });
+  document.addEventListener("change", (e) => { const u = e.target.closest("[data-usort-sel]"); if (u) { try { localStorage.setItem("qp_usort", u.value); } catch { /* private mode */ } draw(); } });
   document.addEventListener("click", async (e) => {
     const t = e.target, info = t.closest("[data-info]"), goEl = t.closest("[data-go]"), act = t.closest("[data-act]");
     if (t.closest("[data-close]") || t.classList.contains("dim")) return closeTop();
@@ -108,7 +109,7 @@ function reviewRow(t, pjn, compact = true) {
 }
 function taskRow(t) {
   const key = "t" + t.id;
-  const meta = [t.status, t.due ? `due ${t.due}` : "", t.minutes ? `${t.minutes} min` : "", t.place, t.energy ? `${t.energy} energy` : "", t.needs_human ? "asked by a bot" : ""].filter(Boolean).map(esc).join(" · ");
+  const meta = [esc(t.status), t.due ? V.fmtDue(t.due) : "", t.minutes ? `${t.minutes} min` : "", esc(t.place), t.energy ? `${esc(t.energy)} energy` : "", t.needs_human ? "asked by a bot" : ""].filter(Boolean).join(" · ");
   INFO[key] = { title: t.title, html: `<p class="mut">${meta}</p>${t.details ? `<div class="pre">${esc(t.details)}</div>` : ""}`, acts: `<div class="acts"><button data-go="tasks">Open in Tasks</button><button class="yes" data-act="t-done" data-id="${esc(t.id)}">Mark done</button></div>` };
   return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(t.title)}</b><small>${meta}</small></button>${infoBtn(key)}</div>`;
 }
