@@ -73,7 +73,8 @@ const brief = await j(await call(tok.access_token, { jsonrpc: "2.0", id: 2, meth
 check("my_brief works with the OAuth token", !!brief?.result && !brief.error, JSON.stringify(brief)?.slice(0, 200));
 const again = await j(await call(tok.access_token, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "my_brief", arguments: {} } }));
 check("same client maps to the same bot", !!again?.result && !again.error);
-const bots = await j(await fetch(`${API}/rest/v1/bots?oauth_client_id=eq.${reg.client_id}&select=name,role,lane_projects,paused`, { headers: { apikey: SERVICE, authorization: `Bearer ${SERVICE}` } }));
+const bots = await j(await fetch(`${API}/rest/v1/bots?oauth_client_id=eq.${reg.client_id}&select=name,role,lane_projects,paused,platform,platform_source,connection_name`, { headers: { apikey: SERVICE, authorization: `Bearer ${SERVICE}` } }));
+check("the bot takes the registered name and says the platform is self-reported", bots?.[0]?.connection_name === "Scripted Claude" && bots[0].platform === "claude" && bots[0].platform_source === "self_reported" && bots[0].name.startsWith("Scripted Claude "), JSON.stringify(bots));
 check("exactly one new bot, worker, no lane", bots?.length === 1 && bots[0].role === "worker" && bots[0].lane_projects.length === 0, JSON.stringify(bots));
 
 // 7. refusals

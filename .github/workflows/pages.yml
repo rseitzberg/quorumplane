@@ -26,6 +26,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      - name: Stamp the build so installed copies can tell when a newer one is published
+        run: |
+          sed -i "s/__BUILD__/${GITHUB_SHA}/" web/app/app.js
+          printf '{"build":"%s"}\n' "${GITHUB_SHA}" > web/app/version.json
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web
