@@ -251,3 +251,6 @@ button.info::after{content:"";position:absolute;inset:-9px}
 .bar2{gap:.4rem}
 .bar2 label{display:inline-flex;flex:none;align-items:center;gap:.4rem;width:auto}
 .bar2 label input[type=checkbox]{flex:none;width:1.2rem;min-width:0;height:1.2rem;min-height:0;margin:0}
+.nh{margin:.8rem 0 .3rem;font-size:.85rem}.note{border-left:3px solid var(--line);padding:.1rem 0 .1rem .6rem;margin:.4rem 0}.rvbox{border:1px solid var(--line);border-radius:var(--r);padding:.2rem .8rem .6rem;margin:.2rem 0 1rem}
+@media(min-width:900px){.sheet{padding-top:env(safe-area-inset-top)}}
+@media(min-width:761px){.side{padding-top:calc(20px + env(safe-area-inset-top))}main{padding-top:calc(36px + env(safe-area-inset-top))}}

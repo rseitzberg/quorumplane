@@ -2,8 +2,8 @@
 // owner_* functions that already exist (see supabase/migrations 20261222120000 and 20261222130000).
 // A database without them answers "function not found": each screen then returns false and app.js draws the
 // classic screen instead, so this file can ship before the database release.
-let C, sb, esc, who, ago, DEMO;
-export function init(ctx) { C = ctx; ({ sb, esc, who, ago, DEMO } = ctx); }
+let C, sb, esc, who, ago, DEMO, noteHtml;
+export function init(ctx) { C = ctx; ({ sb, esc, who, ago, DEMO, noteHtml } = ctx); }
 
 const missing = (e) => !!e && (e.code === "PGRST202" || e.code === "42703" || e.code === "PGRST204" || /could not find the function|does not exist|schema cache/i.test(e.message ?? ""));
 const pref = (k, d) => { try { return localStorage.getItem("qp_" + k) ?? d; } catch { return d; } };
@@ -278,9 +278,11 @@ export async function taskDetail(id, after) {
   const t = (tr.data ?? [])[0];
   if (!t) { el.innerHTML = `<p class="mut">Could not open this task. ${esc(tr.error?.message ?? "")}</p>`; return; }
   const projs = pj.data ?? [];
+  const nrows = DEMO || t.status !== "review" ? [] : ((await sb.from("events").select("actor,payload,at").eq("kind", "note").eq("task_id", id).order("id", { ascending: false }).limit(3)).data ?? []);
   let bots = []; if (t.project_id) { const b = await sb.from("bots").select("id,name,display_name,lane_projects,paused"); bots = (b.data ?? []).filter((x) => (x.lane_projects ?? []).includes(t.project_id)); }
   const personal = t.level === "personal", sub = kids.data ?? [], PRI = ["none", "low", "medium", "high"];
   el.innerHTML = `<div class="phead"><h3>Task</h3><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>
+    ${t.status === "review" ? `<div class="rvbox"><p class="mut">Waiting for your review</p>${t.done_test ? `<p><span class="mut">Done when:</span> ${esc(t.done_test)}</p>` : ""}${noteHtml(nrows)}<label class="fld">If sending back, what should the bot change? (optional)<textarea data-rvc rows="2"></textarea></label><div class="acts"><button data-rv="send_back">Send back</button><button class="yes" data-rv="approve">Approve</button></div></div>` : ""}
     <label class="fld">Title <input data-f="title" value="${esc(t.title)}" maxlength="200"></label>
     <label class="fld">Notes <textarea data-f="details" rows="3" placeholder="Notes">${esc(t.details ?? "")}</textarea></label>
     <div class="two"><label class="fld">Due <input type="date" data-f="due" value="${esc(t.due ?? "")}"></label>
@@ -306,7 +308,8 @@ export async function taskDetail(id, after) {
   };
   el.onclick = async (e) => {
     const q = (s) => e.target.closest(s);
-    if (q("[data-f=private]")) { const on = q("[data-f=private]").getAttribute("aria-checked") !== "true"; if (await upd({ private: on })) q("[data-f=private]").setAttribute("aria-checked", String(on)); }
+    if (q("[data-rv]")) { const r = await sb.rpc("owner_review_task", { p_id: id, p_decision: q("[data-rv]").dataset.rv, p_comment: el.querySelector("[data-rvc]").value.trim() || null }); if (r.error) err(r.error); else closeMe(); }
+    else if (q("[data-f=private]")) { const on = q("[data-f=private]").getAttribute("aria-checked") !== "true"; if (await upd({ private: on })) q("[data-f=private]").setAttribute("aria-checked", String(on)); }
     else if (q("[data-who]")) { const bot = q("[data-who]").dataset.who === "bot"; el.querySelectorAll("[data-who]").forEach((b) => b.setAttribute("aria-pressed", String(b === q("[data-who]")))); el.querySelector("[data-assign]").hidden = !bot;
       if (!bot) { const r = await sb.rpc("owner_assign_task", { p_id: id, p_bot: null }); if (r.error) err(r.error); else { msg("Assigned to you."); after?.(); } } }
     else if (q("[data-addsub]")) { const v = el.querySelector("[data-newsub]").value.trim(); if (!v) return; const r = await sb.rpc("owner_add_subtask", { p_parent: id, p_title: v, p_details: null }); if (r.error) err(r.error); else { closeMe(); taskDetail(id, after); } }

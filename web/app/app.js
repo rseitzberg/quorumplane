@@ -86,7 +86,7 @@ function parseHash() {
   if (p[0] && p[0] in ICO) { view = p[0]; const full = p[2] === "full"; route = p[1] ? { id: p[1], full, tab: (full ? p[3] : p[2]) || null } : null; }
 }
 function go(h) { history.pushState(null, "", "#" + h); parseHash(); nav(); draw(); }
-V.init({ sb, esc, who, ago, DEMO, go, draw: () => draw(), manage: (v) => { sub[v] = "manage"; go(v); }, routeTab: (t) => { if (route) route.tab = t; },
+V.init({ sb, esc, who, ago, DEMO, noteHtml, go, draw: () => draw(), manage: (v) => { sub[v] = "manage"; go(v); }, routeTab: (t) => { if (route) route.tab = t; },
   drawCapabilities: (el) => drawCapabilities(el) });
 addEventListener("popstate", () => { parseHash(); nav(); draw(); });
 
@@ -101,6 +101,16 @@ function proposalRow(x, compact) {
   INFO[key] = { title: x.title, html: `<p class="mut">${who(x.bot)} · ${esc(x.kind)} · ${ago(x.created_at)}</p><div class="pre">${esc(x.body)}</div>${x.preview_url ? `<p><a href="${esc(x.preview_url)}" rel="noopener noreferrer" target="_blank">Preview</a></p>` : ""}${pend ? "" : `<p class="mut">${esc(x.status)} ${ago(x.decided_at)}</p>`}`, acts: pend ? decideBtns("p", x.id) : "" };
   return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(x.title)}</b><small>${who(x.bot)} · ${esc(x.kind)} · ${ago(x.created_at)}</small></button>${infoBtn(key)}${pend && !compact ? decideBtns("p", x.id) : ""}</div>`;
 }
+// The newest bot notes on tasks, as ready-made html keyed by task id. Shown wherever a review opens so the work can be judged.
+async function loadNotes(ids) {
+  const out = {};
+  if (DEMO || !ids.length) return out;
+  const r = await sb.from("events").select("task_id,actor,payload,at").eq("kind", "note").in("task_id", ids).order("id", { ascending: false }).limit(60);
+  for (const n of r.data ?? []) { (out[n.task_id] ??= []).push(n); }
+  for (const id of Object.keys(out)) out[id] = noteHtml(out[id].slice(0, 3));
+  return out;
+}
+const noteHtml = (rows) => rows.length ? `<h4 class="nh">Latest from the bot</h4>${rows.map((n) => `<div class="note"><span class="mut">${who(n.actor)} · ${ago(n.at)}</span><div class="pre">${esc(n.payload?.text ?? "")}</div></div>`).join("")}` : "";
 function reviewRow(t, pjn, compact = true) {
   const key = "r" + t.id;
   INFO[key] = { title: t.title, html: `<p class="mut">${esc(pjn?.[t.project_id] ?? "")} · ${who(t.claimed_by)} · ${ago(t.updated_at)}</p>${t.details ? `<div class="pre">${esc(t.details)}</div>` : ""}${t.done_test ? `<p><span class="mut">Done when:</span> ${esc(t.done_test)}</p>` : '<p class="mut">No done test was written.</p>'}${t.notes ?? ""}
@@ -169,12 +179,13 @@ async function drawView() {
     const dec = owner ? (pp.data ?? []) : [], rvs = rv.data ?? [];
     const pjn = Object.fromEntries((pj.data ?? []).map((x) => [x.id, x.name]));
     const section = (cls, ic, title, items, go, rowFn) => `${heading(cls, ic, title, items.length, go)}${items.slice(0, 3).map(rowFn).join("")}${items.length > 3 ? `<button class="more" data-go="${go}">See all ${items.length} ›</button>` : ""}`;
+    const rnotes = await loadNotes(rvs.map((t) => t.id));
     const brief = (br.data ?? [])[0];
     main.innerHTML = `${brief ? `<button class="t brief" data-brief aria-expanded="false"><span class="mut">DAILY BRIEF · ${esc(brief.day)} · ${who(brief.bot)}</span><span class="bt">${esc(brief.body)}</span><span class="more2">Read more ▾</span></button>` : ""}
       ${owner ? "" : '<p class="mut">Sign in as the owner to see proposals.</p>'}
       ${(() => { const al = ua.error ? [] : (ua.data ?? []).slice().sort((a, b) => (b.level === "block") - (a.level === "block")); return al.length ? `${heading("r", "⛔", "Bots needing attention", al.length, "bots")}${al.map((x) => `<div class="row2"><button class="rt" data-goto="bots/${esc(x.bot_id)}/usage"><b>${esc(x.display_name || x.name)}${x.level === "block" ? " is blocked" : ""}</b><small>${esc(x.text)} · ${ago(x.since)}</small></button></div>`).join("")}` : ""; })()}
       ${section("r", "⚑", "Decide", dec, "approvals", (x) => proposalRow(x, true))}
-      ${section("a", "▣", "In review", rvs, "approvals", (t) => reviewRow(t, pjn))}
+      ${section("a", "▣", "In review", rvs, "approvals", (t) => reviewRow({ ...t, notes: rnotes[t.id] }, pjn))}
       ${section("b", "✓", "Your tasks", mine, "tasks", taskRow)}
       ${pushOk ? `<p><button id="push">Turn on phone notifications</button> <span class="mut" id="pushmsg"></span></p>` : ""}`;
     if (owner && !DEMO) drawQuiet(main);
@@ -371,9 +382,8 @@ async function drawView() {
         sb.from("projects").select("id,name")]);
       const pn2 = Object.fromEntries((pj2.data ?? []).map((p) => [p.id, p.name]));
       const ids = (rv.data ?? []).map((t) => t.id);
-      const nt = ids.length ? await sb.from("events").select("task_id,actor,payload,at").eq("kind", "note").in("task_id", ids).order("id", { ascending: false }).limit(60) : { data: [] };
-      const notes = (id) => (nt.data ?? []).filter((n) => n.task_id === id).slice(0, 3).reverse();
-      const rcard = (t) => reviewRow({ ...t, notes: notes(t.id).map((n) => `<p><span class="mut">${who(n.actor)} noted:</span> ${esc(n.payload?.text ?? "")}</p>`).join("") }, pn2, false);
+      const nts = await loadNotes(ids);
+      const rcard = (t) => reviewRow({ ...t, notes: nts[t.id] }, pn2, false);
       if (!rv.error && (rv.data ?? []).length) fin += `<h2>Finished work to check (${rv.data.length})</h2>${rv.data.map(rcard).join("")}`;
       if (!dn.error && (dn.data ?? []).length) fin += `<details class="t"><summary><b>Recently finished by bots (${dn.data.length})</b></summary><p class="mut">Closed too early? Reopen it and the task goes back to Next for a bot to pick up.</p>${dn.data.map((t) => `<div>${esc(t.title)} <small class="mut">${esc(pn2[t.project_id] ?? "")} · ${who(t.claimed_by)} · ${ago(t.updated_at)}</small> <button class="mut" data-rv="${t.id}" data-a="reopen">Reopen</button></div>`).join("")}</details>`;
     }
