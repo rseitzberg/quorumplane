@@ -25,6 +25,7 @@ rules() { Q "select (select count(*) from pg_class c join pg_namespace n on n.oi
 anon_sees() { psql "$DB_URL" -tA -c "set role anon; select count(*) from public.tasks" 2>&1 | tail -1; }
 anon_writes() { psql "$DB_URL" -tA -c "set role anon; insert into public.tasks (title) values ('x')" 2>&1 | grep -c "permission denied" || true; }
 before=$(snap); rbefore=$(rules)
+held() { Q "select count(*) from public.tasks where claimed_by='restore-bot' and status='doing'"; }; hbefore=$(held)
 
 out=$(bash scripts/backup.sh 2>&1 | grep -o 'backup-[^ ]*\.gpg' | head -1); [[ -n "$out" ]] || { echo "FAIL backup made"; exit 1; }
 echo "ok   backup made and encrypted ($out)"
@@ -34,13 +35,15 @@ Q "drop schema public cascade; create schema public; grant usage on schema publi
    alter default privileges in schema public grant all on tables to postgres, service_role; alter default privileges in schema public grant all on sequences to postgres, service_role;
    alter default privileges in schema public grant all on functions to postgres, service_role;
    truncate auth.users cascade;" >/dev/null
+# a fresh project has none of the sign-in data (the audit log has no link to users, so clear it too)
+Q "do \$\$ declare r record; begin for r in select tablename from pg_tables where schemaname = 'auth' and tablename not in ('schema_migrations', 'instances') loop execute format('truncate auth.%I cascade', r.tablename); end loop; end \$\$" >/dev/null 2>&1
 [[ "$(Q "select count(*) from pg_tables where schemaname='public'")" == 0 ]] && echo "ok   database wiped"
 
 bash scripts/restore.sh "$out" > /dev/null 2>/tmp/restore.err || { echo "FAIL restore"; head -c 400 /tmp/restore.err; exit 1; }
 echo "ok   restore finished"
 ok "rows match (projects,tasks,events,bots,notes,logins)" "$before" "$(snap)"
 ok "rules match (tables with row security, functions, triggers, policies)" "$rbefore" "$(rules)"
-ok "a held task is still held" "1" "$(Q "select count(*) from public.tasks where claimed_by='restore-bot' and status='doing'")"
+ok "held tasks are still held" "$hbefore" "$(held)"
 ok "logged-out request sees no rows" "0" "$(anon_sees)"
 ok "logged-out write is refused" "1" "$(anon_writes)"
 ok "a bot's rules function still runs" "t" "$(Q "select public.expire_stale_claims() >= 0")"

@@ -10,5 +10,8 @@ curl -sf -H "apikey: $SERVICE_KEY" -H "Authorization: Bearer $SERVICE_KEY" \
   "$SUPABASE_URL/storage/v1/object/backups/$name" -o "$dir/b.gpg"
 printf '%s' "$BACKUP_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 -d -o "$dir/b.tgz" "$dir/b.gpg"
 tar xzf "$dir/b.tgz" -C "$dir"
-psql "$DB_URL" -v ON_ERROR_STOP=1 -q -f "$dir/schema.sql" -f "$dir/data.sql" > /dev/null
+# Storage rows (buckets and file records) are left out: the new project already has the "backups" bucket
+# holding this very file, and the restore would otherwise stop on a duplicate.
+awk '/^INSERT INTO "storage"\./ { skip = 1 } !skip { print } skip && /;[[:space:]]*$/ { skip = 0 }' "$dir/data.sql" > "$dir/data-app.sql"
+psql "$DB_URL" -v ON_ERROR_STOP=1 -q -f "$dir/schema.sql" -f "$dir/data-app.sql" > /dev/null
 echo "Restored $name."

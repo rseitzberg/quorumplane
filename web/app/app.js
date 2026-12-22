@@ -76,6 +76,7 @@ async function drawView() {
       <p>${owner ? `<b>${pp.data.length}</b> proposal(s) to decide` : '<span class="mut">Sign in as the owner to see proposals.</span>'}</p>
       <h2>In review (${(rv.data ?? []).length})</h2>${(rv.data ?? []).map((t) => `<div class="t">${esc(t.title)}<small>${who(t.claimed_by)}</small></div>`).join("") || '<p class="mut">Nothing in review.</p>'}
       <h2>Your tasks</h2>${(me.data ?? []).map((t) => `<div class="t"><b>${esc(t.title)}</b><small>${esc(t.status)}${t.minutes ? ` · ${t.minutes} min` : ""}${t.place ? ` · ${esc(t.place)}` : ""}${t.energy ? ` · ${esc(t.energy)} energy` : ""}</small></div>`).join("") || '<p class="mut">No personal tasks.</p>'}`;
+    if (owner && !DEMO) drawQuiet(main);
     if (pushOk) $("push").onclick = async () => {
       const msg = $("pushmsg");
       try {
@@ -181,9 +182,9 @@ async function drawView() {
         <h2>Preview</h2><div class="t"><b>Pay the sample invoice</b><small>Asked by a demo bot</small><p><button data-a="1">Approve</button> <button data-a="0">Reject</button> <span class="pill">Go pill</span></p></div>
         <p class="mut" id="smsg">${window.__ownerSynced ? "Saved on this device and on your other devices." : "Saved on this device. Sign in as the owner to have it follow you to other devices."}</p>`;
     };
-    draws();
+    draws(); if (!DEMO) drawLimits(main);
     main.onclick = (e) => { const d = e.target.closest("button")?.dataset ?? {};
-      if (d.mode) T.set({ mode: d.mode }); else if (d.scheme) T.set({ scheme: d.scheme }); else if (d.reset) T.set({ scheme: "inkblue" }); else return; draws(); };
+      if (d.mode) T.set({ mode: d.mode }); else if (d.scheme) T.set({ scheme: d.scheme }); else if (d.reset) T.set({ scheme: "inkblue" }); else return; draws(); drawLimits(main); };
     main.oninput = (e) => { const c = e.target.dataset?.c; if (!c || !hexOk(e.target.value)) return;
       const [m, k] = c.split("."), L = T.get(); L.custom[m][k] = e.target.value; T.set({ custom: L.custom });
       const r = T.resolve(T.get(), m), el = e.target.closest(".pick").querySelector("span");
@@ -224,7 +225,9 @@ async function drawView() {
       const { error } = await sb.rpc("owner_decide_proposal", { p_id: id, p_approve: e.target.dataset.a === "1" });
       if (error) alert(error.message); else draw(); };
   } else if (view === "projects") {
-    const pq = sb.from("projects").select("id,name,state,goal").order("name");
+    const lim = DEMO ? { error: true } : await sb.rpc("owner_get_limits");   // owner on a database with limits: show the controls
+    const canState = !lim.error;
+    let pq = sb.from("projects").select(canState ? "id,name,state,goal,weekly_background_cap" : "id,name,state,goal").order("name");
     const tq = sb.from("tasks").select("id,project_id,title,status,claimed_by,claim_expires,owner,level,sprint_id").neq("status", "dropped").order("updated_at", { ascending: false }).limit(300);
     const [pr, tr, sp, rp] = await Promise.all([pq, tq, sb.from("sprints").select("id,project_id,goal,ends_at,state").eq("state", "active"),
       sb.from("sprint_reports").select("sprint_id,bot,done,not_done,blocked,learned,proposed_next")]);
@@ -240,7 +243,8 @@ async function drawView() {
       const sprintHtml = sprint ? `<div class="t"><b>Sprint:</b> ${esc(sprint.goal)}<small>${sts.filter((t) => t.status === "done").length}/${sts.length} done · ends ${new Date(sprint.ends_at).toLocaleDateString()} · ${reps.length} report(s)</small>
         ${reps.map((r) => `<div class="mut"><b>${who(r.bot)}</b> finished ${(r.done ?? []).length}. ${r.not_done ? `Not done: ${esc(r.not_done)} ` : ""}${r.blocked ? `Blocked: ${esc(r.blocked)}. ` : ""}${r.learned ? `Learned: ${esc(r.learned)} ` : ""}${r.proposed_next ? `Next: ${esc(r.proposed_next)}` : ""}</div>`).join("")}
         ${rp.error ? "" : `<button data-close="${sprint.id}">Close sprint</button>`}</div>` : "";
-      return `<h2>${esc(p.name)} <span class="pill">${esc(p.state)}</span></h2>${sprintHtml}
+      const stateCtl = canState ? ` <select data-pstate="${p.id}" aria-label="State of ${esc(p.name)}">${["open", "focus", "parked", "closed"].map((x) => `<option ${x === p.state ? "selected" : ""}>${x}</option>`).join("")}</select>${p.state === "open" ? ` <label class="mut">cap per week <input data-pcap="${p.id}" type="number" min="0" max="100" style="width:4em" placeholder="${lim.data.open_cap}" value="${p.weekly_background_cap ?? ""}"></label>` : ""}` : ` <span class="pill">${esc(p.state)}</span>`;
+      return `<h2>${esc(p.name)}${stateCtl}</h2>${sprintHtml}
         <div class="mut">${esc(p.goal)} · ${done}/${ts.length} done${blocked.length ? ` · <b style="color:var(--bad)">${blocked.length} blocked</b>` : ""}</div>
         <div class="cols">${COLS.map((c) => `<div class="col"><h3>${c} ${ts.filter((t) => t.status === c).length || ""}</h3>${
           ts.filter((t) => t.status === c).map((t) => `<div class="t"><b>${esc(t.title)}</b>${t.claimed_by ? `<small>${esc(t.claimed_by)}${t.claim_expires ? ` · lease ${left(t.claim_expires)}` : ""}</small>` : ""}</div>`).join("")}</div>`).join("")}
@@ -250,6 +254,11 @@ async function drawView() {
       const retro = prompt("One sentence: what should change next sprint?"); if (retro === null) return;
       const { error } = await sb.rpc("owner_close_sprint", { p_sprint: id, p_retro: retro });
       if (error) alert(error.message); else draw(); };
+    main.onchange = async (e) => { const d = e.target.dataset ?? {}; const id = d.pstate ?? d.pcap; if (!id) return;
+      const sel = main.querySelector(`[data-pstate="${id}"]`), cap = main.querySelector(`[data-pcap="${id}"]`);
+      const state = sel.value, capv = state === "open" && cap && cap.value !== "" ? Number(cap.value) : null;
+      const { error } = await sb.rpc("owner_set_project_state", { p_id: id, p_state: state, p_cap: capv });
+      if (error) alert(error.message === "too_many_focus_projects" ? "At most 3 projects can be in focus. Move one to open first." : error.message); draw(); };
   } else if (view === "bots") {
     let r = await sb.from("bots").select("id,name,display_name,platform,role,paused,last_seen,doing_cap,lane_projects").order("name");
     const canName = !r.error;   // an older database has no display names yet: the screen still works, without Rename
@@ -347,6 +356,30 @@ async function auth() {
 // ---- Capabilities: what each bot or chat says it can do, as unconfirmed claims. Upgrades are shown apart.
 const STATUS = { claimed: "claimed by the bot", documented: "documented (has a link)", unsure: "unsure", proven: "proven by a test task", disputed: "disputed" };
 const safeUrl = (u) => (/^https:\/\//.test(u ?? "") ? u : null);
+// Projects untouched for a while that still have unfinished tasks (owner only; hides itself on an older database).
+async function drawQuiet(main) {
+  const r = await sb.rpc("owner_quiet_projects");
+  if (r.error || !r.data?.length) return;
+  const box = document.createElement("div");
+  box.innerHTML = `<h2>Quiet projects (${r.data.length})</h2>${r.data.map((q) => `<div class="t"><b>${esc(q.name)}</b><small>${q.days_quiet} days without movement · ${q.open_tasks} unfinished task${q.open_tasks === 1 ? "" : "s"} · ${esc(q.state)}</small></div>`).join("")}`;
+  main.appendChild(box);
+}
+
+// The two numbers Robert can change: when a project counts as quiet, and the weekly cap on open projects.
+async function drawLimits(main) {
+  const r = await sb.rpc("owner_get_limits");
+  if (r.error || !r.data) return;
+  const box = document.createElement("div"); main.appendChild(box);
+  box.innerHTML = `<h2>Limits</h2><div class="t"><p><label>Remind me about a project with unfinished tasks after <input id="lim_q" type="number" min="1" max="365" style="width:4.5em" value="${r.data.quiet_days}"> days without movement</label></p>
+    <p><label>Each open project may start <input id="lim_c" type="number" min="0" max="100" style="width:4.5em" value="${r.data.open_cap}"> background tasks a week (outside a sprint; focus projects have no cap)</label></p>
+    <button id="lim_s">Save</button> <span class="mut" id="lim_m"></span>
+    <p class="mut">Starting figures from the design (14 days, 5 a week). A single project can have its own cap on the Projects screen.</p></div>`;
+  $("lim_s").onclick = async () => {
+    const { error } = await sb.rpc("owner_set_limits", { p_quiet_days: Number($("lim_q").value), p_open_cap: Number($("lim_c").value) });
+    $("lim_m").textContent = error ? "Not saved: use 1 to 365 days and 0 to 100 tasks." : "Saved.";
+  };
+}
+
 async function drawCapabilities(main) {
   const box = document.createElement("div"); box.className = "cap"; main.appendChild(box);
   const r = await sb.rpc("owner_capabilities");

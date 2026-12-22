@@ -45,4 +45,9 @@ The owner's name is filled in at setup. These are the starting rules.
     name, set `display_name` (Robert in the app, or the chief of staff with `update_bot`). Sign-in identifies a bot by
     its connector, never by the name it calls itself.
 
+16. Projects are open, focus, parked or closed. Sprints and big work happen in focus projects. An open project allows a
+    few small background tasks a week; when you are told `project_cap_reached`, stop and leave a note instead. A parked
+    project takes notes and ideas only, a closed one nothing. The chief of staff sees quiet projects (untouched for 14
+    days with unfinished tasks) in `my_brief` and raises them in the digest. Robert changes the numbers in the app.
+
 The rules server enforces these in code in Phase 2; this document explains why.

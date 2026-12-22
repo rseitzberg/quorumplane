@@ -143,6 +143,19 @@ sql("update public.projects set private = true where id = '11111111-1111-4111-81
 check((await call(two, "read_memory", { key: "e2e-proj", scope: "project", project_id: PP })).text.includes("out_of_lane"), "marking the project private closes its notes");
 sql("update public.projects set private = false where id = '11111111-1111-4111-8111-1111111111e1'");
 
+// 2.11 project limits: an open project's weekly allowance, parked and focus projects
+sql("insert into public.tasks (id, project_id, title, status) values ('11111111-1111-4111-8111-111111111f01', " + P + ", 'e2e limit task', 'next')");
+sql("update public.projects set weekly_background_cap = 0 where id = " + P);
+const capd = await call(one, "claim_task", { task_id: "11111111-1111-4111-8111-111111111f01" });
+check(capd.isError && capd.text.includes("weekly allowance"), "2.11 an open project over its weekly allowance refuses a claim in plain words");
+sql("update public.projects set state = 'parked' where id = " + P);
+check((await call(one, "claim_task", { task_id: "11111111-1111-4111-8111-111111111f01" })).text.includes("parked"), "2.11 a parked project takes no claims");
+check(!(await call(one, "create_task", { project_id: P.replace(/'/g, ""), title: "idea for a parked project" })).isError, "2.11 but it still takes ideas");
+sql("update public.projects set state = 'focus', weekly_background_cap = null where id = " + P);
+check(!(await call(one, "claim_task", { task_id: "11111111-1111-4111-8111-111111111f01" })).isError, "2.11 a focus project has no cap");
+sql("update public.tasks set status = 'next', claimed_by = null, claim_expires = null where id = '11111111-1111-4111-8111-111111111f01'");
+sql("update public.projects set state = 'open' where id = " + P);
+
 // 2.9 self-test run writes a run row
 const st = sql("select public.run_selftest()::text").trim();
 check(st.includes('"ok": true') || st.includes('"ok":true'), "2.9 self-test run succeeds", st);
