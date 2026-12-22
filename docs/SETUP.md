@@ -92,7 +92,6 @@ node scripts/test-mcp.mjs
 ## The screen
 
 `web/app/` is the signed-in app (a PWA, published with GitHub Pages at `/quorumplane/app/`). To
-anyone who is not signed in it shows only a sign-in form and requests no data. Add
-`?project=personal` for the personal project (set `defaultProject` in `web/app/config.js` when the
-personal project is released). `web/demo/` is the separate public read-only demo with fictional
+anyone who is not signed in it shows only a sign-in form and requests no data. The app opens the personal project by default (`defaultProject` in `web/app/config.js`); add
+`?project=demo` for the demo project. `web/demo/` is the separate public read-only demo with fictional
 data (projects board and dashboards only, no sign-in).

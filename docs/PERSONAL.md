@@ -59,7 +59,7 @@ fail safely (they stop and say why; none half-applies anything private).
 | "Connect the chief of staff ping" test answers HTTP 4xx | The webhook address or key saved in the environment is wrong | Copy them again from Grok's routine, replace both secrets, re-run |
 | Bot connector cannot finish signing in | The OAuth server is off or the consent path is wrong | Run the sign-in workflow again and read its settings output: `oauth_server` and `dynamic_registration` must be true and `consent_page` must be `/quorumplane/oauth/consent-personal.html`. The page itself must open at `https://rseitzberg.github.io/quorumplane/oauth/consent-personal.html` |
 | The hourly review check never fires | `pg_cron` or `pg_net` is not enabled on the project (the release step skips quietly) | Dashboard, Database, Extensions: enable both, then re-run the release step by re-running the workflow, or ignore it: nothing else depends on it |
-| Signed in but the app shows nothing | The app is still pointing at the demo project | Open `.../app/?project=personal` once; Claude switches the default after step 3 |
+| Signed in but the app shows nothing | The app is pointing at the demo project | The default is now the personal project; if you see demo data, open `.../app/?project=personal` |
 
 Not rebuilt by the backup: the login itself. `supabase db dump` leaves out Supabase's own user table, so after a
 restore into a new project you create your login again and re-run the sign-in workflow (it makes that login the owner).
