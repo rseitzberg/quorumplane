@@ -615,26 +615,36 @@ async function auth() {
 const STATUS = { claimed: "claimed by the bot", documented: "documented (has a link)", unsure: "unsure", proven: "proven by a test task", disputed: "disputed" };
 const safeUrl = (u) => (/^https:\/\//.test(u ?? "") ? u : null);
 // Projects untouched for a while that still have unfinished tasks (owner only; hides itself on an older database).
-let CONNECT_TEXT = "";
-// The text to paste into any Claude project. One file (connect-text.txt) feeds this screen and docs/CLAUDE_PROJECTS.md.
+let CONNECT_TEXT = "", CONNECT_SHORT = "";
+// The permanent texts to paste. One file each (connect-text.txt, connect-text-short.txt) feeds this screen and docs/CLAUDE_PROJECTS.md.
 async function connectCard() {
   if (DEMO) return "";
-  try { CONNECT_TEXT = (await (await fetch("connect-text.txt", { cache: "no-store" })).text()).trim(); } catch { return ""; }
+  try {
+    CONNECT_TEXT = (await (await fetch("connect-text.txt", { cache: "no-store" })).text()).trim();
+    CONNECT_SHORT = (await (await fetch("connect-text-short.txt", { cache: "no-store" })).text()).trim();
+  } catch { return ""; }
   if (!CONNECT_TEXT) return "";
   return `<div class="t" id="connect"><h2>Connect a project or bot</h2>
-    <p class="mut">This is the setup text for a <b>Claude project</b>. For a chat or bot on another platform (ChatGPT, Gemini, Grok), add the Quorumplane connector in that app instead and approve it under Approvals. To ask a bot what it can do, use <b>Ask a bot what it can do</b> on the Bots screen: that is a different text.</p>
+    <p class="mut">Two setup texts below. To ask a bot what it can do, open the bot on the Bots screen: that is a different text.</p>
+    <h3>A Claude project (shares one connection)</h3>
     <ol><li>Tap <b>Copy</b> and paste the text at the top of the Claude project's instructions and keep what is already there for now (the project needs it to write its brief). The text is the same for every project and never needs updating.</li>
     <li>Open a chat in that project and say "start". It sends a short brief taken from its old instructions and asks to join.</li>
     <li>Come back to <b>Approvals</b>, read and edit the brief under <b>Projects asking to join</b>, and tap <b>Approve</b>. Delete the project's old instructions only after that.</li></ol>
-    <p><button id="connCopy">Copy the setup text</button> <span class="mut" id="connMsg"></span></p>
-    <details><summary class="mut">Show the text</summary><pre style="white-space:pre-wrap">${esc(CONNECT_TEXT)}</pre></details></div>`;
+    <p><button data-copy="long">Copy the project text</button> <span class="mut" data-msg="long"></span></p>
+    <details><summary class="mut">Show the text</summary><pre style="white-space:pre-wrap">${esc(CONNECT_TEXT)}</pre></details>
+    ${CONNECT_SHORT ? `<h3>A bot with its own connection, such as Grok</h3>
+    <p class="mut">Short on purpose: some apps cut long instructions. It needs no joining step; the rest comes from Quorumplane.</p>
+    <p><button data-copy="short">Copy the short text</button> <span class="mut" data-msg="short"></span></p>
+    <details><summary class="mut">Show the text</summary><pre style="white-space:pre-wrap">${esc(CONNECT_SHORT)}</pre></details>` : ""}</div>`;
 }
 function wireConnect() {
-  const b = $("connCopy"); if (!b) return;
-  b.onclick = async () => {
-    try { await navigator.clipboard.writeText(CONNECT_TEXT); $("connMsg").textContent = "Copied."; }
-    catch { const d = document.querySelector("#connect details"); d.open = true; const r = document.createRange(); r.selectNodeContents(d.querySelector("pre")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); $("connMsg").textContent = "Select and copy the text below."; }
-  };
+  document.querySelectorAll("#connect [data-copy]").forEach((b) => {
+    b.onclick = async () => {
+      const k = b.dataset.copy, text = k === "short" ? CONNECT_SHORT : CONNECT_TEXT, msg = document.querySelector(`#connect [data-msg="${k}"]`);
+      try { await navigator.clipboard.writeText(text); msg.textContent = "Copied."; }
+      catch { const det = b.closest("p").nextElementSibling; det.open = true; const r = document.createRange(); r.selectNodeContents(det.querySelector("pre")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); msg.textContent = "Selected: copy it with your phone's Copy."; }
+    };
+  });
 }
 async function drawQuiet(main) {
   const r = await sb.rpc("owner_quiet_projects");
