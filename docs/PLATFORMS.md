@@ -42,7 +42,10 @@ and never count for routing. Real reports stay in Robert's own setup, never in t
 Grok Bot decides which actions need Robert's approval through Auto Review and "Ask first" custom rules (Grok's
 documentation: docs.grok.com/grok-bot/approvals-security-and-privacy, not re-checked by this repository). The Quorumplane
 rules server limits only what Grok does inside Quorumplane. Gmail, Calendar, Drive and phone actions are outside it, so
-add an "Ask first" rule there for anything that sends, pays, deletes or shares as Robert. The exact wording is Robert's
-and the coordinator's to set in Grok's settings. A bot can still do everything the rules server allows, including the
+add this under Custom rules as an "Ask first" rule:
+
+> Ask me first before spending or moving money, sending any message or email as me or calling anyone, permanently deleting anything, sharing files, or changing passwords, permissions or account settings.
+
+Also keep Auto Review on, and do not save a payment card in Grok's Vault. A bot can still do everything the rules server allows, including the
 chief of staff's full access with its holdbacks (approving its own proposals, money, passwords, recovery).
 
