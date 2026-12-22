@@ -27,6 +27,8 @@ Steps marked **You** need the owner; everything else is done by workflows or by 
 3. **You**: GitHub, Actions, "Set up the personal project's sign-in", Run workflow, approve. It turns sign-ups off,
    sets the site URL, redirect list and OAuth server with dynamic registration and the consent page, makes your one
    login the owner, and checks that a logged-out visitor sees nothing.
+3b. **You**: in Grok Bot's settings, add the "Ask first" approval rule from docs/PLATFORMS.md (anything that sends,
+   pays, deletes or shares as you outside Quorumplane), before Grok is connected to the personal project.
 4. **You**: GitHub, Actions, "Connect the chief of staff ping", target `personal`, `send_test` true, approve. Grok
    should send a notification to your phone.
 5. **Claude**: switches the app's default to the personal project (one small pull request, merged by Claude) and
