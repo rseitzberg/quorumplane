@@ -135,7 +135,7 @@ const WHY: Record<string, string> = {
   too_many_sub_bots: "a connection can have at most 40 sub-bots",
   project_parked: "this project is parked: it takes notes and ideas but no background work until Robert moves it back to open or focus",
   project_closed: "this project is closed; nothing new is started on it",
-  project_cap_reached: "this open project has used its weekly allowance of background work; add a note or pick work in a focus project, larger work waits for Robert to put the project in focus",
+  project_cap_reached: "this open project has used its weekly allowance of background work; add a note or pick work in a focus project, larger work waits for Robert to put the project in focus. Robert can raise the allowance in the app: Settings, Limits, \"Each open project may start N background tasks a week\", or set one project to focus or give it its own cap on the Projects screen",
   too_many_pending: "wait for the chief of staff to decide your pending proposals",
   report_not_recognised: "the text is not a capability report; start with CAPABILITY REPORT and keep the numbered items",
   report_too_long: "keep the report under 20000 characters",

@@ -76,6 +76,14 @@ const [apps, tApp] = await timed(() => Promise.all(made.map((m) => call(C, "revi
 if (apps[0].isError) console.log(apps[0].text);
 check(apps.every((c) => !c.isError && c.data?.status === "done"), `6 the chief approves all ${COUNT} (${tApp} ms)`);
 check(sql("select count(*) from public.tasks where title like 'Dry run job for %' and status = 'done'") === String(COUNT), "6 all tasks end done");
+// picking the same task up again and again (release, send-back) uses one slot of the allowance, not many
+{
+  const a = as[COUNT - 1];
+  const m = await call(C, "create_task", { project_id: pid[a], title: "Pick up again", owner_bot: a, done_test: "done", status: "next" });
+  let all = true;
+  for (let i = 0; i < 8; i++) { const c = await change(T, "claim_task", { task_id: m.data.task }, a); const r = await change(T, "release_task", { task_id: m.data.task }, a); if (c.isError || r.isError) all = false; }
+  check(all, "6 claiming and releasing the same task eight times is never stopped by the weekly allowance");
+}
 // a second round shows how fast the weekly allowance of an open project is used up
 let capHit = 0;
 for (let round = 2; round <= 7 && !capHit; round++) {
