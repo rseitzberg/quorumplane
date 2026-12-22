@@ -266,7 +266,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   await p.locator("#kf summary").tap(); await shot(p, `${dname}-knowledge-filters`); await p.locator("#kf summary").tap();
   await p.locator("main .row2", { hasText: rtitle }).locator(".rt").tap(); await p.waitForSelector(".sheet [data-act=e-yes]");
   const stxt = await p.locator(".sheet").innerText();
-  check(pre + "a record reads as plain lists, not raw JSON", stxt.includes("Sources") && stxt.includes("EPA Section 608") && !stxt.includes('{"url"') && !stxt.includes("reference_list") && stxt.includes("not checked yet"), stxt.slice(0, 200));
+  check(pre + "a record reads as plain lists, not raw JSON", stxt.includes("Sources") && stxt.includes("EPA Section 608") && !stxt.includes('{"url"') && !stxt.includes("reference_list") && stxt.includes("Not yet checked"), stxt.slice(0, 200));
   check(pre + "no sideways overflow with a long link", await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   await shot(p, `${dname}-record-sheet`);
   await p.tap(".sheet [data-act=e-yes]"); await settle(p);

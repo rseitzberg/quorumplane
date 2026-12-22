@@ -124,11 +124,11 @@ function recVal(v) {
   return linkify(v);
 }
 const recordHtml = (data) => Object.entries(data ?? {}).map(([k, v]) => `<div class="rk"><span class="mut">${esc(plain(k))}:</span> ${recVal(v)}</div>`).join("");
-const TRUST = { approved: "", bot_checked: "checked by a bot", unreviewed: "not checked yet", disputed: "disputed" };
+const trustLabel = (x) => x.trust === "bot_checked" ? `Checked by ${x.checked_by ? who(x.checked_by) : "a bot"}` : x.trust === "disputed" ? "Disputed" : x.trust === "unreviewed" ? "Not yet checked" : "";
 function recordRow(x, pn) {
-  const key = "e" + x.id, trust = TRUST[x.trust] ?? "";
+  const key = "e" + x.id, trust = trustLabel(x);
   const meta = [plain(x.kind), trust, pn?.[x.project_id], who(x.bot), ago(x.created_at)].filter(Boolean).map(esc).join(" · ");
-  INFO[key] = { title: x.title, html: `<p class="mut">${meta}</p>${recordHtml(x.data)}`, acts: x.trust !== "approved" ? `<div class="acts"><button data-act="e-yes" data-id="${esc(x.id)}">Vouch</button></div>` : '<p class="mut">You have vouched for this.</p>' };
+  INFO[key] = { title: x.title, html: `<p class="mut">${meta}</p>${x.check_note ? `<p class="mut"><b>${esc(trustLabel(x) || "Check")}:</b> ${linkify(x.check_note)}</p>` : ""}${recordHtml(x.data)}`, acts: x.trust !== "approved" ? `<div class="acts"><button data-act="e-yes" data-id="${esc(x.id)}">Vouch</button></div>` : '<p class="mut">Approved by you.</p>' };
   return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(x.title)}</b><small>${meta}</small></button>${infoBtn(key)}</div>`;
 }
 const JOINS = {};
@@ -391,8 +391,9 @@ async function drawView() {
       <p>Open source (MIT): <a href="https://github.com/rseitzberg/quorumplane" rel="noopener noreferrer">github.com/rseitzberg/quorumplane</a></p>`;
   } else if (view === "knowledge") {
     const ents = (cols) => sb.from("entries").select(cols).order("created_at", { ascending: false }).limit(100);
-    let [er, pr] = await Promise.all([ents("id,project_id,kind,title,data,trust,bot,created_at,tags"),
+    let [er, pr] = await Promise.all([ents("id,project_id,kind,title,data,trust,bot,created_at,tags,checked_by,check_note"),
       sb.from("projects").select("id,name").order("name")]);
+    if (er.error) er = await ents("id,project_id,kind,title,data,trust,bot,created_at,tags");   // a database without checks yet
     if (er.error) er = await ents("id,project_id,kind,title,data,trust,bot,created_at");   // a database without tags yet
     if (er.error || !(er.data ?? []).length) return stateMsg(main, er, "the knowledge base", "Nothing here yet. Entries appear when a bot files one (for example a job log after you say &ldquo;log it&rdquo; to your chief of staff), and you read them here.");
     const pn = Object.fromEntries((pr.data ?? []).map((p) => [p.id, p.name]));
