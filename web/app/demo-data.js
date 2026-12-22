@@ -163,7 +163,66 @@ export function sampleData() {
     { at: at(0, -3.1), actor: "Fenn", kind: "note", payload: { title: "Competitor launch watch" } });
   events.sort((a, b) => a.at.localeCompare(b.at)).forEach((e, i) => (e.id = i + 1));
 
-  return { projects, bots, tasks, sprints, sprint_reports, proposals, entries, daily_briefs, events };
+  // Fields the redesigned screens read: order, subtasks, sections, assignment.
+  const sections = [["sec-content", P.launch, "Content", 1], ["sec-ops", P.launch, "Launch day", 2], ["sec-copy", P.price, "Copy", 1]].map(([id, project_id, name, sort_order]) => ({ id, project_id, name, sort_order }));
+  const secOf = { t03: "sec-content", t04: "sec-content", t05: "sec-content", t08: "sec-content", t06: "sec-ops", t07: "sec-ops", t09: "sec-ops", t12: "sec-copy", t14: "sec-copy", t16: "sec-copy" };
+  tasks.forEach((t, i) => { t.parent_id = null; t.sort_order = i + 1; t.section_id = secOf[t.id] ?? null; t.assigned_to = null; t.hidden = false; t.created_at = at(-12 + (i % 9)); });
+  [["m05a", "m05", "Draft the abstract (150 words)", "next"], ["m05b", "m05", "Pick two stories from customers", "next"], ["m05c", "m05", "Ask Dana for a review", "waiting"],
+   ["t04a", "t04", "Subject line variants", "doing"], ["t04b", "t04", "Final feature list into paragraph two", "blocked"]].forEach(([id, parent, title, status], i) => {
+    const pt = tasks.find((x) => x.id === parent);
+    tasks.push({ ...pt, id, parent_id: parent, title, status, details: null, sort_order: 100 + i, claimed_by: status === "doing" ? "Quill" : null, due: null, needs_human: false, completed_at: null, section_id: pt.section_id }); });
+  tasks.find((x) => x.id === "m03").private = true;
+  tasks.find((x) => x.id === "t13").assigned_to = "Tern";
+
+  return { projects, bots, tasks, sprints, sprint_reports, proposals, entries, daily_briefs, events, sections };
+}
+
+// Answers to the owner_* reads the redesigned screens use, built from the sample data.
+function demoRpc(D, fn, a) {
+  const row = (t) => ({ id: t.id, title: t.title, status: t.status, parent_id: t.parent_id, section_id: t.section_id, sort_order: t.sort_order, assigned_to: t.assigned_to, claimed_by: t.claimed_by, due: t.due,
+    priority: t.priority, private: t.private, hidden: t.private, level: t.level, needs_human: t.needs_human, kind: "task", project_id: t.project_id, created_at: t.created_at, updated_at: t.updated_at,
+    completed_at: t.completed_at, children: D.tasks.filter((c) => c.parent_id === t.id).length });
+  const botsOf = (pid) => D.bots.filter((b) => b.lane_projects.includes(pid));
+  const open = (t) => !["done", "dropped"].includes(t.status);
+  const ok = (data) => ({ data, error: null });
+  const evFor = (pred) => D.events.filter(pred).slice().reverse().map((e) => ({ id: e.id, at: e.at, actor: e.actor, kind: e.kind, task_id: null, task_title: e.payload?.title ?? null, payload: e.payload }));
+  const page = (evs, before) => { const l = evs.filter((e) => before == null || e.id < before).slice(0, 30); return ok({ events: l, next_before: l.length === 30 ? l[l.length - 1].id : null }); };
+  switch (fn) {
+    case "owner_projects_list": return ok(D.projects.map((p) => { const ts = D.tasks.filter((t) => t.project_id === p.id && t.level === "project");
+      return { id: p.id, name: p.name, area: p.name.split(" - ")[0], state: p.state, private: false, last_touched: at(0), created_at: at(-30), open_tasks: ts.filter(open).length, in_review: ts.filter((t) => t.status === "review").length,
+        blocked: ts.filter((t) => t.status === "blocked").length, done_this_week: ts.filter((t) => t.status === "done" && new Date(t.completed_at) > Date.now() - 7 * DAY).length,
+        bots: botsOf(p.id).map((b) => ({ id: b.id, name: b.name, display_name: b.name, role: b.role, paused: b.paused })) }; }));
+    case "owner_project_overview": { const p = D.projects.find((x) => x.id === a.p_id); if (!p) return { data: null, error: { message: "project_not_found" } };
+      const ts = D.tasks.filter((t) => t.project_id === p.id && t.level === "project"), counts = {}; ts.forEach((t) => (counts[t.status] = (counts[t.status] ?? 0) + 1));
+      const sp = D.sprints.find((s) => s.project_id === p.id && s.state === "active");
+      return ok({ project: { ...p, area: p.name.split(" - ")[0] }, counts, sections: D.sections.filter((s) => s.project_id === p.id).map((s) => ({ id: s.id, name: s.name, sort_order: s.sort_order, open: ts.filter((t) => t.section_id === s.id && open(t)).length })),
+        unsectioned_open: ts.filter((t) => !t.section_id && !t.parent_id && open(t)).length, bots: botsOf(p.id).map((b) => ({ id: b.id, name: b.name, display_name: b.name, role: b.role, platform: b.platform, paused: b.paused, last_seen: b.last_seen })),
+        knowledge: { entries: D.entries.filter((e) => e.project_id === p.id).length, notes: 2 }, brief: { version: 3, changed_by: "Juniper", at: at(-6) }, last_event_at: at(0, -1), active_sprint: sp ? { id: sp.id, goal: sp.goal } : null }); }
+    case "owner_project_tasks": { let ts = D.tasks.filter((t) => t.project_id === a.p_id && t.level === "project");
+      if (a.p_status === "open") ts = ts.filter(open); else if (a.p_status === "done") ts = ts.filter((t) => t.status === "done");
+      return ok({ tasks: ts.sort((x, y) => x.sort_order - y.sort_order).map(row), next: null }); }
+    case "owner_project_activity": { const titles = new Set(D.tasks.filter((t) => t.project_id === a.p_id).map((t) => t.title)); return page(evFor((e) => titles.has(e.payload?.title)), a.p_before); }
+    case "owner_project_knowledge": return ok({ entries: D.entries.filter((e) => e.project_id === a.p_id), notes: [{ id: "n1", key: "voice-and-tone", version: 4, updated_by: "Marlow", updated_at: at(-2), size: 900 }, { id: "n2", key: "launch-glossary", version: 2, updated_by: "Quill", updated_at: at(-5), size: 400 }], next: null });
+    case "owner_bot_profile": { const b = D.bots.find((x) => x.id === a.p_id); if (!b) return { data: null, error: { message: "unknown_bot" } };
+      return ok({ bot: { ...b, display_name: b.name, model: "Sample model", unattended: false, connection_name: null, platform_source: "sign-in", created_at: at(-20), parent_bot: null }, connection: null, sub_bots: [],
+        projects: D.projects.filter((p) => b.lane_projects.includes(p.id)).map((p) => ({ id: p.id, name: p.name, private: false })),
+        counts: { holding: D.tasks.filter((t) => t.claimed_by === b.name && t.status === "doing").length, assigned: D.tasks.filter((t) => t.assigned_to === b.name).length, entries: D.entries.filter((e) => e.bot === b.name).length, events_7d: D.events.filter((e) => e.actor === b.name).length },
+        last_event_at: at(0, -1), last_capability_report: at(-6) }); }
+    case "owner_bot_activity": { const b = D.bots.find((x) => x.id === a.p_id); return page(evFor((e) => e.actor === b?.name), a.p_before); }
+    case "owner_bot_knowledge": { const b = D.bots.find((x) => x.id === a.p_id); return ok({ entries: D.entries.filter((e) => e.bot === b?.name), notes: [], next: null }); }
+    case "owner_bot_tasks": { const b = D.bots.find((x) => x.id === a.p_id); return ok({ tasks: D.tasks.filter((t) => (t.claimed_by === b?.name || t.assigned_to === b?.name) && open(t)).map(row) }); }
+    case "owner_bots_usage": { const k = a.p_range === "7d" ? 5 : a.p_range === "30d" ? 19 : 1;
+      const base = { Juniper: [260, 0.4, 7], Quill: [1900, 9.6, 3], Marlow: [420, 1.8, 11], Tern: [310, 1.1, 6], Fenn: [190, 0.3, 2], Wick: [0, 0, 0] };
+      return ok(D.bots.map((b) => { const [r, mb, t] = base[b.name] ?? [100, 0.1, 1];
+        return { id: b.id, name: b.name, display_name: b.name, role: b.role, platform: b.platform, paused: b.paused, totals: { calls: r * k, bytes_out: Math.round(mb * 1048576 * k), finished: t * (k > 1 ? k : 1) }, normal_per_hour: 13,
+          state: b.name === "Quill" ? { episode: "ep1", level: "warning", code: "repeat", text: "Possible loop: the same call 60 times in 10 minutes" } : b.name === "Wick" ? { episode: "ep2", level: "warning", code: "busy", text: "Quiet: nothing for 24 h, normally active" } : null }; })); }
+    case "owner_bot_usage": { const b = D.bots.find((x) => x.id === a.p_id); const loop = b?.name === "Quill";
+      return ok({ normal_per_hour: 13, top_repeats: loop ? [{ action: "list tasks", times: 60, bucket: "10 min" }] : [],
+        series: Array.from({ length: 24 }, (_, i) => { const c = Math.round(13 * (0.7 + 0.6 * Math.abs(Math.sin(i * 1.7))) * (loop && i > 16 ? 2 + (i - 16) : 1));
+          return { hour: i, calls: c, reads: Math.round(c * 0.85), changes: Math.round(c * 0.15), refused: loop && i > 18 ? 6 : 0, bytes_in: c * 9000, bytes_out: c * 3000, added: i % 3 === 0 ? 1 : 0, baseline: 13 }; }) }); }
+    case "owner_usage_alerts": return ok([{ episode: "ep1", bot_id: "b-quill", name: "Quill", display_name: "Quill", level: "warning", code: "repeat", text: "Possible loop: the same call 60 times in 10 minutes", since: at(0, -1), blocked_until: null }]);
+    default: return null;
+  }
 }
 
 // Made-up capability reports for the sample bots (what each bot says it can do). Invented claims only.
@@ -233,10 +292,10 @@ export function demoClient() {
   };
   return {
     from: (t) => query(D[t] ?? []),
-    rpc: async (fn) => fn === "is_owner" ? { data: true, error: null }
+    rpc: async (fn, args) => demoRpc(D, fn, args ?? {}) ?? (fn === "is_owner" ? { data: true, error: null }
       : fn === "owner_capabilities" ? { data: sampleCapabilities(), error: null }
       : fn === "owner_get_prefs" ? { data: null, error: { message: "demo" } }
-      : { data: null, error: { message: "This is a read-only demo with sample data, so nothing can be changed here. In the real app, you would be signed in and this would work." } },
+      : { data: null, error: { message: "This is a read-only demo with sample data, so nothing can be changed here. In the real app, you would be signed in and this would work." } }),
     auth: { getSession: async () => ({ data: { session: null } }) },
   };
 }
