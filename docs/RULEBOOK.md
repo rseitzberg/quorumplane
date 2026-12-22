@@ -62,4 +62,10 @@ The owner's name is filled in at setup. These are the starting rules.
     narrow a search with the filters (project, kind, bot, trust, dates, tag) once the knowledge grows, and give new entries a tag or two;
     approved entries outrank unreviewed ones, so say "unconfirmed" when you rely on one that is not approved.
 
+20. Finished work is signed off by someone other than the bot that did it. A bot moves its task to review with a note
+    saying how the done test was met. The chief of staff checks `to_review` in `my_brief` and uses `review_task` to
+    approve (done) or send back (with what to fix); a note is always required. It never signs off its own task or one
+    flagged for Robert, and signing off a task is not approval of anything else: spending, sending, publishing and the
+    chief's own proposals still go to Robert. Robert can approve, send back or reopen any task from the Approvals screen.
+
 The rules server enforces these in code in Phase 2; this document explains why.

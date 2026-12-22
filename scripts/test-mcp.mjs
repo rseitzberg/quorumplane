@@ -186,6 +186,16 @@ check(!(await call(cos, "pause_bot", { bot_id: subA, paused: false })).isError, 
   check(Array.isArray(wb.waiting_work), "2.14 the chief of staff's brief lists waiting work per project bot");
   check(!("waiting_work" in JSON.parse((await call(one, "my_brief", {})).text).data), "2.14 a worker's brief does not"); }
 
+// 2.15 the chief of staff signs off other bots' finished work
+sql("delete from public.tasks where title like 'e2e signoff%'");
+sql("insert into public.tasks (id, project_id, title, level, status, claimed_by) values ('11111111-0000-4000-8000-0000000000d1', " + P + ", 'e2e signoff one', 'project', 'review', 'e2e-one'), ('11111111-0000-4000-8000-0000000000d2', " + P + ", 'e2e signoff chiefs', 'project', 'review', 'e2e-cos')");
+check(JSON.parse((await call(cos, "my_brief", {})).text).data.to_review.some((x) => x.id === "11111111-0000-4000-8000-0000000000d1"), "2.15 the brief lists work to review");
+check((await call(one, "review_task", { task_id: "11111111-0000-4000-8000-0000000000d1", decision: "approve", note: "fine" })).text.includes("not_chief_of_staff") || (await call(one, "review_task", { task_id: "11111111-0000-4000-8000-0000000000d1", decision: "approve", note: "fine fine" })).isError, "2.15 a worker cannot sign off");
+check((await call(cos, "review_task", { task_id: "11111111-0000-4000-8000-0000000000d2", decision: "approve", note: "my own work" })).text.includes("cannot sign off your own"), "2.15 not its own task, said in plain words");
+check((await call(cos, "review_task", { task_id: "11111111-0000-4000-8000-0000000000d1", decision: "approve", note: "" })).text.includes("note of 5 to 1000"), "2.15 a note is required");
+check((await call(cos, "review_task", { task_id: "11111111-0000-4000-8000-0000000000d1", decision: "approve", note: "Done test met: output checked" })).text.includes("done"), "2.15 the chief of staff approves another bot's task");
+check(sql("select status from public.tasks where id = '11111111-0000-4000-8000-0000000000d1'").trim() === "done", "2.15 and it is done");
+
 // 2.13 knowledge search through the rules server
 sql("delete from public.entries where title like 'e2e search%'");
 sql("insert into public.entries (project_id, kind, title, data, trust, bot) values (" + P + ", 'job', 'e2e search sample', '{\"note\":\"pangolin thermostat wiring\"}', 'approved', 'x'), ('" + P2 + "', 'job', 'e2e search hidden', '{\"note\":\"pangolin hidden wiring\"}', 'approved', 'x')");
