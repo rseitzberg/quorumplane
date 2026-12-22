@@ -48,6 +48,15 @@ async function draw() {
   await drawView();
   if (DEMO && view !== "settings") $("main").querySelectorAll("button,input,select,textarea").forEach((el) => { el.disabled = true; });
 }
+// Three different situations used to share one line: a failed read, a signed-in account that is not the owner
+// (row security hides everything from it), and an owner whose screen is simply empty. Say which one it is.
+let OWNER = null;
+async function isOwner() { if (DEMO) return true; if (OWNER === null) { const r = await sb.rpc("is_owner"); OWNER = r.data === true; } return OWNER; }
+async function stateMsg(main, r, what, empty) {
+  if (r.error) return (main.innerHTML = `<p class="mut"><b>Could not load ${what}.</b> ${esc(String(r.error.message ?? r.error).slice(0, 140))}. Reload the page; if it keeps happening, sign out and sign in again.</p>`);
+  if (!(await isOwner())) return (main.innerHTML = `<p class="mut">You are signed in, but not as this project's owner, so nothing shows here. Sign out and sign in with the owner login.</p>`);
+  main.innerHTML = `<p class="mut">${empty}</p>`;
+}
 let NAMES = {};   // bot id-name -> display name (empty on a database without display names)
 const who = (n) => esc(NAMES[n] || n || "");
 async function drawView() {
@@ -201,7 +210,7 @@ async function drawView() {
   } else if (view === "knowledge") {
     const [er, pr] = await Promise.all([sb.from("entries").select("id,project_id,kind,title,data,trust,bot,created_at").order("created_at", { ascending: false }).limit(100),
       sb.from("projects").select("id,name").order("name")]);
-    if (er.error || !(er.data ?? []).length) return (main.innerHTML = `<p class="mut">The knowledge base is visible after you sign in as the owner.</p>`);
+    if (er.error || !(er.data ?? []).length) return stateMsg(main, er, "the knowledge base", "Nothing here yet. Entries appear when a bot files one (for example a job log after you say &ldquo;log it&rdquo; to your chief of staff), and you read them here.");
     const pn = Object.fromEntries((pr.data ?? []).map((p) => [p.id, p.name]));
     const kinds = [...new Set(er.data.map((x) => x.kind))];
     main.innerHTML = `<p class="mut">Facts, decisions and lessons the bots have filed. Records you have not confirmed yet are marked.</p>` + kinds.map((k) => `<h2>${esc(k)}</h2>` + er.data.filter((x) => x.kind === k).map((x) =>
@@ -209,7 +218,7 @@ async function drawView() {
       <div>${Object.entries(x.data).map(([a, v]) => `<div><span class="mut">${esc(a.replace(/_/g, " "))}:</span> ${esc(typeof v === "string" ? v : JSON.stringify(v))}</div>`).join("")}</div></div>`).join("")).join("");
   } else if (view === "approvals") {
     const r = await sb.from("proposals").select("id,bot,title,body,kind,preview_url,status,created_at,decided_at").order("created_at", { ascending: false }).limit(40);
-    if (r.error) return (main.innerHTML = `<p class="mut">Approvals are visible after you sign in as the owner.</p>`);
+    if (r.error || (!r.data.length && !(await isOwner()))) return stateMsg(main, r, "approvals", "");
     const pend = r.data.filter((x) => x.status === "pending"), done = r.data.filter((x) => x.status !== "pending");
     const card = (x) => `<div class="t"><b>${esc(x.title)}</b> <span class="pill">${esc(x.kind)}</span><small>${who(x.bot)} · ${ago(x.created_at)}</small>
       <div>${esc(x.body)}</div>${x.preview_url ? `<div><a href="${esc(x.preview_url)}" rel="noopener noreferrer" target="_blank">Preview</a></div>` : ""}
@@ -231,8 +240,8 @@ async function drawView() {
     const tq = sb.from("tasks").select("id,project_id,title,status,claimed_by,claim_expires,owner,level,sprint_id").neq("status", "dropped").order("updated_at", { ascending: false }).limit(300);
     const [pr, tr, sp, rp] = await Promise.all([pq, tq, sb.from("sprints").select("id,project_id,goal,ends_at,state").eq("state", "active"),
       sb.from("sprint_reports").select("sprint_id,bot,done,not_done,blocked,learned,proposed_next")]);
-    if (pr.error || tr.error) return (main.innerHTML = `<p class="mut">Nothing to show. Sign in if this project is private.</p>`);
-    if (!pr.data.length) return (main.innerHTML = `<p class="mut">Nothing to show. Sign in if this project is private.</p>`);
+    if (pr.error || tr.error) return stateMsg(main, pr.error ? pr : tr, "projects", "");
+    if (!pr.data.length) return stateMsg(main, pr, "projects", "No projects yet. Add one on the Tasks screen (Add project), or ask your chief of staff to start one; its tasks show here as a board.");
     main.innerHTML = pr.data.map((p) => {
       const ts = tr.data.filter((t) => t.project_id === p.id);
       const done = ts.filter((t) => t.status === "done").length;
@@ -263,7 +272,7 @@ async function drawView() {
     let r = await sb.from("bots").select("id,name,display_name,platform,role,paused,last_seen,doing_cap,lane_projects").order("name");
     const canName = !r.error;   // an older database has no display names yet: the screen still works, without Rename
     if (!canName) r = await sb.from("bots").select("id,name,platform,role,paused,last_seen,doing_cap,lane_projects").order("name");
-    if (r.error || !r.data.length) { main.innerHTML = `<p class="mut">Bots are visible after you sign in as the owner.</p>`; return drawCapabilities(main); }
+    if (r.error || !r.data.length) { await stateMsg(main, r, "bots", "No bots yet. A bot appears here the first time it connects: add the Quorumplane connector in the bot's app and approve it when asked."); return drawCapabilities(main); }
     const [held, pj] = await Promise.all([sb.from("tasks").select("claimed_by").eq("status", "doing"), sb.from("projects").select("id,name").order("name")]);
     const n = {}; (held.data ?? []).forEach((t) => (n[t.claimed_by] = (n[t.claimed_by] ?? 0) + 1));
     const pname = Object.fromEntries((pj.data ?? []).map((p) => [p.id, p.name]));
@@ -287,7 +296,7 @@ async function drawView() {
       sb.from("tasks").select("title,status,claimed_by,claim_expires,updated_at,project_id,sprint_id").neq("status", "dropped").limit(500),
       sb.from("events").select("actor,kind,at").gte("at", since).limit(2000),
       sb.from("sprints").select("id,goal,state,ends_at").eq("state", "active")]);
-    if (tk.error) return (main.innerHTML = `<p class="mut">Nothing to show. Sign in if this project is private.</p>`);
+    if (tk.error) return stateMsg(main, tk, "the dashboard", "");
     const now = Date.now(), T = tk.data;
     const blocked = T.filter((t) => t.status === "blocked");
     const stale = T.filter((t) => t.status === "doing" && t.claim_expires && new Date(t.claim_expires) < now);
@@ -305,10 +314,10 @@ async function drawView() {
       <h2>Blocked (${blocked.length})</h2>${list(blocked)}
       <h2>Stale claims (${stale.length})</h2>${list(stale)}
       <h2>No movement in 14 days (${idle.length})</h2>${list(idle.slice(0, 15))}
-      <h2>Activity per actor, last 7 days</h2>${Object.keys(by).length ? `<table><tr><th>Actor</th><th>Events</th><th>Last</th></tr>${Object.entries(by).sort((a, b) => b[1].n - a[1].n).map(([k, v]) => `<tr><td>${who(k)}</td><td>${v.n}</td><td>${ago(v.last)}</td></tr>`).join("")}</table>` : '<p class="mut">Event counts are visible after you sign in as the owner.</p>'}`;
+      <h2>Activity per actor, last 7 days</h2>${Object.keys(by).length ? `<table><tr><th>Actor</th><th>Events</th><th>Last</th></tr>${Object.entries(by).sort((a, b) => b[1].n - a[1].n).map(([k, v]) => `<tr><td>${who(k)}</td><td>${v.n}</td><td>${ago(v.last)}</td></tr>`).join("")}</table>` : '<p class="mut">No activity in the last 7 days.</p>'}`;
   } else {
     const r = await sb.from("events").select("at,actor,kind,payload").order("id", { ascending: false }).limit(60);
-    if (r.error || !r.data.length) return (main.innerHTML = `<p class="mut">Activity is visible after you sign in as the owner.</p>`);
+    if (r.error || !r.data.length) return stateMsg(main, r, "activity", "Nothing has happened yet. Every claim, note, approval and change will be listed here as it happens.");
     main.innerHTML = `<table><tr><th>When</th><th>Who</th><th>What</th></tr>${r.data.map((e) =>
       `<tr><td>${ago(e.at)}</td><td>${who(e.actor)}</td><td>${esc(e.kind)}${e.payload?.title ? ` <span class="mut">${esc(e.payload.title)}</span>` : ""}</td></tr>`).join("")}</table>`;
   }
@@ -331,7 +340,7 @@ async function auth() {
   const { data: { session } } = await sb.auth.getSession();
   if (DEMO) { $("who").textContent = "Public read-only demo with fictional data"; return session; }
   if (session) {
-    $("who").textContent = session.user.email;
+    $("who").textContent = session.user.email; $("who").title = session.user.email;
     $("login").innerHTML = `<button id="out">Sign out</button>`;
     $("out").onclick = async () => { await sb.auth.signOut({ scope: "local" }); location.reload(); };
   } else {
