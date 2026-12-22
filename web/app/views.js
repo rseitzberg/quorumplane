@@ -244,7 +244,8 @@ async function openBot(el, id, tab0, mode, hasUsage) {
     settings: async (x) => {
       const pj = await sb.from("projects").select("id,name").order("name");
       x.innerHTML = `<div class="sw2"><span>Paused</span><button class="switch" role="switch" aria-checked="${!!b.paused}" data-pause="${b.paused ? "0" : "1"}"><span class="track"></span></button></div>
-        <label class="fld">Role <select data-role>${["worker", "reviewer", "scout", "chief_of_staff"].map((r) => `<option ${r === b.role ? "selected" : ""}>${r}</option>`).join("")}</select></label>
+        ${b.role === "chief_of_staff" ? '<p class="mut">This bot is the chief of staff.</p>' : `<label class="fld">Role <select data-role>${["worker", "reviewer", "scout"].map((r) => `<option ${r === b.role ? "selected" : ""}>${r}</option>`).join("")}</select></label>`}
+        ${b.role !== "chief_of_staff" && !b.parent_bot ? '<p><button data-chief>Make chief of staff</button></p>' : ""}<p class="mut warnkeep" data-chiefmsg></p>
         <label class="fld">Name you will recognise <input data-rename value="${esc(b.display_name ?? "")}" maxlength="40" placeholder="${esc(b.name)}"></label>
         ${b.daily_create_cap !== undefined ? `<h2>Limits</h2><label class="fld">New tasks per day (0 to 200)<input type="number" min="0" max="200" data-cap="daily_create_cap" value="${Number(b.daily_create_cap)}"></label>
           <label class="fld">Tasks at once (1 to 20)<input type="number" min="1" max="20" data-cap="doing_cap" value="${Number(b.doing_cap)}"></label>` : ""}
@@ -260,6 +261,13 @@ async function openBot(el, id, tab0, mode, hasUsage) {
     if (q("[data-task]")) return void taskDetail(q("[data-task]").dataset.task, () => paint());
     if (q("[data-proj]")) return void C.go("projects/" + q("[data-proj]").dataset.proj);
     if (q("[data-bot]")) return void C.go("bots/" + q("[data-bot]").dataset.bot);
+    if (q("[data-chief]")) return void (async () => {
+      const cur = ((await sb.from("bots").select("name,display_name").eq("role", "chief_of_staff").eq("paused", false)).data ?? [])[0], nm = b.display_name || b.name, old = cur ? cur.display_name || cur.name : null;
+      if (!confirm(`Make ${nm} the chief of staff?${old ? ` ${old} will become a worker and lose chief access on its next call.` : ""}`)) return;
+      const r = await sb.rpc("owner_make_chief", { p_target: id });
+      if (r.error) return void (missing(r.error) ? alert("This needs the next app update on the database.") : alert(r.error.message === "bot_not_found" ? "That bot was not found." : r.error.message));
+      el.querySelector("[data-chiefmsg]").innerHTML = `${esc(nm)} is now the chief of staff. Phone alerts still go to ${esc(old ?? "the old chief")} until you change the alert address: save CHIEF_WEBHOOK_URL and CHIEF_WEBHOOK_KEY as secrets of the GitHub environment, then run "Connect the chief of staff ping". Steps: <a href="https://github.com/rseitzberg/quorumplane/blob/main/docs/OAUTH.md" rel="noopener noreferrer" target="_blank">docs/OAUTH.md</a>, "Setup, per project". Until then the Today banner still tells you if the chief goes silent.`;
+    })();
     if (q("[data-pause]")) return void save({ paused: q("[data-pause]").dataset.pause === "1" });
   };
   el.onchange = async (e) => { const t = e.target;
@@ -284,10 +292,11 @@ export async function taskDetail(id, after) {
   el.innerHTML = `<div class="phead"><h3>Task</h3><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>
     ${t.status === "review" ? `<div class="rvbox"><p class="mut">Waiting for your review</p>${t.done_test ? `<p><span class="mut">Done when:</span> ${esc(t.done_test)}</p>` : ""}${noteHtml(nrows)}<label class="fld">If sending back, what should the bot change? (optional)<textarea data-rvc rows="2"></textarea></label><div class="acts"><button data-rv="send_back">Send back</button><button class="yes" data-rv="approve">Approve</button></div></div>` : ""}
     <label class="fld">Title <input data-f="title" value="${esc(t.title)}" maxlength="200"></label>
+    <label class="fld">Project <select data-f="project_id"><option value="">None: stays in your Inbox</option>${projs.map((p) => `<option value="${p.id}" ${p.id === t.project_id ? "selected" : ""}>${esc(p.name)}${p.private ? " 🔒" : ""}</option>`).join("")}</select></label>
+    <p class="mut pnote">A task in a project can be seen by the bots that work on that project. Without one it stays in your Inbox, which only your chief of staff can see. Private hides it from every bot.</p>
     <label class="fld">Notes <textarea data-f="details" rows="3" placeholder="Notes">${esc(t.details ?? "")}</textarea></label>
     <div class="two"><label class="fld">Due <input type="date" data-f="due" value="${esc(t.due ?? "")}"></label>
     <label class="fld">Priority <select data-f="priority">${PRI.map((p, i) => `<option value="${i}" ${i === t.priority ? "selected" : ""}>${p}</option>`).join("")}</select></label></div>
-    <label class="fld">Project <select data-f="project_id"><option value="">No project (just me)</option>${projs.map((p) => `<option value="${p.id}" ${p.id === t.project_id ? "selected" : ""}>${esc(p.name)}${p.private ? " 🔒" : ""}</option>`).join("")}</select></label>
     <div class="fld">Who does it ${seg("who", [["me", "Just me"], ["bot", "A bot"]], t.assigned_to ? "bot" : "me")}
       <select data-assign ${t.assigned_to ? "" : "hidden"}>${bots.map((b) => `<option value="${b.id}" ${b.name === t.assigned_to ? "selected" : ""}>${esc(b.display_name || b.name)}</option>`).join("") || "<option value=''>No bot works on this project</option>"}</select></div>
     <div class="sw2"><span>${lock} Private <span class="s">(no bot can see it)</span></span><button class="switch" role="switch" aria-checked="${!!t.private}" data-f="private"><span class="track"></span></button></div>
@@ -321,11 +330,13 @@ export async function taskDetail(id, after) {
 }
 
 // ---------- tasks (Reminders style) ----------
-let selected = null, lastGroup = "", showDone = false, collapsed = new Set(JSON.parse(pref("tcol", "[]")));
+let selected = null, lastGroup = "", quickPrivate = false, showDone = false, collapsed = new Set(JSON.parse(pref("tcol", "[]")));
 export async function drawTasks(main) {
-  const [tr, pr] = await Promise.all([
+  const [tr, pr, bt] = await Promise.all([
     sb.from("tasks").select("id,title,status,due,priority,project_id,private,completed_at,needs_human,parent_id,sort_order,assigned_to,created_at").eq("level", "personal").neq("status", "dropped").limit(600),
-    sb.from("projects").select("id,name,private").order("name")]);
+    sb.from("projects").select("id,name,private").order("name"),
+    sb.from("tasks").select("project_id").eq("level", "project").not("status", "in", "(done,dropped,someday)").limit(1000)]);
+  const botOpen = {}; for (const t of (bt?.data ?? [])) botOpen[t.project_id] = (botOpen[t.project_id] ?? 0) + 1;
   if (tr.error) return missing(tr.error) ? false : (main.innerHTML = `<p class="mut">Sign in as the owner to manage your tasks.</p>`, true);
   if (pr.error) return false;
   const projs = pr.data ?? [], all = tr.data ?? [], weekAgo = Date.now() - 7 * 864e5;
@@ -333,10 +344,13 @@ export async function drawTasks(main) {
   const ord = (a, b) => (a.sort_order ?? 9e18) - (b.sort_order ?? 9e18) || String(a.created_at).localeCompare(String(b.created_at));
   const byId = new Map(vis.map((t) => [t.id, t])), kids = new Map();
   for (const t of vis) if (t.parent_id && byId.has(t.parent_id)) (kids.get(t.parent_id) ?? kids.set(t.parent_id, []).get(t.parent_id)).push(t);
-  const tops = (pid) => vis.filter((t) => (t.project_id ?? null) === pid && !(t.parent_id && byId.has(t.parent_id))).sort(ord);
-  const groups = [{ id: null, name: "No project (just me)" }, ...projs];
-  const cnt = (g) => vis.filter((t) => (t.project_id ?? null) === g.id && t.status !== "done").length;
-  groups.sort((a, b) => (a.id === null ? -1 : b.id === null ? 1 : (cnt(b) > 0) - (cnt(a) > 0)));
+  // Two groups have no project: the Inbox (the chief of staff sees and sorts it) and Private (no bot sees it).
+  const inG = (t, g) => (t.project_id ?? null) === g.id && (g.key === "inbox" ? !t.private : g.key === "private" ? !!t.private : true);
+  const tops = (g) => vis.filter((t) => inG(t, g) && !(t.parent_id && byId.has(t.parent_id))).sort(ord);
+  const groups = [{ id: null, key: "inbox", name: "Inbox" }, { id: null, key: "private", name: "Private", private: true }, ...projs];
+  const cnt = (g) => vis.filter((t) => inG(t, g) && t.status !== "done").length;
+  groups.sort((a, b) => (a.key ? (b.key ? (a.key === "inbox" ? -1 : 1) : -1) : b.key ? 1 : (cnt(b) > 0) - (cnt(a) > 0)));
+  const gk = (g) => g.key ?? g.id;
   const meta = (t) => [fmtDue(t.due), t.assigned_to ? "bot: " + who(t.assigned_to) : "", t.needs_human ? "asked by a bot" : ""].filter(Boolean).join(" · ");
   const row = (t, lvl) => `<div class="tk ${t.status === "done" ? "done" : ""} ${selected === t.id ? "sel" : ""}" data-id="${t.id}" data-pid="${t.project_id ?? ""}" style="margin-left:${lvl * 26}px">
     <button class="ck ${t.status === "done" ? "on" : ""}" data-check="${t.id}" aria-label="${t.status === "done" ? "Done" : "Mark done"}">${t.status === "done" ? "✓" : ""}</button>
@@ -344,20 +358,28 @@ export async function drawTasks(main) {
     <button class="info" data-detail="${t.id}" aria-label="Details">i</button><span class="h" data-drag="${t.id}" role="button" aria-label="Drag to reorder" title="Drag to reorder">⋮⋮</span></div>${(kids.get(t.id) ?? []).sort(ord).map((k) => row(k, lvl + 1)).join("")}`;
   const sel = all.find((t) => t.id === selected);
   main.innerHTML = `<div class="bar2"><span class="sp"></span><label class="mut"><input type="checkbox" data-showdone ${showDone ? "checked" : ""}> Show done</label></div>
-    <div class="tlist">${groups.map((g) => { const ts = tops(g.id), c = cnt(g), col = collapsed.has(g.id ?? "none");
-      return `<div class="grp" data-gid="${g.id ?? ""}"><button class="gh" data-fold="${g.id ?? "none"}" aria-expanded="${!col}"><span class="chev">${col ? "▸" : "▾"}</span><b>${esc(g.name)}</b>${g.private ? lock : ""}<span class="n">${c || ""}</span></button>${col ? "" : ts.map((t) => row(t, 0)).join("") || '<p class="mut empty">Nothing here. Add a task below, or drag one in.</p>'}</div>`; }).join("")}</div>
+    <div class="tlist">${groups.map((g) => { const ts = tops(g), c = cnt(g), col = collapsed.has(gk(g));
+      return `<div class="grp" data-gid="${g.id ?? ""}" data-gkey="${gk(g)}"><button class="gh" data-fold="${gk(g)}" aria-expanded="${!col}"><span class="chev">${col ? "▸" : "▾"}</span><b>${esc(g.name)}</b>${g.private ? lock : ""}<span class="n">${c || ""}</span></button>${col ? "" : (g.key === "inbox" ? '<p class="mut gnote">New tasks land here. Your chief of staff can see them and sorts them into projects, and asks you when unsure.</p>' : g.key === "private" ? '<p class="mut gnote">No bot can see these.</p>' : "") + ts.map((t) => row(t, 0)).join("") || (botOpen[g.id] ? `<p class="mut empty">Nothing of yours here. ${botOpen[g.id]} bot task${botOpen[g.id] > 1 ? "s are" : " is"} open in this project: <button class="lnk" data-goto="projects/${g.id}/board">see the board</button>.</p>` : '<p class="mut empty">Nothing here. Add a task below, or drag one in.</p>')}</div>`; }).join("")}</div>
     <div class="dock">${sel ? `<div class="tools"><button data-ind="in">⇥ Indent</button><button data-ind="out">⇤ Outdent</button><button data-moveto>Move to…</button><button data-up>Move up</button><button data-down>Move down</button><button data-priv>${sel.private ? "Make visible" : `${"🔒"} Make private`}</button></div>` : ""}
-      <div class="quick"><input id="qadd" placeholder="New task" maxlength="200" aria-label="New task"><select id="qproj" class="cs" aria-label="Add to project">${groups.map((g) => `<option value="${g.id ?? ""}" ${(sel ? sel.project_id ?? "" : lastGroup) === (g.id ?? "") ? "selected" : ""}>${esc(g.id === null ? "No project" : g.name)}</option>`).join("")}</select><button class="yes" data-add>Add</button></div></div>`;
+      <div class="quick"><input id="qadd" placeholder="New task" maxlength="200" aria-label="New task"><button class="lockb" data-lockq aria-pressed="${quickPrivate}" aria-label="Add as private (no bot can see it)" title="Private: no bot can see it">${lock}</button><button class="yes" data-add>Add</button></div></div>`;
   const rerender = () => C.draw();
   const doMove = async (id, to) => { const r = await sb.rpc("owner_move_task", { p_id: id, p_to: to }); if (r.error) err(r.error); rerender(); };
+  // Move a task to a group. Inbox and Private have no project; they differ in the private mark.
+  const dropTo = async (t, key) => {
+    const proj = key === "inbox" || key === "private" ? null : key || null;
+    const r = await sb.rpc("owner_move_task", { p_id: t.id, p_to: { project_id: proj, parent_id: null } }); if (r.error) { err(r.error); return rerender(); }
+    if ((key === "inbox" && t.private) || (key === "private" && !t.private)) { const u = await sb.rpc("owner_update_task", { p_id: t.id, p_changes: { private: key === "private" } }); if (u.error) err(u.error); }
+    rerender();
+  };
   const flat = () => [...main.querySelectorAll(".tk")].map((e) => e.dataset.id);
   main.onclick = async (e) => {
     const q = (s) => e.target.closest(s);
     if (q("[data-check]")) { const id = q("[data-check]").dataset.check, t = all.find((x) => x.id === id); const r = t.status === "done" ? await sb.rpc("owner_update_task", { p_id: id, p_changes: { status: "next" } }) : await sb.rpc("owner_complete_task", { p_id: id }); if (r.error) err(r.error); else rerender(); }
     else if (q("[data-detail]")) taskDetail(q("[data-detail]").dataset.detail, rerender);
     else if (q("[data-select]")) { selected = selected === q("[data-select]").dataset.select ? null : q("[data-select]").dataset.select; rerender(); }
-    else if (q("[data-fold]")) { const k = q("[data-fold]").dataset.fold; lastGroup = k === "none" ? "" : k; collapsed.has(k) ? collapsed.delete(k) : collapsed.add(k); setPref("tcol", JSON.stringify([...collapsed])); rerender(); }
-    else if (q("[data-add]")) { const v = main.querySelector("#qadd").value.trim(); if (!v) return; const p = main.querySelector("#qproj").value || null; lastGroup = p ?? ""; const r = await sb.rpc("owner_add_task", { p_title: v, p_project: p }); if (r.error) err(r.error); else rerender(); }
+    else if (q("[data-fold]")) { const k = q("[data-fold]").dataset.fold; collapsed.has(k) ? collapsed.delete(k) : collapsed.add(k); setPref("tcol", JSON.stringify([...collapsed])); rerender(); }
+    else if (q("[data-lockq]")) { quickPrivate = !quickPrivate; q("[data-lockq]").setAttribute("aria-pressed", String(quickPrivate)); }
+    else if (q("[data-add]")) { const v = main.querySelector("#qadd").value.trim(); if (!v) return; const r = await sb.rpc("owner_add_task", { p_title: v, p_project: null, p_private: quickPrivate }); if (r.error) err(r.error); else rerender(); }
     else if (q("[data-ind]") && sel) { const r = await sb.rpc(q("[data-ind]").dataset.ind === "in" ? "owner_indent_task" : "owner_outdent_task", { p_id: sel.id }); if (r.error) err(r.error); else rerender(); }
     else if (q("[data-up]") || q("[data-down]")) {
       const ids = flat(), i = ids.indexOf(sel.id), sibs = ids.filter((x) => { const t = all.find((y) => y.id === x); return (t.project_id ?? null) === (sel.project_id ?? null) && (t.parent_id ?? null) === (sel.parent_id ?? null); }), k = sibs.indexOf(sel.id);
@@ -366,8 +388,8 @@ export async function drawTasks(main) {
     else if (q("[data-priv]")) { const r = await sb.rpc("owner_update_task", { p_id: sel.id, p_changes: { private: !sel.private } }); if (r.error) err(r.error); else rerender(); }
     else if (q("[data-moveto]")) {
       const el = layer({ cls: "short" });
-      el.innerHTML = `<div class="phead"><h3>Move “${esc(sel.title)}”</h3><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>${groups.map((g) => `<button class="rowb" data-to="${g.id ?? ""}"><b>${esc(g.name)}</b></button>`).join("")}`;
-      el.onclick = (ev) => { const b = ev.target.closest("[data-to]"); if (!b) return; document.querySelector(".sheet:last-of-type")?.remove(); document.querySelector(".dim:last-of-type")?.remove(); doMove(sel.id, { project_id: b.dataset.to || null, parent_id: null }); };
+      el.innerHTML = `<div class="phead"><h3>Move “${esc(sel.title)}”</h3><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>${groups.map((g) => `<button class="rowb" data-to="${gk(g) ?? ""}"><b>${esc(g.name)}</b></button>`).join("")}`;
+      el.onclick = (ev) => { const b = ev.target.closest("[data-to]"); if (!b) return; document.querySelector(".sheet:last-of-type")?.remove(); document.querySelector(".dim:last-of-type")?.remove(); dropTo(sel, b.dataset.to); };
     }
   };
   main.onchange = (e) => { if (e.target.dataset.showdone !== undefined) { showDone = e.target.checked; rerender(); } };
@@ -390,7 +412,7 @@ export async function drawTasks(main) {
         const tt = all.find((x) => x.id === tgt.dataset.id), same = ids.slice(at + 1).find((x) => { const o = all.find((y) => y.id === x); return o && (o.project_id ?? null) === (tt.project_id ?? null) && (o.parent_id ?? null) === (tt.parent_id ?? null) && x !== id; });
         const to = { project_id: tt.project_id ?? null, parent_id: tt.parent_id ?? null }; const bef = after ? same : tgt.dataset.id; if (bef) to.before = bef;
         doMove(id, to);
-      } else { const g = tgt.closest(".grp"); doMove(id, { project_id: g?.dataset.gid || null, parent_id: null }); }
+      } else { const g = tgt.closest(".grp"); dropTo(all.find((x) => x.id === id), g?.dataset.gkey ?? ""); }
     };
     h.addEventListener("pointermove", mv); h.addEventListener("pointerup", up); h.addEventListener("pointercancel", up);
   }));
