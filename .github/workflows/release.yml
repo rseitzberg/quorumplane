@@ -45,7 +45,7 @@ jobs:
           version: 3.7.0
 
       - name: Link the personal project
-        run: supabase link --project-ref "$PROJECT_REF"
+        run: ./scripts/retry.sh supabase link --project-ref "$PROJECT_REF"
 
       - name: Back up before changing anything (encrypted, private bucket)
         run: |
@@ -63,7 +63,7 @@ jobs:
         run: supabase db push --remote --yes
 
       - name: Deploy the rules server
-        run: supabase functions deploy mcp --no-verify-jwt --use-api --yes
+        run: ./scripts/retry.sh supabase functions deploy mcp --no-verify-jwt --use-api --yes
 
       - name: Schedule the hourly review check
         continue-on-error: true
@@ -71,3 +71,14 @@ jobs:
           [[ "$PROJECT_REF" =~ ^[a-z0-9]{20}$ ]] || { echo "unexpected project ref"; exit 1; }
           sed "s/__REF__/$PROJECT_REF/" supabase/personal-setup.sql > personal-setup.sql
           supabase db query --remote --yes -f personal-setup.sql
+
+      - name: Check the owner is the one login (prints only true or false)
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          cat > owner-check.sql <<'SQL'
+          select ((select count(*) from public.owners) = 1
+              and (select count(*) from auth.users) = 1
+              and exists (select 1 from public.owners o join auth.users u on u.id = o.user_id)) as owner_is_the_one_login;
+          SQL
+          supabase db query --remote --yes -f owner-check.sql
