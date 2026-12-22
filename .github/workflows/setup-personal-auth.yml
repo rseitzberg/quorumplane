@@ -42,7 +42,7 @@ jobs:
       - name: Make your one login the owner
         run: |
           set -euo pipefail
-          supabase link --project-ref "$PROJECT_REF" > /dev/null
+          ./scripts/retry.sh supabase link --project-ref "$PROJECT_REF" > /dev/null
           cat > owner.sql <<'SQL'
           do $$
           declare n integer;

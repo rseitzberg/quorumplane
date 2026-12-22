@@ -45,6 +45,14 @@ platform, role, lane, unattended, caps) and `pause_bot`. Every use is logged. It
 another chief of staff, approve proposals or touch tasks. The first chief of staff is set once
 in the SQL editor: `update public.bots set role = 'chief_of_staff' where name = '<its name>';`
 
+**Always-current tools.** Three permanent tools work even when a platform keeps an old tool menu:
+`list_actions` (every current action with its inputs and whether it reads or changes), `read_action` and
+`change_action` (run an action by name; they refuse the wrong kind, so a platform's confirmation prompt still means
+something). They use the same role, lane, private, recovery, paused and logging checks as the named tools, and
+`my_brief` returns `tools_version` plus a one-line pointer to them. The server cannot push a "tools changed" signal
+(it holds no connection), so bots notice through `my_brief`. If a platform still hides new named tools, they remain
+reachable through these three. Only one chief of staff can be active at a time; a paused standby is allowed.
+
 **Tool lists are cached.** Every bot is offered the same tool list; the server enforces the role when a tool is
 called. A platform that connected before a tool existed keeps its old list until the connector is refreshed
 (remove the connector and add it again, or use the platform's refresh). `list_projects` returns project names
@@ -71,3 +79,19 @@ retry twice and the outcome is logged as a `ping` event. Only that short descrip
 Setup, per project: save `GROK_WEBHOOK_URL` and `GROK_WEBHOOK_KEY` as secrets of the GitHub
 environment (`demo` or `personal`), then run the "Connect the chief of staff ping" workflow.
 The values are never printed or put in the repo.
+
+## Why a bot's sign-in can end, and what keeps it alive
+
+A bot's connection is a session of the owner's Supabase account that belongs to the bot's client. It renews itself with a
+refresh token. Three things can end it early, found while chasing a Claude connector that asked to be reconnected:
+
+1. **A global sign-out.** `supabase.auth.signOut()` with no options signs the owner out of EVERY session, including every
+   bot's. The app now signs out this device only (`signOut({ scope: "local" })`), and `scripts/test-oauth.mjs` fails if
+   that changes. Never use a global sign-out, and never "sign out everywhere" in the Supabase dashboard, unless you mean to
+   reconnect every bot.
+2. **Two refreshes at once.** Claude sometimes starts several requests together and refreshes with the same token twice.
+   Supabase accepts both inside the reuse interval (`refresh_token_reuse_interval`, 10 seconds by default; the test checks two
+   at once). Reported client behavior that can still break servers that rotate tokens strictly:
+   [claude-ai-mcp issue 1194](https://github.com/anthropics/claude-ai-mcp/issues/1194) (a user report, unconfirmed by Anthropic).
+3. **Session limits.** The paid "time-box" and "inactivity timeout" session settings, if turned on, end bot sessions too. Leave them off.
+

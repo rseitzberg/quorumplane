@@ -10,7 +10,7 @@ treat the table as confirmed.
 | Platform | How it connects | Last checked |
 | --- | --- | --- |
 | Claude | Custom connector with the server URL, OAuth with dynamic client registration. **Tested: works end to end on the demo (2026-12-21).** Static header auth is beta for a limited set of organizations only | 2026-12-21 |
-| ChatGPT | chatgpt.com/plugins, plus, **Add custom MCP server**, enter the URL, choose OAuth. Supports DCR and Client ID Metadata Documents, streaming HTTP and SSE. Write tools ask for confirmation unless marked read-only. Plans and regions are not stated in the docs. **Untested** | 2026-12-21 |
+| ChatGPT | chatgpt.com/plugins, plus, **Add custom MCP server**, enter the URL, choose OAuth. Supports DCR and Client ID Metadata Documents, streaming HTTP and SSE. Write tools ask for confirmation unless marked read-only. Plans: OpenAI's help page says custom MCP with write tools is for Business and Enterprise/Edu, and Pro gets read/fetch only; a third-party guide says developer mode is on Plus too (**disputed**). Free has no custom MCP. **Untested** | 2026-12-21 |
 | Gemini | gemini.google.com on a computer, Settings, Connected Apps, Add a custom app, enter the URL (DCR needed, else enter credentials). US only, 18+, personal Google account, English only, web app to set up and then also works on mobile. Forum reports of OAuth stopping after the callback exist. **Untested** | 2026-12-21 |
 | Grok | grok.com/connectors, New Connector, Custom, enter the URL. The page does not say which auth methods are supported. Server must be public. **Untested** | 2026-12-21 |
 
@@ -29,3 +29,23 @@ real test before this table is trusted.
   does**. Grok Bot added the custom connector from the URL alone, Robert signed in once, and a
   `my_brief` call returned the new bot's real brief ("OAuth bot ...", role worker, no lane). No
   Client ID or token was entered.
+
+## Capability table
+
+What each bot or chat says it can do is kept in the app (Bots, Capabilities) from reports made with the prompt in
+`docs/CAPABILITY_PROMPT.md`. Reports are claims, not facts: each item is marked claimed, documented (has a vendor
+link), unsure, disputed (a vendor page or test says otherwise) or proven (a done test task). Higher plans are stored apart
+and never count for routing. Real reports stay in Robert's own setup, never in this repository.
+
+## Grok Bot: approval rule (add before the personal go-live)
+
+Grok Bot decides which actions need Robert's approval through Auto Review and "Ask first" custom rules (Grok's
+documentation: docs.grok.com/grok-bot/approvals-security-and-privacy, not re-checked by this repository). The Quorumplane
+rules server limits only what Grok does inside Quorumplane. Gmail, Calendar, Drive and phone actions are outside it, so
+add this under Custom rules as an "Ask first" rule:
+
+> Ask me first before spending or moving money, sending any message or email as me or calling anyone, permanently deleting anything, sharing files, or changing passwords, permissions or account settings.
+
+Also keep Auto Review on, and do not save a payment card in Grok's Vault. A bot can still do everything the rules server allows, including the
+chief of staff's full access with its holdbacks (approving its own proposals, money, passwords, recovery).
+

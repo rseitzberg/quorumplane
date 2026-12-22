@@ -249,7 +249,7 @@ async function drawView() {
       if (error) alert(error.message); else draw(); };
   } else if (view === "bots") {
     const r = await sb.from("bots").select("id,name,platform,role,paused,last_seen,doing_cap,lane_projects").order("name");
-    if (r.error || !r.data.length) return (main.innerHTML = `<p class="mut">Bots are visible after you sign in as the owner.</p>`);
+    if (r.error || !r.data.length) { main.innerHTML = `<p class="mut">Bots are visible after you sign in as the owner.</p>`; return drawCapabilities(main); }
     const [held, pj] = await Promise.all([sb.from("tasks").select("claimed_by").eq("status", "doing"), sb.from("projects").select("id,name").order("name")]);
     const n = {}; (held.data ?? []).forEach((t) => (n[t.claimed_by] = (n[t.claimed_by] ?? 0) + 1));
     const pname = Object.fromEntries((pj.data ?? []).map((p) => [p.id, p.name]));
@@ -265,6 +265,7 @@ async function drawView() {
       if (d.role) save(d.role, { role: e.target.value });
       if (d.lane) save(d.lane, { lane_projects: [...main.querySelectorAll(`input[data-lane="${d.lane}"]:checked`)].map((i) => i.value) }); };
     main.onclick = (e) => { const d = e.target.dataset; if (d.pause) save(d.pause, { paused: d.to === "true" }); };
+    drawCapabilities(main);
   } else if (view === "dashboards") {
     const since = new Date(Date.now() - 14 * 864e5).toISOString();
     const [tk, ev, sp] = await Promise.all([
@@ -317,7 +318,7 @@ async function auth() {
   if (session) {
     $("who").textContent = session.user.email;
     $("login").innerHTML = `<button id="out">Sign out</button>`;
-    $("out").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+    $("out").onclick = async () => { await sb.auth.signOut({ scope: "local" }); location.reload(); };
   } else {
     $("nav").innerHTML = ""; document.body.classList.add("signedout");
     $("main").innerHTML = `<div id="signin"><img src="icons/icon-192.png" alt="Quorumplane" width="96" height="96">
@@ -336,3 +337,43 @@ async function auth() {
   nav(); draw();
   if (!DEMO && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 })();
+
+// ---- Capabilities: what each bot or chat says it can do, as unconfirmed claims. Upgrades are shown apart.
+const STATUS = { claimed: "claimed by the bot", documented: "documented (has a link)", unsure: "unsure", proven: "proven by a test task", disputed: "disputed" };
+const safeUrl = (u) => (/^https:\/\//.test(u ?? "") ? u : null);
+async function drawCapabilities(main) {
+  const box = document.createElement("div"); box.className = "cap"; main.appendChild(box);
+  const r = await sb.rpc("owner_capabilities");
+  if (r.error) return box.remove();
+  const { prompt, status, subjects } = r.data;
+  const due = (status ?? []).filter((x) => x.due);
+  const card = (c) => {
+    const st = (status ?? []).find((x) => x.subject === c.subject) ?? {};
+    const items = Object.values(c.items).map((it) => `<div class="row"><b>${esc(it.label)} <span class="badge ${esc(it.status)}">${esc(STATUS[it.status] ?? it.status)}</span></b>
+      <div class="val">${esc(it.value)}</div>${it.dispute ? `<div class="val"><b>Disputed by ${esc(it.dispute.by)}:</b> ${esc(it.dispute.note)}</div>${safeUrl(it.dispute.source) ? `<a href="${esc(it.dispute.source)}" target="_blank" rel="noopener noreferrer">${esc(it.dispute.source)}</a>` : ""}` : ""}${safeUrl(it.source) ? `<a href="${esc(it.source)}" target="_blank" rel="noopener noreferrer">${esc(it.source)}</a>` : ""}</div>`).join("");
+    const up = c.upgrade_options;
+    return `<details class="t"><summary><b>${esc(c.subject)}</b> <span class="mut">${esc(c.header?.platform ?? "")} ${esc(c.header?.model ?? "")} · ${esc(c.header?.plan ?? "plan not given")} · reported ${ago(c.filed_at)}</span>
+      ${st.due ? '<span class="badge due">report due</span>' : ""}</summary>
+      <p class="mut">These are claims from the bot or the chat, not confirmed facts. Only "proven" has been tested.</p>${items}
+      ${(c.changes ?? []).length ? `<h2>Changed since the last report</h2>${c.changes.map((x) => `<div class="row"><b>${esc(x.item)}</b><div class="val">was: ${esc(x.was ?? "not given")}\nnow: ${esc(x.now)}</div></div>`).join("")}` : ""}
+      ${up ? `<h2>Upgrade options (not in the current plan; never used for routing)</h2><div class="row"><div class="val">${esc(up.value)}</div>${safeUrl(up.source) ? `<a href="${esc(up.source)}" target="_blank" rel="noopener noreferrer">${esc(up.source)}</a>` : ""}</div>` : ""}</details>`;
+  };
+  box.innerHTML = `<h2>Capabilities</h2>
+    ${due.length ? `<p class="mut">Due for a report (30 days): ${due.map((x) => esc(x.subject)).join(", ")}</p>` : '<p class="mut">No reports are due.</p>'}
+    ${subjects.map(card).join("") || '<p class="mut">No reports yet. Copy the prompt below into a chat, then file its answer.</p>'}
+    <details class="t"><summary><b>Prompt to paste into any chat or platform</b></summary>
+      <textarea readonly id="cap_prompt">${esc(prompt)}</textarea><button id="cap_copy">Copy prompt</button> <span class="mut" id="cap_copied"></span></details>
+    <details class="t"><summary><b>File a pasted report</b></summary>
+      <input type="text" id="cap_subject" maxlength="80" placeholder="Name of the chat or bot, e.g. ChatGPT Plus chat" aria-label="Name of the chat or bot">
+      <textarea id="cap_text" placeholder="Paste the whole answer here, starting with CAPABILITY REPORT" aria-label="Pasted report"></textarea>
+      <button id="cap_file">File report</button> <span class="mut" id="cap_msg"></span></details>`;
+  box.querySelector("#cap_copy").onclick = async () => { const ta = box.querySelector("#cap_prompt"); ta.select();
+    try { await navigator.clipboard.writeText(prompt); } catch { document.execCommand("copy"); }
+    box.querySelector("#cap_copied").textContent = "Copied"; };
+  box.querySelector("#cap_file").onclick = async () => {
+    const msg = box.querySelector("#cap_msg"); msg.textContent = "Filing...";
+    const { data, error } = await sb.rpc("owner_file_capability_report", { p_subject: box.querySelector("#cap_subject").value, p_report: box.querySelector("#cap_text").value });
+    if (error) { msg.textContent = { report_not_recognised: "That does not look like the report. Paste the whole answer, starting with CAPABILITY REPORT.", subject_invalid: "Give the chat a name (not about recovery)." }[error.message] ?? error.message; return; }
+    msg.textContent = `Filed. ${data.items_read} items read.`; draw();
+  };
+}

@@ -33,13 +33,13 @@ jobs:
           version: 3.7.0
 
       - name: Link the demo project
-        run: supabase link --project-ref "$PROJECT_REF"
+        run: ./scripts/retry.sh supabase link --project-ref "$PROJECT_REF"
 
       - name: Apply new migrations
         run: supabase db push --remote --yes
 
       - name: Deploy the rules server
-        run: supabase functions deploy mcp --no-verify-jwt --use-api --yes
+        run: ./scripts/retry.sh supabase functions deploy mcp --no-verify-jwt --use-api --yes
 
       - name: Load fictional seed data (safe to repeat)
         run: supabase db query --remote --yes -f supabase/seed.sql

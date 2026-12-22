@@ -5,10 +5,10 @@ insert into public.projects (id, name, private) values
   ('dddddddd-0000-4000-8000-0000000000b1', 'pn-open', false),
   ('dddddddd-0000-4000-8000-0000000000b2', 'pn-secret', true),
   ('dddddddd-0000-4000-8000-0000000000b3', 'Personal - Recovery', false);
-insert into public.bots (id, name, platform, role, lane_projects) values
-  ('cccccccc-0000-4000-8000-0000000000b1', 'pn-worker', 'test', 'worker', array['dddddddd-0000-4000-8000-0000000000b1'::uuid]),
-  ('cccccccc-0000-4000-8000-0000000000b2', 'pn-chief', 'test', 'chief_of_staff', '{}'),
-  ('cccccccc-0000-4000-8000-0000000000b3', 'pn-chief2', 'test', 'chief_of_staff', '{}');
+insert into public.bots (id, name, platform, role, lane_projects, paused) values
+  ('cccccccc-0000-4000-8000-0000000000b1', 'pn-worker', 'test', 'worker', array['dddddddd-0000-4000-8000-0000000000b1'::uuid], false),
+  ('cccccccc-0000-4000-8000-0000000000b2', 'pn-chief', 'test', 'chief_of_staff', '{}', false),
+  ('cccccccc-0000-4000-8000-0000000000b3', 'pn-chief2', 'test', 'chief_of_staff', '{}', true);
 insert into public.tasks (id, project_id, title, status) values
   ('eeeeeeee-0000-4000-8000-0000000000b1', 'dddddddd-0000-4000-8000-0000000000b1', 'named task', 'next');
 

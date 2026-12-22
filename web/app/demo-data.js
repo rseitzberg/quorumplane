@@ -159,6 +159,49 @@ export function sampleData() {
   return { projects, bots, tasks, sprints, sprint_reports, proposals, entries, daily_briefs, events };
 }
 
+
+// Made-up capability reports for the sample bots (what each bot says it can do). Invented claims only.
+function sampleCapabilities() {
+  const L = { mcp: "Custom MCP servers", away: "Works while away", schedules: "Schedules", webhook: "Woken by a webhook", web: "Web search and browsing", code: "Code and GitHub",
+    files: "Files", memory: "Memory between chats", limits: "Usage limits", best: "Best kinds of tasks", handoff: "Tasks for another bot", quorum: "Quorumplane tools visible", privacy: "Data and privacy" };
+  const it = (key, status, value, source) => [key, { label: L[key], status, value, source: source ?? null }];
+  const sub = (subject, platform, model, plan, ageDays, rows, extra = {}) => ({ subject, header: { platform, model, plan }, filed_at: at(-ageDays), items: Object.fromEntries(rows), changes: [], upgrade_options: null, ...extra });
+  const subjects = [
+    sub("Juniper (chief of staff)", "Claude", "Sample model A", "Sample Team plan", 6, [
+      it("mcp", "proven", "Can add a connector by URL, signs in with OAuth. Reads and writes; each write is logged."),
+      it("away", "claimed", "Yes, through scheduled runs."), it("schedules", "claimed", "Daily at the shortest, set from the project."),
+      it("webhook", "unsure", "Not sure. The docs mention it for one product only."), it("web", "documented", "Search and browsing are on.", "https://example.com/docs/web"),
+      it("code", "claimed", "Can edit a repository and open pull requests."), it("memory", "claimed", "Remembers the project notes between chats."),
+      it("limits", "claimed", "Long runs are capped per day. Sample figure only."), it("best", "claimed", "Planning, briefs, reviewing other bots' work."),
+      it("handoff", "claimed", "Image generation goes to a different bot."), it("quorum", "proven", "All the chief of staff tools are visible."),
+    ], { upgrade_options: { value: "A higher sample plan would raise the daily run cap. Not used for routing.", source: "https://example.com/plans" } }),
+    sub("Pike (writer)", "ChatGPT", "Sample model B", "Sample Plus plan", 12, [
+      it("mcp", "documented", "Custom connectors are available on this plan, read and write.", "https://example.com/docs/connectors"),
+      it("away", "unsure", "Unsure whether it keeps working when the app is closed."), it("schedules", "claimed", "Daily and weekly tasks."),
+      it("web", "claimed", "Search is on."), it("files", "claimed", "Reads documents and spreadsheets; creates documents and images."),
+      it("best", "claimed", "Drafting, rewriting, posters and labels."), it("quorum", "proven", "Worker tools are visible."),
+      ["privacy", { label: L.privacy, status: "disputed", value: "Says chat content is not used for training by default.", source: null, dispute: { by: "Marlow", note: "The sample policy page says the opposite for this plan; needs a person to check.", source: "https://example.com/policy" } }],
+    ]),
+    sub("Marlow (reviewer)", "Claude", "Sample model A", "Sample Pro plan", 3, [
+      it("mcp", "proven", "Connected and tested with a real task."), it("code", "claimed", "Reads and reviews code and documents."),
+      it("best", "claimed", "Careful review against a checklist."), it("memory", "claimed", "Project notes only."), it("quorum", "proven", "Reviewer tools are visible."),
+    ], { changes: [{ item: "Schedules", was: "Not available", now: "Daily runs from the project" }] }),
+    sub("Tern (planner)", "Gemini", "Sample model C", "Sample Advanced plan", 41, [
+      it("mcp", "unsure", "Unsure. Connectors may be limited to a few vendors."), it("away", "claimed", "No; works only when open."),
+      it("web", "documented", "Search is on.", "https://example.com/docs/search"), it("files", "claimed", "Long documents and spreadsheets."),
+      it("best", "claimed", "Long planning documents and calendars."), it("quorum", "unsure", "Not sure the tools show up yet."),
+    ]),
+    sub("Fenn (scout)", "Grok", "Sample model D", "Sample Premium plan", 9, [
+      it("mcp", "claimed", "Can add a server by URL."), it("web", "documented", "Live search, including recent posts.", "https://example.com/docs/live"),
+      it("schedules", "claimed", "Recurring tasks."), it("webhook", "claimed", "Can be pinged, then reads the details itself."),
+      it("best", "claimed", "Fast research and short alerts."), it("quorum", "proven", "Scout tools are visible."),
+    ]),
+  ];
+  return { prompt: "CAPABILITY REPORT\n(Sample prompt. The real app shows the full questionnaire to paste into any chat.)", status: [
+    { subject: "Juniper (chief of staff)", due: false }, { subject: "Pike (writer)", due: false }, { subject: "Marlow (reviewer)", due: false },
+    { subject: "Tern (planner)", due: true }, { subject: "Fenn (scout)", due: false }], subjects };
+}
+
 // A tiny stand-in for the database client: the same calls the screens make, answered from the data
 // above. Every write is refused with a plain message, so nothing in the demo can be changed.
 export function demoClient() {
@@ -185,6 +228,7 @@ export function demoClient() {
   return {
     from: (t) => query(D[t] ?? []),
     rpc: async (fn) => fn === "is_owner" ? { data: true, error: null }
+      : fn === "owner_capabilities" ? { data: sampleCapabilities(), error: null }
       : fn === "owner_get_prefs" ? { data: null, error: { message: "demo" } }
       : { data: null, error: { message: "This is a read-only demo with sample data, so nothing can be changed here. In the real app, you would be signed in and this would work." } },
     auth: { getSession: async () => ({ data: { session: null } }) },

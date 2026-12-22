@@ -14,14 +14,23 @@ Steps marked **You** need the owner; everything else is done by workflows or by 
   (Settings, Rules, Rulesets: require a pull request and the "Database tests" check).
 
 ## Go-live
-1. **You**: release. GitHub, Releases, Draft a new release, new tag `v0.2.0`, target `main`, Publish. Then open the
-   "Release to personal project" run and approve the `personal` environment. It backs up, applies every migration,
-   deploys the rules server and schedules the hourly review check.
+1. **You**: release, from Safari on the phone (the GitHub app is not reliable for this; unconfirmed):
+   1. Open `https://github.com/rseitzberg/quorumplane/releases/new`.
+   2. Tap "Choose a tag", type `v0.2.0`, tap "Create new tag: v0.2.0 on publish". Target stays `main`.
+   3. Title `v0.2.0`, tap "Publish release".
+   4. Open the Actions tab, then the "Release to personal project" run. It shows "Waiting". Tap "Review deployments",
+      tick `personal`, tap "Approve and deploy".
+   5. Wait a few minutes for a green check. Steps you will see: Link project, Back up, Apply new migrations, Deploy the
+      rules server, Schedule the hourly review check. The backup goes to the private `backups` bucket.
 2. **You**: in the personal Supabase project, Authentication, Users, Add user, Create new user: your email and a long
    unique password, "Auto confirm" on. This is your login. (Passwords never go in chat.)
 3. **You**: GitHub, Actions, "Set up the personal project's sign-in", Run workflow, approve. It turns sign-ups off,
    sets the site URL, redirect list and OAuth server with dynamic registration and the consent page, makes your one
    login the owner, and checks that a logged-out visitor sees nothing.
+3b. **You**: in Grok Bot's settings, under Custom rules, add this "Ask first" rule: "Ask me first before spending or moving
+   money, sending any message or email as me or calling anyone, permanently deleting anything, sharing files, or changing
+   passwords, permissions or account settings." Keep Auto Review on and do not save a payment card in Vault. Do this before
+   Grok is connected to the personal project.
 4. **You**: GitHub, Actions, "Connect the chief of staff ping", target `personal`, `send_test` true, approve. Grok
    should send a notification to your phone.
 5. **Claude**: switches the app's default to the personal project (one small pull request, merged by Claude) and
@@ -50,7 +59,7 @@ fail safely (they stop and say why; none half-applies anything private).
 | "Connect the chief of staff ping" test answers HTTP 4xx | The webhook address or key saved in the environment is wrong | Copy them again from Grok's routine, replace both secrets, re-run |
 | Bot connector cannot finish signing in | The OAuth server is off or the consent path is wrong | Run the sign-in workflow again and read its settings output: `oauth_server` and `dynamic_registration` must be true and `consent_page` must be `/quorumplane/oauth/consent-personal.html`. The page itself must open at `https://rseitzberg.github.io/quorumplane/oauth/consent-personal.html` |
 | The hourly review check never fires | `pg_cron` or `pg_net` is not enabled on the project (the release step skips quietly) | Dashboard, Database, Extensions: enable both, then re-run the release step by re-running the workflow, or ignore it: nothing else depends on it |
-| Signed in but the app shows nothing | The app is still pointing at the demo project | Open `.../app/?project=personal` once; Claude switches the default after step 3 |
+| Signed in but the app shows nothing | The app is pointing at the demo project | The default is now the personal project; if you see demo data, open `.../app/?project=personal` |
 
 Not rebuilt by the backup: the login itself. `supabase db dump` leaves out Supabase's own user table, so after a
 restore into a new project you create your login again and re-run the sign-in workflow (it makes that login the owner).
