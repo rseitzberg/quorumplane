@@ -141,6 +141,7 @@ const WHY: Record<string, string> = {
   status_change_not_allowed_here: "this tool can set inbox, next, waiting, someday or dropped, and not from doing, review or done; those follow the claim and review paths",
   priority_must_be_0_to_3: "priority is a whole number from 0 (none) to 3 (high)",
   status_path_refused: "that status change is not allowed for your role on this path",
+  assigned_to_other: "the owner assigned this task to another bot",
   unknown_action: "no such action; call list_actions for the current list",
   use_change_action: "that action changes something; run it with change_action",
   use_read_action: "that action only reads; run it with read_action",
