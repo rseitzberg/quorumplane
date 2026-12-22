@@ -14,9 +14,14 @@ Steps marked **You** need the owner; everything else is done by workflows or by 
   (Settings, Rules, Rulesets: require a pull request and the "Database tests" check).
 
 ## Go-live
-1. **You**: release. GitHub, Releases, Draft a new release, new tag `v0.2.0`, target `main`, Publish. Then open the
-   "Release to personal project" run and approve the `personal` environment. It backs up, applies every migration,
-   deploys the rules server and schedules the hourly review check.
+1. **You**: release, from Safari on the phone (the GitHub app is not reliable for this; unconfirmed):
+   1. Open `https://github.com/rseitzberg/quorumplane/releases/new`.
+   2. Tap "Choose a tag", type `v0.2.0`, tap "Create new tag: v0.2.0 on publish". Target stays `main`.
+   3. Title `v0.2.0`, tap "Publish release".
+   4. Open the Actions tab, then the "Release to personal project" run. It shows "Waiting". Tap "Review deployments",
+      tick `personal`, tap "Approve and deploy".
+   5. Wait a few minutes for a green check. Steps you will see: Link project, Back up, Apply new migrations, Deploy the
+      rules server, Schedule the hourly review check. The backup goes to the private `backups` bucket.
 2. **You**: in the personal Supabase project, Authentication, Users, Add user, Create new user: your email and a long
    unique password, "Auto confirm" on. This is your login. (Passwords never go in chat.)
 3. **You**: GitHub, Actions, "Set up the personal project's sign-in", Run workflow, approve. It turns sign-ups off,
