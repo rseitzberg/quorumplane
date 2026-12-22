@@ -1,0 +1,44 @@
+name: Read the demo project's sign-in settings and refresh history (read only)
+
+# Changes nothing. Prints on/off values, time limits and COUNTS of token requests by endpoint, grant type and result
+# for the last 48 hours. No user ids, addresses or tokens are printed (this repository is public).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    environment: demo
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+    steps:
+      - name: Settings that decide how long a sign-in lasts
+        run: |
+          set -euo pipefail
+          [[ "$PROJECT_REF" =~ ^[a-z0-9]{20}$ ]] || { echo "unexpected project ref"; exit 1; }
+          curl -s "https://api.supabase.com/v1/projects/$PROJECT_REF/config/auth" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            | jq '{jwt_exp, refresh_token_rotation_enabled, security_refresh_token_reuse_interval, sessions_timebox, sessions_inactivity_timeout,
+                   sessions_single_per_user, oauth_server_enabled, dynamic_registration: .oauth_server_allow_dynamic_registration,
+                   disable_signup, rate_limit_token_refresh, mfa_max_enrolled_factors}'
+      - name: Token requests in the last two days, counted (no ids)
+        run: |
+          set -euo pipefail
+          for back in 0 1; do
+            end=$(date -u -d "$back day ago" +%Y-%m-%dT%H:%M:%SZ); start=$(date -u -d "$((back+1)) day ago" +%Y-%m-%dT%H:%M:%SZ)
+            echo "== window $start to $end"
+            sql='select event_message from auth_logs order by timestamp desc limit 1000'
+            curl -sG "https://api.supabase.com/v1/projects/$PROJECT_REF/analytics/endpoints/logs.all" \
+              -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" --data-urlencode "sql=$sql" \
+              --data-urlencode "iso_timestamp_start=$start" --data-urlencode "iso_timestamp_end=$end" > logs.json || true
+            jq -r 'if .error then "log query error: \(.error|tostring|.[0:200])" else
+              ([.result[]?.event_message | (fromjson? // {})]
+                | map(select(.path? != null and (.path | test("token|oauth|authorize|logout|signout"))))
+                | group_by([.path, (.grant_type // ""), (.status // 0 | tostring), (.error_code // "")])
+                | map("\(length)x path=\(.[0].path) grant=\(.[0].grant_type // "-") status=\(.[0].status // "-") error=\(.[0].error_code // "-")") | .[]) end' logs.json
+            echo "-- failure messages (ids removed)"
+            jq -r '[.result[]?.event_message | (fromjson? // {}) | select((.status? // 200) >= 400) | (.msg // .error // "") | gsub("[0-9a-f]{8}-[0-9a-f-]{27}"; "<id>") | .[0:160]] | group_by(.) | map("\(length)x \(.[0])") | .[]' logs.json 2>/dev/null | head -20 || true
+          done
