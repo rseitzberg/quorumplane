@@ -44,7 +44,7 @@ finished, say so and ask what is next.
 
 ## Waking a project (checked against Anthropic's docs, 2026-12-22)
 Work assigned to a project bot is only seen when that project runs. Options:
-1. **Check-ins on a schedule** (works today). A Claude scheduled task per project, whose prompt is the block above.
+1. **Check-ins on a schedule** (expected to work; not yet tested for a project bot). A Claude scheduled task per project, whose prompt is the block above.
    Suggested: the 3 focus projects hourly while awake, every other project once a day or only when Robert opens it.
    Confirmed in the docs: scheduled tasks run on a schedule you set in the cloud, count against subscription usage like
    interactive sessions, and have hourly run limits (100 scheduled runs an hour per account); they are in research
@@ -53,8 +53,9 @@ Work assigned to a project bot is only seen when that project runs. Options:
    to its own endpoint with a bearer token starts a run, with optional text such as "task X was assigned". Limits:
    30 fires an hour per task, 100 an hour per account. It is in research preview behind a beta header, and each task
    has its own secret token, so it needs one token per project (too many to paste for 28 projects; reasonable for the
-   3 focus projects). Unconfirmed: whether the projects you made in Claude (as opposed to Claude Code projects) can
-   own such a task.
+   3 focus projects). Likely, but not yet tested for a project bot: Claude projects made in the Claude app already own scheduled tasks
+   in at least one case, so a project owning one looks possible. Still unconfirmed:
+   that a scheduled run can use the Quorumplane connector and call `my_brief` as a project bot, and what an empty run costs.
 3. **When Robert opens the project**: no schedule, no cost; the project bot checks in at the start of a chat.
 
 Rough usage (an estimate, not measured): an empty check-in is one short session (start, `my_brief`, "nothing to do"),
