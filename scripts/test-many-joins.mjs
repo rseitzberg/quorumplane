@@ -27,7 +27,7 @@ sql(`delete from public.owners; insert into auth.users (id, instance_id, aud, ro
   insert into public.bots (name, platform, role, lane_projects, token_hash, oauth_client_id) values
     ('many-claude', 'claude', 'worker', '{}', encode(extensions.digest('many-token', 'sha256'), 'hex'), 'many-client');`);
 const T = "many-token";
-const names = Array.from({ length: COUNT }, (_, i) => `Dry Run Project ${String.fromCharCode(65 + i)}`);
+const names = Array.from({ length: COUNT }, (_, i) => `Dry Run Project ${String(i + 1).padStart(2, "0")}`);
 const brief = (nm) => `Purpose: marker ${nm.replace(/ /g, "-")}-only.\n` + "Project rule: made-up text for a dry run. ".repeat(60);
 
 // 1. all projects ask to join at the same moment
