@@ -55,7 +55,7 @@ reachable through these three. Only one chief of staff can be active at a time; 
 
 **Tool lists are cached.** Every bot is offered the same tool list; the server enforces the role when a tool is
 called. A platform that connected before a tool existed keeps its old list until the connector is refreshed
-(remove the connector and add it again, or use the platform's refresh). `list_projects` returns project names
+(use the platform's refresh, or call the new tool through `change_action`, which every bot has. Do not remove the connector and add it again: that registers a new connection bot and cuts off the project bots of the old one). `list_projects` returns project names
 (never private or recovery); `list_tasks` and `my_brief` tasks carry the project name. Refusals name the reason,
 for example `only_owner_makes_chief_of_staff`.
 

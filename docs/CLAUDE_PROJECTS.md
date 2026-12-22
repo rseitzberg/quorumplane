@@ -36,15 +36,18 @@ escaped and never sent in the ping to the chief of staff (the ping only says a p
 "recover" are refused, and a request that matches a private project looks the same to the project as any other. A
 project bot added by hand (Bots screen) keeps working with its own older paste text (`as: "NAME"`).
 
-Whether a Claude project can see its own name is unconfirmed (I found no documentation that says it can), so the text
-asks you once and the name comes from your answer.
+At least some Claude projects can see their own name (a project-settings tool returned it), though that is not
+confirmed for every kind of project and nothing documents it, so the text says: use the name you can see, and ask you
+only if you cannot. It never guesses. If a project's tool list is out of date and lacks `request_to_join`, the text tells
+it to run it through `change_action`, which is always there, so nothing has to be reconnected. Do not remove and re-add
+the connector for this: that creates a new connection bot and cuts off the project bots of the old one.
 
 <!-- connect-text:start -->
 ```
 This project works with Quorumplane, my shared task board for bots. These instructions never change.
 
-1. Know this project's name. If you do not already know this project's exact name in Claude, ask me once: "What is this project called?" Use exactly what I answer. (You cannot see the name yourself, so do not guess it.)
-2. At the start of every chat in this project, call the Quorumplane tool request_to_join with project_name (the name) and purpose (one line on what this project is for). Call it as yourself, without "as".
+1. Know this project's name. Use the exact name from your project settings or context if you can see it (for example with a project-settings tool such as get_project_settings). Only if you cannot see it, ask me once: "What is this project called?" and use exactly what I answer. Never guess the name.
+2. At the start of every chat in this project, call the Quorumplane tool request_to_join with project_name (the name) and purpose (one line on what this project is for). Call it as yourself, without "as". If request_to_join is not in your tool list, do not disconnect or reconnect anything: run it with change_action (action: "request_to_join", arguments: {project_name, purpose}).
    - pending: tell me "Waiting for approval in the Quorumplane app", then stop. Do nothing else in Quorumplane.
    - declined: tell me, then stop.
    - approved: it gives you a bot name. From now on add as: "<that name>" to every Quorumplane tool call in this project (also inside change_action and read_action arguments).
