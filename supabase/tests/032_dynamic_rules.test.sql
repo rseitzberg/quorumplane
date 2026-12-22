@@ -39,10 +39,10 @@ select ok((select body from public.rule_history where key = 'role:worker' order 
 select throws_ok($$select public.propose_rule('cccccccc-0000-4000-8000-0000000000b1', 'project:dddddddd-0000-4000-8000-0000000000b2', 'x', 'because of things')$$, 'P0001', 'out_of_lane', 'not for a project outside its lane');
 select throws_ok($$select public.propose_rule('cccccccc-0000-4000-8000-0000000000b1', 'role:everyone', 'x', 'because of things')$$, 'P0001', 'invalid_rule_key', 'not for an invented key');
 select throws_ok($$select public.propose_rule('cccccccc-0000-4000-8000-0000000000b1', 'general', 'x', 'no')$$, 'P0001', 'note_required', 'a reason is required');
-select throws_ok($$select public.owner_decide_rule((select id from public.rule_proposals limit 1), 'approve')$$, 'P0001', 'not_owner', 'only the owner decides');
+select throws_ok($$select public.owner_decide_rule((select id from public.rule_proposals where bot <> 'quorumplane update' limit 1), 'approve')$$, 'P0001', 'not_owner', 'only the owner decides');
 select set_config('request.jwt.claims', '{"sub":"eeeeeeee-0000-4000-8000-0000000000a4","role":"authenticated"}', true);
 set local role authenticated;
-select is((public.owner_decide_rule((select id from public.rule_proposals limit 1), 'approve', 'Add: always cite sources (edited).')->>'status'), 'approved', 'the owner approves, with edits');
+select is((public.owner_decide_rule((select id from public.rule_proposals where bot <> 'quorumplane update' limit 1), 'approve', 'Add: always cite sources (edited).')->>'status'), 'approved', 'the owner approves, with edits');
 select is((select changed_by from public.rule_history where key = 'role:worker' order by version desc limit 1), 'owner (proposed by rl-worker)', 'history says who proposed it');
 select is((public.owner_restore_rule('role:worker', 3)->>'version')::int, 5, 'rolling back makes a new version');
 select is((select body from public.rule_history where key = 'role:worker' order by version desc limit 1), 'Worker rules changed.', 'with the old text');

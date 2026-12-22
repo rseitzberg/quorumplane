@@ -77,5 +77,6 @@ The owner's name is filled in at setup. These are the starting rules.
     fetched with `get_rules` whenever `my_brief` shows a new `rules_version`. They are versioned, and only the owner
     changes them in the app (a bot can `propose_rule`). The defaults for the first three kinds are in `docs/rules/`,
     which this rulebook explains; the owner's edits are never overwritten by a later release.
+23. Usage is counted and a runaway bot is stopped: the chief asks the owner before pausing, the server stops a bot past a high hourly limit, and only the owner changes limits (docs/USAGE.md).
 
 The rules server enforces these in code in Phase 2; this document explains why.
