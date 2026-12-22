@@ -1,0 +1,244 @@
+// Signed-in screen test: drives the real app (web/app) in a browser with touch events against a local Supabase stack
+// and checks in the database that each change was saved. Run after `supabase start` and `supabase db reset`:
+//   API_URL=... PUBLISHABLE_KEY=... SECRET_KEY=... node scripts/test-ui.mjs
+// The app is pointed at the local stack by rewriting its requests, so no config changes are needed.
+import { chromium, devices } from "playwright";
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+
+const API = process.env.API_URL ?? "http://127.0.0.1:54321", PK = process.env.PUBLISHABLE_KEY, SK = process.env.SECRET_KEY;
+if (!PK || !SK) throw new Error("set PUBLISHABLE_KEY and SECRET_KEY (supabase status -o env)");
+const HOST = "https://grwryedteipeouqeiqho.supabase.co";   // the personal project the app talks to by default
+const OLD_DB = process.env.OLD_DB === "1";                  // run against a database without the redesign functions: only the classic screens are expected
+const SHOTS = process.env.SHOTS_DIR;
+
+const fails = [];
+const check = (name, ok, extra = "") => { console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : " " + extra}`); if (!ok) fails.push(name); };
+const sk = { apikey: SK, Authorization: `Bearer ${SK}`, "Content-Type": "application/json" };
+const rest = async (p, method = "GET", body, prefer = "return=representation") => {
+  const r = await fetch(`${API}/rest/v1/${p}`, { method, headers: { ...sk, Prefer: prefer }, body: body ? JSON.stringify(body) : undefined });
+  const t = await r.text(); if (!r.ok) throw new Error(`${method} ${p}: ${r.status} ${t}`); return t ? JSON.parse(t) : null;
+};
+const rpcAs = (fn, args) => fetch(`${API}/rest/v1/rpc/${fn}`, { method: "POST", headers: sk, body: JSON.stringify(args) }).then((r) => r.json());
+
+// ---- static server for web/ ----
+const root = path.resolve("web");
+const server = http.createServer((q, s) => {
+  let f = path.join(root, decodeURIComponent(q.url.split("?")[0])); if (f.endsWith("/")) f += "index.html";
+  fs.readFile(f, (e, d) => { if (e) { s.writeHead(404); return s.end(); } s.writeHead(200, { "Content-Type": { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".txt": "text/plain" }[path.extname(f)] ?? "application/octet-stream" }); s.end(d); });
+}).listen(0);
+const BASE = `http://127.0.0.1:${server.address().port}/app/index.html`;
+
+// ---- an owner, and some data ----
+const email = `owner${Date.now()}@example.test`, password = "test-pass-12345";
+const u = await (await fetch(`${API}/auth/v1/admin/users`, { method: "POST", headers: sk, body: JSON.stringify({ email, password, email_confirm: true }) })).json();
+await rest("owners", "POST", { user_id: u.id });
+const session = await (await fetch(`${API}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: PK, "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) })).json();
+const db = async (table, q) => rest(`${table}?${q}`);
+
+// ---- browser ----
+const browser = await chromium.launch();
+async function open(device, hash = "") {
+  const ctx = await browser.newContext(device);
+  await ctx.addInitScript(([k, v]) => localStorage.setItem(k, v), ["sb-grwryedteipeouqeiqho-auth-token", JSON.stringify(session)]);
+  await ctx.route(`${HOST}/**`, async (route) => {
+    const r = route.request(), url = new URL(r.url());
+    try { const resp = await route.fetch({ url: API + url.pathname + url.search, headers: { ...r.headers(), apikey: PK } }); await route.fulfill({ response: resp }); } catch { await route.abort(); }
+  });
+  const page = await ctx.newPage(); page.errors = [];
+  page.on("pageerror", (e) => page.errors.push(e.message));
+  page.on("dialog", async (d) => { page.errors.push("dialog: " + d.message()); await d.dismiss(); });
+  await page.goto(BASE + hash); await page.waitForSelector("#main", { timeout: 15000 }); await page.waitForTimeout(800);
+  return page;
+}
+const settle = (p) => p.waitForTimeout(700);
+async function touchDrag(page, handle, targetSel, where = 0.5) {
+  const cdp = await page.context().newCDPSession(page);
+  await handle.evaluate((e) => { e.scrollIntoView({ block: "start" }); scrollBy(0, -140); }); await page.waitForTimeout(200);
+  const a = await handle.boundingBox(), vp = page.viewportSize(), t = page.locator(targetSel).first();
+  const x = a.x + a.width / 2, y = a.y + a.height / 2, touch = (type, px, py) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: px, y: py }] });
+  await touch("touchStart", x, y);
+  let cy = y;
+  const safe = async () => { const r = await t.boundingBox(); return r && r.y > 100 && r.y + r.height < vp.height - 160; };
+  if (!(await safe())) {   // hold the finger near the bottom edge: the page scrolls until the target is in reach
+    for (let i = 1; i <= 6; i++) { cy = y + (vp.height - 60 - y) * i / 6; await touch("touchMove", x, cy); }
+    for (let i = 0; i < 80 && !(await safe()); i++) await page.waitForTimeout(100);
+  }
+  const b = await t.boundingBox(), tx = b.x + 40, ty = b.y + b.height * where;
+  for (let i = 1; i <= 8; i++) await touch("touchMove", x + (tx - x) * i / 8, cy + (ty - cy) * i / 8);
+  await touch("touchEnd");
+  await settle(page);
+}
+const shot = (p, n) => SHOTS && p.screenshot({ path: path.join(SHOTS, n + ".png") });
+
+for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...devices["iPad (gen 7)"], viewport: { width: 1180, height: 820 } }]]) {
+  console.log(`\n== ${dname} ==`);
+  const pre = `${dname}: `;
+  if (OLD_DB) {
+    await rest("projects", "POST", [{ name: `Work - Launch site ${dname}`, state: "open" }]);
+    await rest("bots", "POST", [{ name: `writer-${dname}`, platform: "chatgpt", role: "worker" }]);
+    await rest("proposals", "POST", { bot: "writer", title: `Buy the domain ${dname}`, body: "12 a year", kind: "purchase" });
+    const p = await open(device, "#projects");
+    { const tx = await p.locator("main").innerText(); check(pre + "classic Projects screen draws on an old database", tx.toLowerCase().includes(`work - launch site ${dname}`), tx.slice(-400) + p.errors.join()); }
+    await p.goto(BASE + "#bots"); await p.waitForTimeout(800); await p.reload(); await p.waitForTimeout(900);
+    check(pre + "classic Bots screen draws on an old database", (await p.locator("main table").count()) > 0, p.errors.join());
+    await p.goto(BASE + "#tasks"); await p.reload(); await p.waitForTimeout(900);
+    check(pre + "classic Tasks screen draws on an old database", (await p.locator("main").innerText()).length > 20 && !(await p.locator("main").innerText()).includes("Could not"), p.errors.join());
+    await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(900);
+    check(pre + "Today draws on an old database and the proposal opens", (await p.locator("main").innerText()).includes("Decide") && (await p.locator("main .row2", { hasText: "Buy the domain" }).count()) > 0, p.errors.join());
+    check(pre + "no script errors", p.errors.length === 0, p.errors.join(" | "));
+    await p.context().close(); continue;
+  }
+  const [hv, wk, hl] = await rest("projects", "POST", [{ name: `Home - HVAC notebook ${dname}`, state: "focus" }, { name: `Work - Launch site ${dname}`, state: "open" }, { name: `Health - Sleep plan ${dname}`, state: "open" }]);
+  const bn = `writer-${dname}`, [bot] = await rest("bots", "POST", [{ name: bn, platform: "chatgpt", role: "worker", lane_projects: [wk.id], token_hash: `test-${dname}` }]);
+  await rest("proposals", "POST", { bot: bn, title: `Buy the domain ${dname}`, body: "12 a year", kind: "purchase" });
+  const [rv] = await rest("tasks", "POST", { project_id: wk.id, title: `Draft pricing page ${dname}`, level: "project", status: "review", claimed_by: bn });
+  let p = await open(device, "#tasks");
+  check(pre + "Tasks lists every project, including HVAC notebook", (await p.locator(".gh").allInnerTexts()).some((t) => t.includes(`Home - HVAC notebook ${dname}`)));
+  // add three tasks to HVAC
+  for (const title of [`Replace filter ${dname}`, `Call installer ${dname}`, `Order parts ${dname}`]) {
+    await p.selectOption("#qproj", hv.id); await p.fill("#qadd", title); await p.tap("[data-add]"); await settle(p);
+  }
+  let rows = await db("tasks", `project_id=eq.${hv.id}&order=sort_order`);
+  check(pre + "add saves three tasks in order", rows.map((r) => r.title).join() === `Replace filter ${dname},Call installer ${dname},Order parts ${dname}`, JSON.stringify(rows.map((r) => r.title)));
+  await p.reload(); await p.waitForTimeout(900);
+  check(pre + "added tasks are still there after reload", (await p.locator(".tk").allInnerTexts()).join().includes(`Order parts ${dname}`));
+  // complete
+  await p.locator(".tk", { hasText: `Replace filter ${dname}` }).locator("[data-check]").tap(); await settle(p);
+  rows = await db("tasks", `title=eq.Replace filter ${dname}`);
+  check(pre + "complete saves", rows[0].status === "done", rows[0].status);
+  await p.reload(); await p.waitForTimeout(900);
+  check(pre + "done task is hidden after reload", !(await p.locator("main").innerText()).includes(`Replace filter ${dname}`));
+  // edit in the sheet
+  await p.locator(".tk", { hasText: `Call installer ${dname}` }).locator("[data-detail]").tap(); await p.waitForSelector(".sheet [data-f=title]");
+  await p.fill(".sheet [data-f=title]", `Call two installers ${dname}`); await p.locator(".sheet [data-f=title]").blur();
+  await p.fill(".sheet [data-f=details]", "Ask about 2-stage units"); await p.locator(".sheet [data-f=details]").blur(); await settle(p);
+  await p.fill(".sheet [data-f=due]", "2027-01-05"); await p.locator(".sheet [data-f=due]").blur(); await settle(p);
+  rows = await db("tasks", `title=eq.Call two installers ${dname}`);
+  check(pre + "edit title, notes and due date save", rows.length === 1 && rows[0].details === "Ask about 2-stage units" && rows[0].due === "2027-01-05", JSON.stringify(rows));
+  await shot(p, `${dname}-task-sheet`);
+  // private on and off
+  await p.tap(".sheet [data-f=private]"); await settle(p);
+  rows = await db("tasks", `title=eq.Call two installers ${dname}`); check(pre + "make private saves", rows[0].private === true);
+  await p.tap(".sheet [data-f=private]"); await settle(p);
+  rows = await db("tasks", `title=eq.Call two installers ${dname}`); check(pre + "undo private saves", rows[0].private === false);
+  // subtask from the sheet
+  await p.fill(".sheet [data-newsub]", `Get a second quote ${dname}`); await p.tap(".sheet [data-addsub]"); await settle(p);
+  rows = await db("tasks", `title=eq.Get a second quote ${dname}`);
+  const par = await db("tasks", `title=eq.Call two installers ${dname}`);
+  check(pre + "add subtask saves under its parent", rows.length === 1 && rows[0].parent_id === par[0].id, JSON.stringify(rows));
+  await p.keyboard.press("Escape"); await p.evaluate(() => document.querySelectorAll(".sheet,.dim").forEach((n) => n.remove()));
+  await p.reload(); await p.waitForTimeout(900);
+  // indent and outdent
+  await p.locator(".tk", { hasText: `Order parts ${dname}` }).locator("[data-select]").tap(); await settle(p);
+  await p.tap("[data-ind=in]"); await settle(p);
+  rows = await db("tasks", `title=eq.Order parts ${dname}`); check(pre + "indent makes it a subtask of the task above", rows[0].parent_id === par[0].id, JSON.stringify(rows[0]));
+  await p.reload(); await p.waitForTimeout(900);
+  await p.locator(".tk", { hasText: `Order parts ${dname}` }).locator("[data-select]").tap(); await settle(p);
+  await p.tap("[data-ind=out]"); await settle(p);
+  rows = await db("tasks", `title=eq.Order parts ${dname}`); check(pre + "outdent saves", rows[0].parent_id === null, JSON.stringify(rows[0]));
+  // reorder: move up
+  await p.reload(); await p.waitForTimeout(900);
+  await p.locator(".tk", { hasText: `Order parts ${dname}` }).locator("[data-select]").tap(); await settle(p);
+  await p.tap("[data-up]"); await settle(p);
+  rows = await db("tasks", `project_id=eq.${hv.id}&parent_id=is.null&status=neq.done&order=sort_order`);
+  check(pre + "move up saves the new order", rows.map((r) => r.title).join() === `Order parts ${dname},Call two installers ${dname}`, rows.map((r) => r.title).join());
+  // touch drag onto another project's heading
+  await p.reload(); await p.waitForTimeout(900); await shot(p, `${dname}-tasks`);
+  const h = p.locator(".tk", { hasText: `Order parts ${dname}` }).locator("[data-drag]");
+  await touchDrag(p, h, `.gh[data-fold="${wk.id}"]`);
+  rows = await db("tasks", `title=eq.Order parts ${dname}`); check(pre + "touch drag onto a project heading moves it there", rows[0].project_id === wk.id, JSON.stringify(rows[0]));
+  // drag to reorder within a group
+  await p.reload(); await p.waitForTimeout(900);
+  await p.selectOption("#qproj", wk.id); await p.fill("#qadd", `Write launch email ${dname}`); await p.tap("[data-add]"); await settle(p);
+  const h2 = p.locator(".tk", { hasText: `Write launch email ${dname}` }).locator("[data-drag]");
+  await touchDrag(p, h2, `.tk:has-text("Order parts ${dname}")`, 0.2);
+  rows = await db("tasks", `project_id=eq.${wk.id}&level=eq.personal&order=sort_order`);
+  check(pre + "touch drag above another row reorders", rows.map((r) => r.title).join() === `Write launch email ${dname},Order parts ${dname}`, rows.map((r) => r.title).join());
+  // move to… without dragging
+  await p.reload(); await p.waitForTimeout(900);
+  await p.locator(".tk", { hasText: `Write launch email ${dname}` }).locator("[data-select]").tap(); await settle(p);
+  await p.tap("[data-moveto]"); await p.waitForSelector(".sheet [data-to]");
+  await p.locator(`.sheet [data-to="${hl.id}"]`).tap(); await settle(p);
+  rows = await db("tasks", `title=eq.Write launch email ${dname}`); check(pre + "Move to… saves", rows[0].project_id === hl.id, JSON.stringify(rows[0]));
+  // assign to a bot (task in Work project, bot has Work in its lane)
+  await p.reload(); await p.waitForTimeout(900);
+  await p.locator(".tk", { hasText: `Order parts ${dname}` }).locator("[data-detail]").tap(); await p.waitForSelector(".sheet [data-who]");
+  await p.tap('.sheet [data-who="bot"]'); await p.selectOption(".sheet [data-assign]", bot.id); await settle(p);
+  rows = await db("tasks", `title=eq.Order parts ${dname}`); check(pre + "assign to a bot saves", rows[0].assigned_to === bn, JSON.stringify(rows[0]));
+  await p.evaluate(() => document.querySelectorAll(".sheet,.dim").forEach((n) => n.remove()));
+
+  // ---- projects: sheet, full page, direct links ----
+  await p.goto(BASE + "#projects"); await p.reload(); await p.waitForTimeout(900);
+  await p.locator(".pcard", { hasText: `Work - Launch site ${dname}` }).tap(); await p.waitForSelector(".sheet[data-route] .phead");
+  check(pre + "project opens as a sheet", (await p.locator(".sheet[data-route] .phead").innerText()).includes(`Work - Launch site ${dname}`) && p.url().includes("#projects/" + wk.id));
+  await p.tap('.sheet [data-tab="breakdown"]'); await settle(p);
+  check(pre + "breakdown tab lists the project's tasks", (await p.locator(".sheet .pbody").innerText()).includes(`Draft pricing page ${dname}`));
+  await shot(p, `${dname}-project-sheet`);
+  await p.tap(".sheet [data-expand]"); await p.waitForSelector("#pp .phead"); await settle(p);
+  check(pre + "sheet expands to the full page with the same tab", p.url().endsWith(`#projects/${wk.id}/full/breakdown`) && (await p.locator(".sheet").count()) === 0);
+  await shot(p, `${dname}-project-page`);
+  await p.tap('#pp [data-tab="board"]'); await settle(p);
+  check(pre + "board shows a review column with the task", (await p.locator("#pp .kcol", { hasText: "Review" }).innerText()).includes(`Draft pricing page ${dname}`));
+  await p.goBack(); await settle(p);
+  check(pre + "back button leaves the page", !p.url().includes("/full/"), p.url());
+  await p.goto(BASE + `#projects/${wk.id}/full/activity`); await p.reload(); await p.waitForSelector("#pp .phead");
+  check(pre + "direct link to a full page tab works", (await p.locator("#pp .phead").innerText()).includes(`Work - Launch site ${dname}`));
+  await p.goto(BASE + `#projects/${wk.id}`); await p.reload(); await p.waitForSelector(".sheet[data-route] .phead");
+  check(pre + "direct link to the sheet works", (await p.locator(".pcard").count()) > 0);
+  await p.tap(".sheet [data-close]"); await settle(p);
+  check(pre + "closing the sheet returns to the list", (await p.locator(".sheet").count()) === 0 && p.url().endsWith("#projects"));
+  // private project from settings and back
+  await p.goto(BASE + `#projects/${hl.id}/settings`); await p.reload(); await p.waitForSelector(".sheet [data-set=private]");
+  await p.tap(".sheet [data-set=private]"); await settle(p);
+  rows = await db("projects", `id=eq.${hl.id}`); check(pre + "project private on saves", rows[0].private === true);
+  await p.goto(BASE + `#projects/${hl.id}/settings`); await p.reload(); await p.waitForSelector(".sheet [data-set=private]");
+  await p.tap(".sheet [data-set=private]"); await settle(p);
+  rows = await db("projects", `id=eq.${hl.id}`); check(pre + "project private off saves", rows[0].private === false);
+
+  // ---- bots: profile, pause, resume ----
+  await p.goto(BASE + "#bots"); await p.reload(); await p.waitForTimeout(900);
+  await p.locator(".pcard", { hasText: bn }).tap(); await p.waitForSelector(".sheet[data-route] .phead");
+  await p.tap('.sheet [data-tab="settings"]'); await settle(p);
+  await p.tap(".sheet [data-pause]"); await settle(p);
+  rows = await db("bots", `name=eq.${bn}`); check(pre + "pause saves", rows[0].paused === true);
+  await p.goto(BASE + `#bots/${bot.id}/settings`); await p.reload(); await p.waitForSelector(".sheet [data-pause]");
+  await p.tap(".sheet [data-pause]"); await settle(p);
+  rows = await db("bots", `name=eq.${bn}`); check(pre + "resume saves", rows[0].paused === false);
+  await p.goto(BASE + `#bots/${bot.id}/usage`); await p.reload(); await p.waitForSelector(".sheet .pbody");
+  check(pre + "usage tab draws", !(await p.locator(".sheet .pbody").innerText()).includes("not available"), await p.locator(".sheet .pbody").innerText());
+  await shot(p, `${dname}-bot-usage`);
+
+  // ---- today and approvals ----
+  await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1000);
+  const today = await p.locator("main").innerText();
+  check(pre + "Today shows Decide and In review", today.includes("Decide") && today.includes("In review"));
+  await shot(p, `${dname}-today`);
+  await p.locator("main .row2", { hasText: `Buy the domain ${dname}` }).locator(".rt").tap(); await p.waitForSelector(".sheet [data-act=p-yes]");
+  await p.tap(".sheet [data-act=p-yes]"); await settle(p);
+  rows = await db("proposals", `title=eq.Buy%20the%20domain%20${dname}`); check(pre + "approve a proposal from Today saves", rows[0].status === "approved", rows[0].status);
+  await p.locator("main .row2", { hasText: `Draft pricing page ${dname}` }).locator(".rt").tap(); await p.waitForSelector(".sheet [data-act=r-no]");
+  await p.fill(".sheet #sh_c", "Add the annual plan"); await p.tap(".sheet [data-act=r-no]"); await settle(p);
+  rows = await db("tasks", `id=eq.${rv.id}`); check(pre + "send back from Today saves", rows[0].status !== "review", rows[0].status);
+  const notes = await db("events", `task_id=eq.${rv.id}&kind=eq.note`);
+  check(pre + "send back keeps the comment as a note", JSON.stringify(notes).includes("annual plan"), JSON.stringify(notes).slice(0, 200));
+  await rest("tasks?id=eq." + rv.id, "PATCH", { status: "review" });
+  await p.goto(BASE + "#approvals"); await p.reload(); await p.waitForTimeout(1000);
+  await p.locator(".row2", { hasText: `Draft pricing page ${dname}` }).locator("[data-act=r-yes]").tap(); await settle(p);
+  rows = await db("tasks", `id=eq.${rv.id}`); check(pre + "approve finished work on Approvals saves", rows[0].status === "done", rows[0].status);
+  await rest("tasks?id=eq." + rv.id, "PATCH", { status: "review" }).catch(() => {});
+  // a project asking to join: one tap creates the project and its bot
+  const jn = `Join me ${dname}`;
+  const [jr] = await rest("join_requests", "POST", { connection_id: bot.id, project_name: jn, norm_name: jn.toLowerCase(), bot_name: `join-me-${dname}`, purpose: "test", brief: "A brief" });
+  await p.goto(BASE + "#approvals"); await p.reload(); await p.waitForSelector(`[data-jr="${jr.id}"]`);
+  await p.locator(`[data-jr="${jr.id}"] [data-ja=approve]`).tap(); await settle(p);
+  rows = await db("join_requests", `id=eq.${jr.id}`); const made = await db("projects", `name=eq.${jn}`);
+  check(pre + "approving a join request saves, creates the project and its bot", rows[0].status === "approved" && made.length === 1 && (await db("bots", `name=eq.join-me-${dname}`)).length === 1, JSON.stringify(rows[0]));
+  check(pre + "no script errors or alerts", p.errors.length === 0, p.errors.join(" | "));
+  await p.context().close();
+}
+
+await browser.close(); server.close();
+console.log(fails.length ? `\n${fails.length} failed:\n- ${fails.join("\n- ")}` : "\nAll checks passed.");
+process.exit(fails.length ? 1 : 0);

@@ -34,19 +34,38 @@ function nav() {
   $("nav").innerHTML = NAV.map(([sec, vs]) => `<div class="sec">${sec}</div>` + vs.map((v) =>
     `<button class="nav" data-v="${v}" ${v === view ? 'aria-current="page"' : ""}>${icon(v)}<span>${label(v)}</span></button>`).join("")).join("");
   $("topT").textContent = label(view);
-  $("nav").onclick = (e) => { const v = e.target.closest("[data-v]")?.dataset.v; if (v) { view = v; setMenu(false); nav(); draw(); } };
+  $("nav").onclick = (e) => { const v = e.target.closest("[data-v]")?.dataset.v; if (v) { setMenu(false); go(v); } };
 }
 function shell() {
   $("menuB").onclick = () => setMenu(!document.body.classList.contains("menu-open"));
   $("scrim").onclick = () => setMenu(false);
-  addEventListener("keydown", (e) => { if (e.key === "Escape") setMenu(false); });
+  addEventListener("keydown", (e) => { if (e.key === "Escape") { setMenu(false); closeTop(); } });
+  document.addEventListener("change", (e) => { const u = e.target.closest("[data-usort-sel]"); if (u) { try { localStorage.setItem("qp_usort", u.value); } catch { /* private mode */ } draw(); } });
+  document.addEventListener("click", async (e) => {
+    const t = e.target, info = t.closest("[data-info]"), goEl = t.closest("[data-go]"), act = t.closest("[data-act]");
+    if (t.closest("[data-close]") || t.classList.contains("dim")) return closeTop();
+    if (act) return void sheetAct(act);
+    if (info) return openSheet(info.dataset.info);
+    if (goEl && goEl.dataset.go in ICO) { closeSheet(); go(goEl.dataset.go); return; }
+    const gt = t.closest("[data-goto]"); if (gt) return void go(gt.dataset.goto);
+    const op = t.closest("[data-open]"); if (op && !t.closest(".sheet")) return void go(`${view}/${op.dataset.open}`);
+    if (t.closest("[data-connect]")) return void openConnect();
+    const pv = t.closest("[data-pv]"); if (pv) { try { localStorage.setItem("qp_pv", pv.dataset.pv); } catch { /* private mode */ } return void draw(); }
+    const ur = t.closest("[data-urange]"), us = t.closest("[data-usort]");
+    if (ur || us) { try { localStorage.setItem(ur ? "qp_urange" : "qp_usort", (ur ?? us).dataset[ur ? "urange" : "usort"]); } catch { /* private mode */ } return void draw(); }
+    const sw = t.closest("[data-sub]"); if (sw) { sub[view] = sw.dataset.sub; route = null; history.replaceState(null, "", "#" + view); return void draw(); }
+    const b = t.closest("[data-brief]");
+    if (b) { const o = b.classList.toggle("open"); b.setAttribute("aria-expanded", String(o)); b.querySelector(".more2").textContent = o ? "Show less ▴" : "Read more ▾"; }
+  });
   $("modeT").onclick = () => window.QPtheme.toggle();
   window.QPtheme.apply();
 }
 
 async function draw() {
+  document.querySelectorAll(".sheet[data-route]").forEach((sh) => { const d = sh.previousElementSibling; if (d?.classList.contains("dim")) d.remove(); sh.remove(); });
   await drawView();
-  if (DEMO && view !== "settings") $("main").querySelectorAll("button,input,select,textarea").forEach((el) => { el.disabled = true; });
+  if (sub[view] === "manage" && ["projects", "bots", "tasks"].includes(view)) $("main").insertAdjacentHTML("afterbegin", V.subSwitch(view, "manage"));
+  if (DEMO && view !== "settings") $("main").querySelectorAll("button:not([data-info],[data-go],[data-brief],[data-open],[data-sub],[data-pv],[data-urange],[data-usort],[data-fold],[data-select],[data-detail],[data-goto],[data-connect],.gh,.rt,.pcard,.prow),input:not([data-showdone]),select:not(#qproj),textarea").forEach((el) => { el.disabled = true; });
 }
 // Three different situations used to share one line: a failed read, a signed-in account that is not the owner
 // (row security hides everything from it), and an owner whose screen is simply empty. Say which one it is.
@@ -59,16 +78,81 @@ async function stateMsg(main, r, what, empty) {
 }
 let NAMES = {};   // bot id-name -> display name (empty on a database without display names)
 const who = (n) => esc(NAMES[n] || n || "");
+// Redesigned screens live in views.js. Address: #projects, #projects/<id> (sheet over the list), #projects/<id>/full/<tab> (full page).
+const V = await import("./views.js");
+let route = null; const sub = {};
+function parseHash() {
+  const p = decodeURIComponent(location.hash.slice(1)).split("/");
+  if (p[0] && p[0] in ICO) { view = p[0]; const full = p[2] === "full"; route = p[1] ? { id: p[1], full, tab: (full ? p[3] : p[2]) || null } : null; }
+}
+function go(h) { history.pushState(null, "", "#" + h); parseHash(); nav(); draw(); }
+V.init({ sb, esc, who, ago, DEMO, go, draw: () => draw(), manage: (v) => { sub[v] = "manage"; go(v); }, routeTab: (t) => { if (route) route.tab = t; },
+  drawCapabilities: (el) => drawCapabilities(el) });
+addEventListener("popstate", () => { parseHash(); nav(); draw(); });
+
+// Shared pieces for the redesign: tappable section headings with a count, compact rows, and an info sheet that holds the details.
+// Details live in INFO (filled while a screen draws); a tap on anything with data-info opens it, data-go opens another screen.
+const INFO = {};
+const heading = (cls, ic, title, n, go) => `<button class="hd ${n ? cls : "q"}" data-go="${go}"><span aria-hidden="true">${ic}</span><span>${esc(title)}</span><span class="n">${n || "none"}</span>${n ? '<span class="go2" aria-hidden="true">›</span>' : ""}</button>`;
+const infoBtn = (key) => `<button class="info" data-info="${esc(key)}" aria-label="Details">i</button>`;
+const decideBtns = (kind, id) => `<div class="acts"><button data-act="${kind}-no" data-id="${esc(id)}">${kind === "p" ? "Reject" : "Send back"}</button><button class="yes" data-act="${kind}-yes" data-id="${esc(id)}">Approve</button></div>`;
+function proposalRow(x, compact) {
+  const key = "p" + x.id, pend = x.status === "pending" || x.status === undefined;
+  INFO[key] = { title: x.title, html: `<p class="mut">${who(x.bot)} · ${esc(x.kind)} · ${ago(x.created_at)}</p><div class="pre">${esc(x.body)}</div>${x.preview_url ? `<p><a href="${esc(x.preview_url)}" rel="noopener noreferrer" target="_blank">Preview</a></p>` : ""}${pend ? "" : `<p class="mut">${esc(x.status)} ${ago(x.decided_at)}</p>`}`, acts: pend ? decideBtns("p", x.id) : "" };
+  return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(x.title)}</b><small>${who(x.bot)} · ${esc(x.kind)} · ${ago(x.created_at)}</small></button>${infoBtn(key)}${pend && !compact ? decideBtns("p", x.id) : ""}</div>`;
+}
+function reviewRow(t, pjn, compact = true) {
+  const key = "r" + t.id;
+  INFO[key] = { title: t.title, html: `<p class="mut">${esc(pjn?.[t.project_id] ?? "")} · ${who(t.claimed_by)} · ${ago(t.updated_at)}</p>${t.details ? `<div class="pre">${esc(t.details)}</div>` : ""}${t.done_test ? `<p><span class="mut">Done when:</span> ${esc(t.done_test)}</p>` : '<p class="mut">No done test was written.</p>'}${t.notes ?? ""}
+    <label class="mut">If sending back, what should the bot change? (optional)<textarea id="sh_c" rows="2"></textarea></label>`, acts: decideBtns("r", t.id) };
+  return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(t.title)}</b><small>${esc(pjn?.[t.project_id] ?? "")}${pjn?.[t.project_id] ? " · " : ""}${who(t.claimed_by)}</small></button>${infoBtn(key)}${compact ? "" : decideBtns("r", t.id)}</div>`;
+}
+function taskRow(t) {
+  const key = "t" + t.id;
+  const meta = [esc(t.status), t.due ? V.fmtDue(t.due) : "", t.minutes ? `${t.minutes} min` : "", esc(t.place), t.energy ? `${esc(t.energy)} energy` : "", t.needs_human ? "asked by a bot" : ""].filter(Boolean).join(" · ");
+  INFO[key] = { title: t.title, html: `<p class="mut">${meta}</p>${t.details ? `<div class="pre">${esc(t.details)}</div>` : ""}`, acts: `<div class="acts"><button data-go="tasks">Open in Tasks</button><button class="yes" data-act="t-done" data-id="${esc(t.id)}">Mark done</button></div>` };
+  return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(t.title)}</b><small>${meta}</small></button>${infoBtn(key)}</div>`;
+}
+function closeSheet() { document.querySelectorAll(".sheet:not([data-route])").forEach((sh) => { const d = sh.previousElementSibling; if (d?.classList.contains("dim")) d.remove(); sh.remove(); }); }
+function closeTop() {
+  const sh = [...document.querySelectorAll(".sheet")].pop(); if (!sh) return;
+  if (sh.hasAttribute("data-route")) { route = null; history.replaceState(null, "", "#" + view); }
+  const d = sh.previousElementSibling; if (d?.classList.contains("dim")) d.remove(); sh.remove();
+}
+async function openConnect() {
+  closeSheet();
+  document.body.insertAdjacentHTML("beforeend", `<div class="dim"></div><div class="sheet tall short" role="dialog" aria-modal="true"><div class="grab"></div><div class="in"><div class="phead"><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>${await connectCard() || '<p class="mut">To connect a bot, add the Quorumplane connector in its app and approve it under Approvals.</p>'}</div></div>`);
+  wireConnect();
+}
+function openSheet(key) {
+  const d = INFO[key]; if (!d) return; closeSheet();
+  document.body.insertAdjacentHTML("beforeend", `<div class="dim"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(d.title)}"><div class="grab"></div><div class="in">
+    <div class="shead"><h3>${esc(d.title)}</h3><button class="x" data-close aria-label="Close">×</button></div>${d.html}${d.acts ?? ""}</div></div>`);
+  if (DEMO) document.querySelectorAll(".sheet [data-act]").forEach((b) => { b.disabled = true; });
+  document.querySelector(".sheet .x").focus();
+}
+async function sheetAct(btn) {
+  const kind = btn.dataset.act, id = btn.dataset.id; let r, c = null;
+  if (kind === "r-no") { const box = document.getElementById("sh_c"); c = box ? box.value.trim() : prompt("What should the bot change? (optional; it sees this as a note on the task)", ""); if (c === null) return; }
+  if (kind.startsWith("p-")) r = await sb.rpc("owner_decide_proposal", { p_id: id, p_approve: kind === "p-yes" });
+  else if (kind.startsWith("r-")) r = await sb.rpc("owner_review_task", { p_id: id, p_decision: kind === "r-yes" ? "approve" : "send_back", p_comment: c || null });
+  else if (kind === "t-done") r = await sb.rpc("owner_complete_task", { p_id: id });
+  if (r?.error) return void alert(r.error.message === "status_path_refused" ? "That task has already moved on." : r.error.message);
+  closeSheet(); draw();
+}
 async function drawView() {
   const main = $("main");
   try { const nm = await sb.from("bots").select("name,display_name").not("display_name", "is", null); NAMES = Object.fromEntries((nm.data ?? []).map((b) => [b.name, b.display_name])); } catch { NAMES = {}; }
   main.innerHTML = `<p class="mut">Loading…</p>`; main.onclick = null; main.onchange = null; main.oninput = null;
+  const NEWV = { projects: V.drawProjects, bots: V.drawBots, tasks: V.drawTasks };
+  if (NEWV[view] && sub[view] !== "manage" && await NEWV[view](main, route)) return;
   if (view === "today") {
-    const [pp, rv, me, io, br] = await Promise.all([
-      sb.from("proposals").select("id").eq("status", "pending"),
-      sb.from("tasks").select("title,claimed_by,project_id").eq("status", "review"),
-      sb.from("tasks").select("title,status,place,minutes,energy,needs_human").eq("level", "personal").not("status", "in", "(done,dropped,someday)").order("updated_at", { ascending: false }).limit(30),
-      sb.rpc("is_owner"), sb.from("daily_briefs").select("day,bot,body").order("day", { ascending: false }).limit(1)]);
+    const [pp, rv, me, io, br, pj, ua] = await Promise.all([
+      sb.from("proposals").select("id,bot,title,body,kind,preview_url,status,created_at").eq("status", "pending").order("created_at", { ascending: false }),
+      sb.from("tasks").select("id,title,details,done_test,claimed_by,project_id,updated_at").eq("status", "review").order("updated_at"),
+      sb.from("tasks").select("id,title,details,status,place,minutes,energy,needs_human,due").eq("level", "personal").not("status", "in", "(done,dropped,someday)").order("updated_at", { ascending: false }).limit(30),
+      sb.rpc("is_owner"), sb.from("daily_briefs").select("day,bot,body").order("day", { ascending: false }).limit(1),
+      sb.from("projects").select("id,name"), sb.rpc("owner_usage_alerts")]);
     const owner = DEMO || (!pp.error && io.data === true);
     const vapid = (CONF.vapid ?? {})[which];
     const standalone = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
@@ -80,11 +164,19 @@ async function drawView() {
         : "This browser does not support phone notifications. On iPhone you need iOS 16.4 or newer, opened from the Home Screen icon.")
       : "";
     const pushOk = why === "";
-    const need = (owner ? pp.data.length : 0) + (rv.data ?? []).length + (me.data ?? []).filter((t) => t.needs_human).length;
-    main.innerHTML = `<div class="big">${need === 0 ? "Nothing needs you" : need === 1 ? "1 thing needs you" : `${need} things need you`}</div>${pushOk ? `<p><button id="push">Turn on phone notifications</button> <span class="mut" id="pushmsg"></span></p>` : `<p class="mut">${!vapid && owner && !DEMO ? esc(why) : "Notifications are off: " + esc(why)}</p>`}${(br.data ?? [])[0] ? `<h2>Daily brief · ${esc(br.data[0].day)}</h2><div class="t" style="white-space:pre-wrap">${esc(br.data[0].body)}<small>${who(br.data[0].bot)}</small></div>` : ""}<h2>Waiting on you</h2>
-      <p>${owner ? `<b>${pp.data.length}</b> proposal(s) to decide` : '<span class="mut">Sign in as the owner to see proposals.</span>'}</p>
-      <h2>In review (${(rv.data ?? []).length})</h2>${(rv.data ?? []).length && !DEMO ? '<p class="mut">Open <b>Approvals</b> to approve it or send it back.</p>' : ""}${(rv.data ?? []).map((t) => `<div class="t">${esc(t.title)}<small>${who(t.claimed_by)}</small></div>`).join("") || '<p class="mut">Nothing in review.</p>'}
-      <h2>Your tasks</h2>${(me.data ?? []).map((t) => `<div class="t"><b>${esc(t.title)}</b><small>${esc(t.status)}${t.minutes ? ` · ${t.minutes} min` : ""}${t.place ? ` · ${esc(t.place)}` : ""}${t.energy ? ` · ${esc(t.energy)} energy` : ""}</small></div>`).join("") || '<p class="mut">No personal tasks.</p>'}`;
+    const needN = (t) => (t.needs_human ? 0 : 1);
+    const mine = (me.data ?? []).slice().sort((a, b) => needN(a) - needN(b));
+    const dec = owner ? (pp.data ?? []) : [], rvs = rv.data ?? [];
+    const pjn = Object.fromEntries((pj.data ?? []).map((x) => [x.id, x.name]));
+    const section = (cls, ic, title, items, go, rowFn) => `${heading(cls, ic, title, items.length, go)}${items.slice(0, 3).map(rowFn).join("")}${items.length > 3 ? `<button class="more" data-go="${go}">See all ${items.length} ›</button>` : ""}`;
+    const brief = (br.data ?? [])[0];
+    main.innerHTML = `${brief ? `<button class="t brief" data-brief aria-expanded="false"><span class="mut">DAILY BRIEF · ${esc(brief.day)} · ${who(brief.bot)}</span><span class="bt">${esc(brief.body)}</span><span class="more2">Read more ▾</span></button>` : ""}
+      ${owner ? "" : '<p class="mut">Sign in as the owner to see proposals.</p>'}
+      ${(() => { const al = ua.error ? [] : (ua.data ?? []).slice().sort((a, b) => (b.level === "block") - (a.level === "block")); return al.length ? `${heading("r", "⛔", "Bots needing attention", al.length, "bots")}${al.map((x) => `<div class="row2"><button class="rt" data-goto="bots/${esc(x.bot_id)}/usage"><b>${esc(x.display_name || x.name)}${x.level === "block" ? " is blocked" : ""}</b><small>${esc(x.text)} · ${ago(x.since)}</small></button></div>`).join("")}` : ""; })()}
+      ${section("r", "⚑", "Decide", dec, "approvals", (x) => proposalRow(x, true))}
+      ${section("a", "▣", "In review", rvs, "approvals", (t) => reviewRow(t, pjn))}
+      ${section("b", "✓", "Your tasks", mine, "tasks", taskRow)}
+      ${pushOk ? `<p><button id="push">Turn on phone notifications</button> <span class="mut" id="pushmsg"></span></p>` : ""}`;
     if (owner && !DEMO) drawQuiet(main);
     if (pushOk) $("push").onclick = async () => {
       const msg = $("pushmsg");
@@ -248,9 +340,7 @@ async function drawView() {
     const r = await sb.from("proposals").select("id,bot,title,body,kind,preview_url,status,created_at,decided_at").order("created_at", { ascending: false }).limit(40);
     if (r.error || (!r.data.length && !(await isOwner()))) return stateMsg(main, r, "approvals", "");
     const pend = r.data.filter((x) => x.status === "pending"), done = r.data.filter((x) => x.status !== "pending");
-    const card = (x) => `<div class="t"><b>${esc(x.title)}</b> <span class="pill">${esc(x.kind)}</span><small>${who(x.bot)} · ${ago(x.created_at)}</small>
-      <div>${esc(x.body)}</div>${x.preview_url ? `<div><a href="${esc(x.preview_url)}" rel="noopener noreferrer" target="_blank">Preview</a></div>` : ""}
-      ${x.status === "pending" ? `<div><button data-d="${x.id}" data-a="1">Approve</button> <button data-d="${x.id}" data-a="0">Reject</button></div>` : `<small>${esc(x.status)} ${ago(x.decided_at)}</small>`}</div>`;
+    const card = (x) => proposalRow(x, false);
     const en = await sb.from("entries").select("id,kind,title,data,bot,created_at").eq("trust", "unreviewed").order("created_at", { ascending: false }).limit(20);
     const ecard = (x) => `<div class="t"><b>${esc(x.title)}</b> <span class="pill">${esc(x.kind)}</span><small>${who(x.bot)} · ${ago(x.created_at)}</small>
       <div style="white-space:pre-wrap">${esc(Object.entries(x.data).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`).join("\n"))}</div>
@@ -283,10 +373,7 @@ async function drawView() {
       const ids = (rv.data ?? []).map((t) => t.id);
       const nt = ids.length ? await sb.from("events").select("task_id,actor,payload,at").eq("kind", "note").in("task_id", ids).order("id", { ascending: false }).limit(60) : { data: [] };
       const notes = (id) => (nt.data ?? []).filter((n) => n.task_id === id).slice(0, 3).reverse();
-      const rcard = (t) => `<div class="t"><b>${esc(t.title)}</b><small>${esc(pn2[t.project_id] ?? "")} · ${who(t.claimed_by)} · ${ago(t.updated_at)}</small>
-        ${t.details ? `<div style="white-space:pre-wrap">${esc(t.details)}</div>` : ""}${t.done_test ? `<div><span class="mut">Done when:</span> ${esc(t.done_test)}</div>` : '<div class="mut">No done test was written.</div>'}
-        ${notes(t.id).map((n) => `<div><span class="mut">${who(n.actor)} noted:</span> ${esc(n.payload?.text ?? "")}</div>`).join("")}
-        <div><button data-rv="${t.id}" data-a="approve">Approve</button> <button data-rv="${t.id}" data-a="send_back">Send back</button></div></div>`;
+      const rcard = (t) => reviewRow({ ...t, notes: notes(t.id).map((n) => `<p><span class="mut">${who(n.actor)} noted:</span> ${esc(n.payload?.text ?? "")}</p>`).join("") }, pn2, false);
       if (!rv.error && (rv.data ?? []).length) fin += `<h2>Finished work to check (${rv.data.length})</h2>${rv.data.map(rcard).join("")}`;
       if (!dn.error && (dn.data ?? []).length) fin += `<details class="t"><summary><b>Recently finished by bots (${dn.data.length})</b></summary><p class="mut">Closed too early? Reopen it and the task goes back to Next for a bot to pick up.</p>${dn.data.map((t) => `<div>${esc(t.title)} <small class="mut">${esc(pn2[t.project_id] ?? "")} · ${who(t.claimed_by)} · ${ago(t.updated_at)}</small> <button class="mut" data-rv="${t.id}" data-a="reopen">Reopen</button></div>`).join("")}</details>`;
     }
@@ -366,7 +453,8 @@ async function drawView() {
     const [held, pj] = await Promise.all([sb.from("tasks").select("claimed_by").eq("status", "doing"), sb.from("projects").select("id,name").order("name")]);
     const n = {}; (held.data ?? []).forEach((t) => (n[t.claimed_by] = (n[t.claimed_by] ?? 0) + 1));
     const pname = Object.fromEntries((pj.data ?? []).map((p) => [p.id, p.name]));
-    main.innerHTML = `${DEMO ? "" : '<p class="mut">Connecting another project? <a href="#" id="toConnect">See Connect a project</a>.</p>'}<div class="tscroll"><table><tr><th>Bot</th><th>Role</th><th>Holding</th><th>Lane</th><th></th></tr>${r.data.map((b) =>
+    const conn2 = await connectCard();
+    main.innerHTML = `${conn2}<div class="tscroll"><table><tr><th>Bot</th><th>Role</th><th>Holding</th><th>Lane</th><th></th></tr>${r.data.map((b) =>
       `<tr><td><span class="dot ${b.paused ? "red" : b.last_seen && Date.now() - new Date(b.last_seen) < 3600e3 ? "green" : "grey"}" title="${b.paused ? "paused" : "last seen " + ago(b.last_seen)}"></span>${esc(b.display_name || b.name)}${canName ? ` <button class="mut" data-rename="${b.id}" data-cur="${esc(b.display_name || "")}" aria-label="Rename ${esc(b.display_name || b.name)}">Rename</button>` : ""}<div class="mut">${esc(b.platform)}${b.platform_source === "self_reported" ? " (self-reported)" : ""} · ${b.paused ? "paused" : b.last_seen ? ago(b.last_seen) : b.created_at ? `connected ${ago(b.created_at)}, never used` : "never used"}${b.parent_bot ? ` · project bot of ${esc((r.data.find((x) => x.id === b.parent_bot)?.display_name) || (r.data.find((x) => x.id === b.parent_bot)?.name) || "a connection")}` : ""}</div><small class="mut">id: ${esc(b.name)}${b.connection_name ? ` · registered as &ldquo;${esc(b.connection_name)}&rdquo;` : ""}</small></td>
        <td><select data-role="${b.id}">${["worker", "reviewer", "scout", "chief_of_staff"].map((x) => `<option ${x === b.role ? "selected" : ""}>${x}</option>`).join("")}</select></td>
        <td>${n[b.name] ?? 0} / ${b.doing_cap}</td>
@@ -376,13 +464,15 @@ async function drawView() {
           return `<details><summary>${mine.length ? esc(mine.slice(0, 2).map((x) => (x.length > 16 ? x.slice(0, 15) + "…" : x)).join(", ")) + (mine.length > 2 ? ` +${mine.length - 2} more` : "") : "no projects"}</summary>${boxes}</details>`; })()}</td>
        <td><button data-pause="${b.id}" data-to="${!b.paused}">${b.paused ? "Resume" : "Pause"}</button>${!b.last_seen && b.role !== "chief_of_staff" && canName ? ` <button class="mut" data-remove="${b.id}" data-nm="${esc(b.display_name || b.name)}">Remove</button>` : ""}</td></tr>`).join("")}</table></div>
       <p class="mut">Changes save immediately and are logged as you.</p>
-      ${canName && r.data.some((b) => !b.parent_bot && b.role !== "chief_of_staff") ? `<details class="t"><summary><b>Add a project bot</b></summary>
+      ${canName && r.data.some((b) => !b.parent_bot && b.role !== "chief_of_staff") ? `<details class="t"><summary><b>Advanced: add a project bot by hand</b></summary>
+        <p class="mut">Normally you do not need this: when a project joins (Connect a project or bot) its project bot is created for you.</p>
         <p class="mut">One connection (for example your claude.ai account) can serve several projects. Give each project its own named bot with its own lane; the project's instructions then say which one it acts as. Projects on one account share a sign-in, so this keeps work organised but is not a security wall between them.</p>
         <p><label>Connection <select id="sb_parent">${r.data.filter((b) => !b.parent_bot && b.role !== "chief_of_staff").map((b) => `<option value="${b.id}">${esc(b.display_name || b.name)}</option>`).join("")}</select></label></p>
         <p><label>Name <input id="sb_name" maxlength="40" placeholder="e.g. hvac-notebook" autocapitalize="none"></label></p>
         <p><label>Project <select id="sb_proj"><option value="">(none yet)</option>${(pj.data ?? []).map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select></label></p>
         <p><label>Role <select id="sb_role"><option>worker</option><option>reviewer</option><option>scout</option></select></label></p>
         <button id="sb_add">Add</button> <span class="mut" id="sb_msg"></span></details>` : ""}`;
+    wireConnect();
     const save = async (id, changes) => { const { error } = await sb.rpc("owner_update_bot", { p_target: id, p_changes: changes }); if (error) alert(error.message); else draw(); };
     main.onchange = (e) => { const d = e.target.dataset;
       if (d.role) save(d.role, { role: e.target.value });
@@ -502,7 +592,7 @@ async function auth() {
   const session = await auth();
   if (!DEMO && !session) return;   // signed out: the sign-in form is all there is, and no data is requested
   if (!DEMO) await syncLook();
-  nav(); draw();
+  parseHash(); nav(); draw();
   // Installed copies can keep an old app.js. The publish step stamps each build; on opening, and each time the app
   // comes back to the front, compare with the published build and offer a refresh.
   const BUILD = "__BUILD__";
@@ -534,7 +624,8 @@ async function connectCard() {
     CONNECT_SHORT = (await (await fetch("connect-text-short.txt", { cache: "no-store" })).text()).trim();
   } catch { return ""; }
   if (!CONNECT_TEXT) return "";
-  return `<div class="t" id="connect"><h2>Connect a project</h2>
+  return `<div class="t" id="connect"><h2>Connect a project or bot</h2>
+    <p class="mut">Two setup texts below. To ask a bot what it can do, open the bot on the Bots screen: that is a different text.</p>
     <h3>A Claude project (shares one connection)</h3>
     <ol><li>Tap <b>Copy</b> and paste the text at the top of the Claude project's instructions and keep what is already there for now (the project needs it to write its brief). The text is the same for every project and never needs updating.</li>
     <li>Open a chat in that project and say "start". It sends a short brief taken from its old instructions and asks to join.</li>
@@ -595,10 +686,11 @@ async function drawCapabilities(main) {
       ${(c.changes ?? []).length ? `<h2>Changed since the last report</h2>${c.changes.map((x) => `<div class="row"><b>${esc(x.item)}</b><div class="val">was: ${esc(x.was ?? "not given")}\nnow: ${esc(x.now)}</div></div>`).join("")}` : ""}
       ${up ? `<h2>Upgrade options (not in the current plan; never used for routing)</h2><div class="row"><div class="val">${esc(up.value)}</div>${safeUrl(up.source) ? `<a href="${esc(up.source)}" target="_blank" rel="noopener noreferrer">${esc(up.source)}</a>` : ""}</div>` : ""}</details>`;
   };
-  box.innerHTML = `<h2>Capabilities</h2>
+  box.innerHTML = `<h2>Ask a bot what it can do</h2>
+    <p class="mut">Not the project setup text. This is a question to paste into a bot's own chat; its answer is filed here as a capability report.</p>
     ${due.length ? `<p class="mut">Due for a report (30 days): ${due.map((x) => who(x.subject)).join(", ")}</p>` : '<p class="mut">No reports are due.</p>'}
     ${subjects.map(card).join("") || '<p class="mut">No reports yet. Copy the prompt below into a chat, then file its answer.</p>'}
-    <details class="t"><summary><b>Prompt to paste into any chat or platform</b></summary>
+    <details class="t"><summary><b>Copy the question to paste into a bot's chat</b></summary>
       <textarea readonly id="cap_prompt">${esc(prompt)}</textarea><button id="cap_copy">Copy prompt</button> <span class="mut" id="cap_copied"></span></details>
     <details class="t"><summary><b>File a pasted report</b></summary>
       <input type="text" id="cap_subject" maxlength="80" placeholder="Name of the chat or bot, e.g. ChatGPT Plus chat" aria-label="Name of the chat or bot">
