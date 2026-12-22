@@ -4,6 +4,9 @@ name: Read the demo project's sign-in settings and refresh history (read only)
 # for the last 48 hours. No user ids, addresses or tokens are printed (this repository is public).
 on:
   workflow_dispatch:
+  push:
+    branches: ['claude/auth-refresh-*']
+    paths: ['.github/workflows/auth-diagnose-demo.yml']
 
 permissions:
   contents: read
