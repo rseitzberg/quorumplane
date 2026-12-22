@@ -9,7 +9,7 @@ let failed = 0, n = 0;
 const check = (name, ok, extra = "") => { n++; if (!ok) failed++; console.log(`${ok ? "ok  " : "FAIL"} ${n} ${name} ${ok ? "" : extra}`); };
 const text = async (r) => { try { return await r.text(); } catch { return ""; } };
 const anon = { apikey: ANON };
-const TABLES = ["bots", "daily_briefs", "deployment_settings", "entries", "events", "memory_notes", "notify_state", "owner_prefs", "owners", "ping_sent", "projects", "proposals", "push_endpoints", "sprint_reports", "sprints", "tasks"];
+const TABLES = ["capability_reports", "capability_proofs", "bots", "daily_briefs", "deployment_settings", "entries", "events", "memory_notes", "notify_state", "owner_prefs", "owners", "ping_sent", "projects", "proposals", "push_endpoints", "sprint_reports", "sprints", "tasks"];
 
 // 1. logged out: no table gives a row (empty list or refused), and no write works
 for (const t of TABLES) {
@@ -18,7 +18,7 @@ for (const t of TABLES) {
   const w = await fetch(`${API}/rest/v1/${t}`, { method: "POST", headers: { ...anon, "content-type": "application/json" }, body: "{}" });
   check(`logged out cannot write ${t}`, w.status === 401 || w.status === 403 || w.status === 404, String(w.status));
 }
-const FUNCS = ["owner_add_task", "owner_get_prefs", "owner_set_prefs", "owner_update_bot", "owner_decide_proposal", "owner_complete_task", "owner_add_project", "my_brief", "update_bot", "update_task", "list_projects", "bot_for_oauth", "bot_for_token", "run_selftest", "notify_claim", "overdue_unpinged", "push_list", "expire_stale_claims", "submit_daily_brief"];
+const FUNCS = ["owner_add_task", "owner_get_prefs", "owner_set_prefs", "owner_update_bot", "owner_decide_proposal", "owner_complete_task", "owner_add_project", "my_brief", "update_bot", "update_task", "list_projects", "bot_for_oauth", "bot_for_token", "run_selftest", "notify_claim", "overdue_unpinged", "push_list", "expire_stale_claims", "submit_daily_brief", "file_capability_report", "file_pasted_capability_report", "list_capabilities", "capability_status", "capability_changes", "request_capability_reports", "prove_capability", "dispute_capability", "get_capability_prompt", "capability_prompt", "_file_capability", "_parse_capability", "_cap_view"];
 for (const f of FUNCS) {
   const r = await fetch(`${API}/rest/v1/rpc/${f}`, { method: "POST", headers: { ...anon, "content-type": "application/json" }, body: "{}" });
   check(`logged out cannot call ${f}`, r.status === 401 || r.status === 403 || r.status === 404, String(r.status));
@@ -31,13 +31,14 @@ const email = `stranger-${Date.now()}@example.test`, password = "x-" + randomByt
 await fetch(`${API}/auth/v1/admin/users`, { method: "POST", headers: { apikey: SERVICE, authorization: `Bearer ${SERVICE}`, "content-type": "application/json" }, body: JSON.stringify({ email, password, email_confirm: true }) });
 const sess = await (await fetch(`${API}/auth/v1/token?grant_type=password`, { method: "POST", headers: { ...anon, "content-type": "application/json" }, body: JSON.stringify({ email, password }) })).json();
 const me = { ...anon, authorization: `Bearer ${sess.access_token}`, "content-type": "application/json" };
-for (const t of ["tasks", "projects", "events", "bots", "proposals", "entries", "daily_briefs", "sprints"]) {
+for (const t of ["capability_reports", "capability_proofs", "tasks", "projects", "events", "bots", "proposals", "entries", "daily_briefs", "sprints"]) {
   const b = await text(await fetch(`${API}/rest/v1/${t}?select=*&limit=1`, { headers: me }));
   check(`a signed-in stranger sees no ${t}`, b === "[]" || /permission denied|42501/.test(b), b.slice(0, 80));
 }
 for (const [f, body] of [["owner_get_prefs", {}], ["owner_set_prefs", { p_prefs: { mode: "dark" } }], ["owner_add_project", { p_name: "x" }], ["owner_add_task", { p_title: "x" }],
   ["owner_decide_proposal", { p_id: "00000000-0000-0000-0000-000000000000", p_approve: true }], ["owner_update_bot", { p_target: "00000000-0000-0000-0000-000000000000", p_changes: { role: "chief_of_staff" } }],
-  ["owner_save_push", { p_endpoint: "https://example.test/x" }]]) {
+  ["owner_save_push", { p_endpoint: "https://example.test/x" }],
+  ["owner_capabilities", {}], ["owner_file_capability_report", { p_subject: "x", p_report: "1. a\n2. b\n3. c" }], ["owner_dispute_capability", { p_subject: "x", p_item: "web", p_note: "x" }]]) {
   const r = await fetch(`${API}/rest/v1/rpc/${f}`, { method: "POST", headers: me, body: JSON.stringify(body) }); const b = await text(r);
   check(`a signed-in stranger cannot call ${f}`, r.status >= 400 && /not_owner|permission denied/.test(b), `${r.status} ${b.slice(0, 80)}`);
 }
