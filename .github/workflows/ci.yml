@@ -64,6 +64,9 @@ jobs:
           eval "$(supabase status -o env | sed 's/^/export /')"
           node scripts/test-attacker.mjs
 
+      - name: Check the setup text matches in the app and the docs
+        run: node scripts/check-connect-text.mjs
+
       - name: Check the push helper
         run: node --experimental-strip-types scripts/test-push.mjs
 
