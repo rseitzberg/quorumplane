@@ -76,8 +76,10 @@ from an hourly database job (`POST /functions/v1/mcp/sweep`, no login needed bec
 send pings that are due). Bursts become one ping per five minutes; failures
 retry twice and the outcome is logged as a `ping` event. Only that short description is sent, never notes or details; the chief of staff reads the rest through its own connection.
 
-Setup, per project: save `GROK_WEBHOOK_URL` and `GROK_WEBHOOK_KEY` as secrets of the GitHub
-environment (`demo` or `personal`), then run the "Connect the chief of staff ping" workflow.
+Setup, per project: save `CHIEF_WEBHOOK_URL` and `CHIEF_WEBHOOK_KEY` (the older names `GROK_WEBHOOK_URL` and
+`GROK_WEBHOOK_KEY` still work) as secrets of the GitHub environment (`demo` or `personal`), then run the "Connect the chief of staff ping" workflow.
+The webhook belongs to whichever bot is the chief of staff: when the owner gives the role to another bot, save that bot's
+webhook the same way and run the workflow again; until then alerts still go to the old chief's routine.
 The values are never printed or put in the repo.
 
 ## Why a bot's sign-in can end, and what keeps it alive

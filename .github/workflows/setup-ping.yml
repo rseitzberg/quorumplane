@@ -1,7 +1,7 @@
 name: Connect the chief of staff ping
 
-# Copies the Grok Bot webhook URL and key from this environment's GitHub secrets
-# (GROK_WEBHOOK_URL, GROK_WEBHOOK_KEY) into the project's function secrets, so the server can ping
+# Copies the chief of staff bot's webhook URL and key from this environment's GitHub secrets
+# (CHIEF_WEBHOOK_URL, CHIEF_WEBHOOK_KEY; the older GROK_WEBHOOK_URL and GROK_WEBHOOK_KEY still work) into the project's function secrets, so the server can ping
 # the chief of staff when something needs the owner. Neither value is printed. Optionally sends
 # one test ping and prints only the HTTP status. With action = turn_off it instead removes both function
 # secrets from the chosen target, so that project stops pinging (deleting the GitHub secrets alone does not).
@@ -31,8 +31,8 @@ jobs:
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
-      HOOK_URL: ${{ secrets.GROK_WEBHOOK_URL }}
-      HOOK_KEY: ${{ secrets.GROK_WEBHOOK_KEY }}
+      HOOK_URL: ${{ secrets.CHIEF_WEBHOOK_URL || secrets.GROK_WEBHOOK_URL }}
+      HOOK_KEY: ${{ secrets.CHIEF_WEBHOOK_KEY || secrets.GROK_WEBHOOK_KEY }}
       SEND_TEST: ${{ inputs.send_test }}
       ACTION: ${{ inputs.action }}
     steps:
@@ -43,8 +43,8 @@ jobs:
         if: ${{ inputs.action == 'turn_off' }}
         run: |
           set -euo pipefail
-          supabase secrets unset --yes --remote="$PROJECT_REF" GROK_WEBHOOK_URL GROK_WEBHOOK_KEY > /dev/null
-          left=$(supabase secrets list --remote="$PROJECT_REF" 2>/dev/null | grep -c "GROK_WEBHOOK" || true)
+          supabase secrets unset --yes --remote="$PROJECT_REF" GROK_WEBHOOK_URL GROK_WEBHOOK_KEY CHIEF_WEBHOOK_URL CHIEF_WEBHOOK_KEY > /dev/null
+          left=$(supabase secrets list --remote="$PROJECT_REF" 2>/dev/null | grep -c "_WEBHOOK_" || true)
           echo "Ping secrets left on the project: $left (0 means the project no longer pings)."
           [ "$left" = "0" ]
       - name: Store the URL and key as function secrets
@@ -52,11 +52,12 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$HOOK_URL" ] || [ -z "$HOOK_KEY" ]; then
-            echo "GROK_WEBHOOK_URL and GROK_WEBHOOK_KEY must both be saved as secrets of this environment first."; exit 1
+            echo "CHIEF_WEBHOOK_URL and CHIEF_WEBHOOK_KEY (or the older GROK_WEBHOOK_URL and GROK_WEBHOOK_KEY) must both be saved as secrets of this environment first."; exit 1
           fi
           echo "::add-mask::$HOOK_URL"
           echo "::add-mask::$HOOK_KEY"
-          supabase secrets set --yes --project-ref "$PROJECT_REF" "GROK_WEBHOOK_URL=$HOOK_URL" "GROK_WEBHOOK_KEY=$HOOK_KEY" > /dev/null
+          supabase secrets set --yes --project-ref "$PROJECT_REF" "CHIEF_WEBHOOK_URL=$HOOK_URL" "CHIEF_WEBHOOK_KEY=$HOOK_KEY" > /dev/null
+          supabase secrets unset --yes --project-ref "$PROJECT_REF" GROK_WEBHOOK_URL GROK_WEBHOOK_KEY > /dev/null 2>&1 || true
           echo "Saved. The server will now ping the chief of staff."
       - name: Send one test ping
         if: ${{ inputs.send_test == 'true' && inputs.action != 'turn_off' }}

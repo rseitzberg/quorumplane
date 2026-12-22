@@ -49,8 +49,9 @@ const VAPID_PUBLIC = Deno.env.get("VAPID_PUBLIC_KEY");
 const VAPID_JWK = Deno.env.get("VAPID_PRIVATE_JWK");
 const VAPID_SUBJECT = Deno.env.get("VAPID_SUBJECT") ?? "https://github.com/rseitzberg/quorumplane";
 // ---- Ping to the owner's chief of staff bot (Grok Bot webhook routine). URL and key are secrets.
-const PING_URL = Deno.env.get("GROK_WEBHOOK_URL");
-const PING_KEY = Deno.env.get("GROK_WEBHOOK_KEY");
+// Neutral names (the chief of staff can be any bot); the older GROK_* names keep working.
+const PING_URL = Deno.env.get("CHIEF_WEBHOOK_URL") ?? Deno.env.get("GROK_WEBHOOK_URL");
+const PING_KEY = Deno.env.get("CHIEF_WEBHOOK_KEY") ?? Deno.env.get("GROK_WEBHOOK_KEY");
 const APP_URL = Deno.env.get("APP_URL") ?? "https://rseitzberg.github.io/quorumplane/app/";
 // Bursts become one ping: at most one every 5 minutes. Logs the outcome, never the URL or key.
 async function pingChief(info?: PingInfo, key = "grok", seconds = 300): Promise<boolean> {
