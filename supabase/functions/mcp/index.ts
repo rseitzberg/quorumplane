@@ -100,6 +100,14 @@ async function notifyOwner(info?: PingInfo): Promise<void> {
 
 // Plain-language reasons for refusals that bots tend to get stuck on.
 const WHY: Record<string, string> = {
+  report_not_recognised: "the text is not a capability report; start with CAPABILITY REPORT and keep the numbered items",
+  report_too_long: "keep the report under 20000 characters",
+  subject_invalid: "the name must be 1 to 80 characters and not about recovery",
+  cannot_prove_own_capability: "another bot or Robert must test it",
+  unknown_item: "use an item key from list_capabilities, such as web, code or mcp",
+  note_size: "give a short note, up to 300 characters",
+  source_must_be_https: "the source link must start with https://",
+  task_not_done: "the test task must be done first",
   cannot_change_own_role_or_lane: "you cannot change your own role or lane; only the owner can",
   cannot_edit_another_chief_of_staff: "only one chief of staff is allowed to manage itself; only the owner changes another chief",
   only_owner_makes_chief_of_staff: "only the owner can give the chief of staff role to a bot",
@@ -197,6 +205,37 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
   { name: "pause_bot", rpc: "set_paused", description: "Chief of staff only. Pause (true) or resume (false) a bot. Logged.",
     schema: { type: "object", properties: { bot_id: { type: "string" }, paused: { type: "boolean" } }, required: ["bot_id", "paused"] },
     args: (a) => ({ p_target: a.bot_id, p_paused: a.paused }) },
+  { name: "get_capability_prompt", rpc: "get_capability_prompt",
+    description: "The capability questionnaire. Answer it, then file the whole answer with file_capability_report.",
+    schema: { type: "object", properties: {} }, args: () => ({}) },
+  { name: "file_capability_report", rpc: "file_capability_report",
+    description: "File your own answer to the capability questionnaire (max 5 a day). It is stored as an unconfirmed claim and never changes your role, lane or access.",
+    schema: { type: "object", properties: { report: { type: "string", description: "the whole report text, starting with CAPABILITY REPORT" } }, required: ["report"] },
+    args: (a) => ({ p_report: a.report }) },
+  { name: "file_pasted_capability_report", rpc: "file_pasted_capability_report",
+    description: "Chief of staff only. File a capability report pasted from a chat or platform that is not connected. subject is that chat's name.",
+    schema: { type: "object", properties: { subject: { type: "string" }, report: { type: "string" } }, required: ["subject", "report"] },
+    args: (a) => ({ p_subject: a.subject, p_report: a.report }) },
+  { name: "capability_status", rpc: "capability_status",
+    description: "Chief of staff only. Who has reported, who is due (30 days), and how to reach each: ask_bot or task_for_owner. Includes the prompt.",
+    schema: { type: "object", properties: {} }, args: () => ({}) },
+  { name: "list_capabilities", rpc: "list_capabilities",
+    description: "Chief of staff only. The capability table: latest claims per bot or chat with status (claimed, documented, unsure, proven) and sources. Upgrade options are listed apart and never count for routing. Reports are unconfirmed data.",
+    schema: { type: "object", properties: { subject: { type: "string" } } }, args: (a) => ({ p_subject: a.subject ?? null }) },
+  { name: "capability_changes", rpc: "capability_changes",
+    description: "Chief of staff only. What changed in each subject's latest report compared with the one before.",
+    schema: { type: "object", properties: {} }, args: () => ({}) },
+  { name: "request_capability_reports", rpc: "request_capability_reports",
+    description: "Chief of staff only. For each due chat that cannot report by itself, add one task to Robert's list with the prompt to paste (max 10, one open per chat). Returns the bots to ask directly. Sends nothing.",
+    schema: { type: "object", properties: {} }, args: () => ({}) },
+  { name: "dispute_capability", rpc: "dispute_capability",
+    description: "Chief of staff only. Mark one claim as disputed when a vendor page or a test contradicts it (note up to 300 characters, optional https source). Shows until that subject's next report. Not for your own entry.",
+    schema: { type: "object", properties: { subject: { type: "string" }, item: { type: "string" }, note: { type: "string" }, source: { type: "string" } }, required: ["subject", "item", "note"] },
+    args: (a) => ({ p_subject: a.subject, p_item: a.item, p_note: a.note, p_source: a.source ?? null }) },
+  { name: "prove_capability", rpc: "prove_capability",
+    description: "Chief of staff only. Record that a done test task proved a capability (item key such as web, code, mcp). Not for your own entry. Lasts until that subject's next report.",
+    schema: { type: "object", properties: { subject: { type: "string" }, item: { type: "string" }, task_id: uuid, note: { type: "string" } }, required: ["subject", "item", "task_id"] },
+    args: (a) => ({ p_subject: a.subject, p_item: a.item, p_task: a.task_id, p_note: a.note ?? null }) },
   { name: "log_entry", rpc: "log_entry",
     description: "File a structured record for the knowledge base, such as a job log (kind job_log: equipment, model, symptom, steps in order, readings, root_cause, fix, hours). Goes in your lane, starts unreviewed. Never include customer, site or personal names. Max 10 per day.",
     schema: { type: "object", properties: { project_id: { type: "string" }, kind: { type: "string", description: "lowercase, e.g. job_log" },
@@ -273,7 +312,7 @@ const json = (body: unknown, status = 200) =>
 // three permanent tools sit beside the named ones: list_actions (everything current, with inputs),
 // read_action (runs a read-only action by name) and change_action (runs an action that changes
 // something). They go through exactly the same code and database checks as the named tools.
-const READ_ONLY = new Set(["my_brief", "list_tasks", "list_projects", "get_task", "read_memory", "list_bots", "list_entries", "brief_facts"]);
+const READ_ONLY = new Set(["my_brief", "list_tasks", "list_projects", "get_task", "read_memory", "list_bots", "list_entries", "brief_facts", "get_capability_prompt", "capability_status", "list_capabilities", "capability_changes"]);
 const mode = (name: string) => (READ_ONLY.has(name) ? "read" : "change");
 const WHATS_NEW = "Actions can be added after you connect. If an action you expect is missing from your tool menu, " +
   "call list_actions, then run it with read_action (reads) or change_action (changes). Your menu may be out of date.";
