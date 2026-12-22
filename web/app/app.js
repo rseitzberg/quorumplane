@@ -161,12 +161,12 @@ async function drawView() {
   const NEWV = { projects: V.drawProjects, bots: V.drawBots, tasks: V.drawTasks };
   if (NEWV[view] && sub[view] !== "manage" && await NEWV[view](main, route)) return;
   if (view === "today") {
-    const [pp, rv, me, io, br, pj, ua] = await Promise.all([
+    const [pp, rv, me, io, br, pj, ua, cs] = await Promise.all([
       sb.from("proposals").select("id,bot,title,body,kind,preview_url,status,created_at").eq("status", "pending").order("created_at", { ascending: false }),
       sb.from("tasks").select("id,title,details,done_test,claimed_by,project_id,updated_at").eq("status", "review").order("updated_at"),
       sb.from("tasks").select("id,title,details,status,place,minutes,energy,needs_human,source_task,due").eq("level", "personal").not("status", "in", "(done,dropped,someday)").order("updated_at", { ascending: false }).limit(30),
       sb.rpc("is_owner"), sb.from("daily_briefs").select("day,bot,body").order("day", { ascending: false }).limit(1),
-      sb.from("projects").select("id,name"), sb.rpc("owner_usage_alerts")]);
+      sb.from("projects").select("id,name"), sb.rpc("owner_usage_alerts"), sb.rpc("owner_chief_status")]);
     const owner = DEMO || (!pp.error && io.data === true);
     const vapid = (CONF.vapid ?? {})[which];
     const standalone = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
@@ -187,6 +187,9 @@ async function drawView() {
     const brief = (br.data ?? [])[0];
     main.innerHTML = `${brief ? `<button class="t brief" data-brief aria-expanded="false"><span class="mut">DAILY BRIEF · ${esc(brief.day)} · ${who(brief.bot)}</span><span class="bt">${esc(brief.body)}</span><span class="more2">Read more ▾</span></button>` : ""}
       ${owner ? "" : '<p class="mut">Sign in as the owner to see proposals.</p>'}
+      ${(() => { const c = cs.error ? null : cs.data; if (!c?.exists || !(c.silent || c.stopped)) return ""; const w = c.waiting ?? {}, n = (w.review ?? 0) + (w.proposals ?? 0) + (w.joins ?? 0);
+        const why = c.stopped ? (c.paused ? "is paused" : "was stopped by the usage limit") : c.silent_hours == null ? "has not connected yet" : `has been silent for ${Math.round(c.silent_hours)} hours`;
+        return `<div class="t warnbox" role="status"><b>⚠ Your chief of staff ${why}.</b><div class="mut">${n ? `${n} thing${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} for you (${w.proposals ?? 0} to decide, ${w.review ?? 0} in review, ${w.joins ?? 0} asking to join). Alerts that come through it may not reach you, so check here.` : "Alerts that come through it may not reach you."}</div></div>`; })()}
       ${(() => { const al = ua.error ? [] : (ua.data ?? []).slice().sort((a, b) => (b.level === "block") - (a.level === "block")); return al.length ? `${heading("r", "⛔", "Bots needing attention", al.length, "bots")}${al.map((x) => `<div class="row2"><button class="rt" data-goto="bots/${esc(x.bot_id)}/usage"><b>${esc(x.display_name || x.name)}${x.level === "block" ? " is blocked" : ""}</b><small>${esc(x.text)} · ${ago(x.since)}</small></button></div>`).join("")}` : ""; })()}
       ${section("r", "⚑", "Decide", dec, "approvals", (x) => proposalRow(x, true))}
       ${section("a", "▣", "In review", rvs, "approvals", (t) => reviewRow({ ...t, notes: rnotes[t.id] }, pjn))}
