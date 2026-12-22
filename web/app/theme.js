@@ -6,6 +6,8 @@
 // A custom color that would be hard to read is nudged until text on it passes 4.5:1; the picked
 // value is kept and the Settings screen says when it was adjusted.
 (function () {
+  // Refuse to run inside another site's frame (clickjacking: an overlay could trick a tap on Approve).
+  if (window.top !== window.self) { document.documentElement.innerHTML = ""; throw new Error("framed"); }
   var root = document.documentElement, KEY = "qp-look", OLD = "qp-mode";
   var BASE = { // surfaces and text for custom schemes (same as Ink blue); Go/No come from the picks
     light: { paper: "#f8f9fb", card: "#ffffff", dark: "#0e1626" }, dark: { paper: "#12151b", card: "#1a1f27", dark: "#0e1626" } };

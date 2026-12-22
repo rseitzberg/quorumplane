@@ -62,6 +62,12 @@ const tok = await j(await fetch(as.token_endpoint, { method: "POST", headers: { 
   body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: REDIRECT, client_id: reg.client_id, code_verifier: verifier }) }));
 check("token issued", !!tok?.access_token, JSON.stringify(tok));
 
+// 5b. before any owner is set, signing in does not make anyone the owner
+const early = await call(tok.access_token, { jsonrpc: "2.0", id: 20, method: "tools/list" });
+check("no owner set: the first signed-in user does not become the owner", early.status === 401);
+check("and no owner row was created", (await j(await fetch(`${API}/rest/v1/owners?select=user_id`, { headers: sh }))).length === 0);
+await fetch(`${API}/rest/v1/owners`, { method: "POST", headers: { ...sh, "content-type": "application/json" }, body: JSON.stringify({ user_id: sess.user.id }) });
+
 // 6. the rules server accepts it and enrols the bot on first use
 const brief = await j(await call(tok.access_token, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "my_brief", arguments: {} } }));
 check("my_brief works with the OAuth token", !!brief?.result && !brief.error, JSON.stringify(brief)?.slice(0, 200));

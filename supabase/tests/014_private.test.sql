@@ -53,6 +53,7 @@ select lives_ok($$select public.owner_update_task('eeeeeeee-0000-4000-8000-00000
 reset role;
 select throws_ok($$select public.get_task('cccccccc-0000-4000-8000-0000000000a1', 'eeeeeeee-0000-4000-8000-0000000000a1')$$, 'P0001', 'task_not_found', 'its past notes and activity are now hidden from bots');
 -- the public demo
+insert into public.deployment_settings (key, value) values ('environment', 'demo') on conflict (key) do nothing;
 insert into public.deployment_settings (key, value) values ('public_read', 'true') on conflict (key) do update set value = 'true';
 set local role anon;
 select is((select count(*)::int from public.tasks where title like 'private%' or title = 'task in private project'), 0, 'a public visitor on the demo never sees private rows');

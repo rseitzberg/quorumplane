@@ -1,7 +1,7 @@
 name: Set up the personal project's sign-in
 
 # One-time (safe to repeat). Waits for the owner's approval, because it changes the personal project.
-# 1. Turns sign-ups off, sets the Site URL and redirect list, and turns on the OAuth server with
+# 1. Turns sign-ups off, requires 12-character passwords, sets the Site URL and redirect list, and turns on the OAuth server with
 #    dynamic registration and the consent page, using the Supabase management API.
 # 2. Makes the one login you created the owner, but only if there is exactly one login and no owner yet.
 # 3. Checks, as a logged-out visitor, that the personal project shows nothing.
@@ -31,14 +31,14 @@ jobs:
           [[ "$PROJECT_REF" =~ ^[a-z0-9]{20}$ ]] || { echo "unexpected project ref"; exit 1; }
           code=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH "https://api.supabase.com/v1/projects/$PROJECT_REF/config/auth" \
             -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' \
-            -d '{"disable_signup":true,"site_url":"https://rseitzberg.github.io","uri_allow_list":"https://rseitzberg.github.io/**","oauth_server_enabled":true,"oauth_server_allow_dynamic_registration":true,"oauth_server_authorization_path":"/quorumplane/oauth/consent-personal.html"}')
+            -d '{"disable_signup":true,"password_min_length":12,"site_url":"https://rseitzberg.github.io","uri_allow_list":"https://rseitzberg.github.io/**","oauth_server_enabled":true,"oauth_server_allow_dynamic_registration":true,"oauth_server_authorization_path":"/quorumplane/oauth/consent-personal.html"}')
           echo "Settings update answered HTTP $code"
           case "$code" in 2*) ;; *) exit 1;; esac
       - name: Show the settings now in force (on/off values only)
         run: |
           set -euo pipefail
           curl -s "https://api.supabase.com/v1/projects/$PROJECT_REF/config/auth" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
-            | jq '{sign_ups_disabled: .disable_signup, site_url, redirect_list: .uri_allow_list, oauth_server: .oauth_server_enabled, dynamic_registration: .oauth_server_allow_dynamic_registration, consent_page: .oauth_server_authorization_path}'
+            | jq '{sign_ups_disabled: .disable_signup, password_min_length, site_url, redirect_list: .uri_allow_list, oauth_server: .oauth_server_enabled, dynamic_registration: .oauth_server_allow_dynamic_registration, consent_page: .oauth_server_authorization_path}'
       - name: Make your one login the owner
         run: |
           set -euo pipefail
