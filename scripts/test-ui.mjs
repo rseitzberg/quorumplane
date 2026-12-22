@@ -217,8 +217,10 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   check(pre + "Today shows Decide and In review", today.includes("Decide") && today.includes("In review"));
   await shot(p, `${dname}-today`);
   await p.locator("main .row2", { hasText: `Buy the domain ${dname}` }).locator(".rt").tap(); await p.waitForSelector(".sheet [data-act=p-yes]");
+  await p.fill(".sheet #sh_n", "Fine, buy it once");
   await p.tap(".sheet [data-act=p-yes]"); await settle(p);
   rows = await db("proposals", `title=eq.Buy%20the%20domain%20${dname}`); check(pre + "approve a proposal from Today saves", rows[0].status === "approved", rows[0].status);
+  check(pre + "the note on a proposal is kept", rows[0].decision_note === "Fine, buy it once", String(rows[0].decision_note));
   await p.locator("main .row2", { hasText: `Draft pricing page ${dname}` }).locator(".rt").tap(); await p.waitForSelector(".sheet [data-act=r-no]");
   check(pre + "the review sheet on Today shows the bot's note", (await p.locator(".sheet").innerText()).includes(`Pricing draft is in the notes ${dname}`));
   await p.fill(".sheet #sh_c", "Add the annual plan"); await p.tap(".sheet [data-act=r-no]"); await settle(p);
@@ -227,7 +229,8 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   check(pre + "send back keeps the comment as a note", JSON.stringify(notes).includes("annual plan"), JSON.stringify(notes).slice(0, 200));
   await rest("tasks?id=eq." + rv.id, "PATCH", { status: "review" });
   await p.goto(BASE + "#approvals"); await p.reload(); await p.waitForTimeout(1000);
-  await p.locator(".row2", { hasText: `Draft pricing page ${dname}` }).locator("[data-act=r-yes]").tap(); await settle(p);
+  await p.locator(".row2", { hasText: `Draft pricing page ${dname}` }).locator(".rt").tap(); await p.waitForSelector(".sheet [data-act=r-yes]");
+  await p.tap(".sheet [data-act=r-yes]"); await settle(p);
   rows = await db("tasks", `id=eq.${rv.id}`); check(pre + "approve finished work on Approvals saves", rows[0].status === "done", rows[0].status);
   await rest("tasks?id=eq." + rv.id, "PATCH", { status: "review" }).catch(() => {});
   // a project asking to join: one tap creates the project and its bot

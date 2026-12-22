@@ -254,3 +254,6 @@ button.info::after{content:"";position:absolute;inset:-9px}
 .nh{margin:.8rem 0 .3rem;font-size:.85rem}.note{border-left:3px solid var(--line);padding:.1rem 0 .1rem .6rem;margin:.4rem 0}.rvbox{border:1px solid var(--line);border-radius:var(--r);padding:.2rem .8rem .6rem;margin:.2rem 0 1rem}
 @media(min-width:900px){.sheet{padding-top:env(safe-area-inset-top)}}
 @media(min-width:761px){.side{padding-top:calc(20px + env(safe-area-inset-top))}main{padding-top:calc(36px + env(safe-area-inset-top))}}
+.pre,.row2 .rt b,.row2 .rt small{overflow-wrap:anywhere}
+html,body{max-width:100%;overflow-x:clip}
+@media(pointer:coarse){input,select,textarea{font-size:max(16px,1em)}}
