@@ -23,6 +23,10 @@ A person approves anything that matters. Bots propose; the owner approves.
 | `.github/workflows/` | Checks that run on every pull request |
 | `docs/` | Setup, architecture, platforms, rulebook, security |
 
+## How a bot joins
+
+Copy one short start text from the app into any bot's instructions. The bot asks to join, you approve it with a brief, and from then on its rules come from the app (versioned, only you approve changes). See [docs/CLAUDE_PROJECTS.md](docs/CLAUDE_PROJECTS.md).
+
 ## Run your own copy
 
 Follow [docs/SETUP.md](docs/SETUP.md). The target is a working local database and a
