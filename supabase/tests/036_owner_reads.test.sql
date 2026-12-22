@@ -25,7 +25,7 @@ select is((public.owner_project_overview('99999999-0000-4000-8000-0000000000f1')
 select is(jsonb_array_length(public.owner_project_tasks('99999999-0000-4000-8000-0000000000f1', 'open', 2)->'tasks'), 2, 'tasks come in pages');
 select ok((public.owner_project_tasks('99999999-0000-4000-8000-0000000000f1', 'open', 2)->'next') is not null and (public.owner_project_tasks('99999999-0000-4000-8000-0000000000f1', 'open', 2)->>'next') <> 'null', 'with a cursor for the next page');
 select is(jsonb_array_length(public.owner_project_tasks('99999999-0000-4000-8000-0000000000f1', 'open', 2,
-   (public.owner_project_tasks('99999999-0000-4000-8000-0000000000f1', 'open', 2)->'next'->>'after_order')::int,
+   (public.owner_project_tasks('99999999-0000-4000-8000-0000000000f1', 'open', 2)->'next'->>'after_order')::bigint,
    (public.owner_project_tasks('99999999-0000-4000-8000-0000000000f1', 'open', 2)->'next'->>'after_id')::uuid)->'tasks'), 2, 'the next page has the next two');
 select is(jsonb_array_length(public.owner_project_activity('99999999-0000-4000-8000-0000000000f1', null, 3)->'events'), 3, 'project activity is paged');
 select ok(public.owner_project_activity('99999999-0000-4000-8000-0000000000f1', (public.owner_project_activity('99999999-0000-4000-8000-0000000000f1', null, 3)->>'next_before')::bigint, 3)->'events'->0->>'id' < (public.owner_project_activity('99999999-0000-4000-8000-0000000000f1', null, 3)->'events'->2->>'id'), 'the second page continues after the first');

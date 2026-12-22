@@ -66,7 +66,7 @@ begin
 end $$;
 
 create function public.owner_project_tasks(p_id uuid, p_status text default 'open', p_limit integer default 200,
-                                           p_after_order integer default null, p_after_id uuid default null) returns jsonb
+                                           p_after_order bigint default null, p_after_id uuid default null) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 declare lim integer := least(greatest(coalesce(p_limit, 200), 1), 500); rows jsonb; n integer; last public.tasks;
 begin
@@ -182,9 +182,9 @@ begin
 end $$;
 
 revoke all on function public._event_project(), public._task_row(public.tasks), public.owner_projects_list(integer), public.owner_project_overview(uuid),
-  public.owner_project_tasks(uuid, text, integer, integer, uuid), public.owner_project_activity(uuid, bigint, integer),
+  public.owner_project_tasks(uuid, text, integer, bigint, uuid), public.owner_project_activity(uuid, bigint, integer),
   public.owner_project_knowledge(uuid, timestamptz, uuid, integer), public.owner_bot_profile(uuid), public.owner_bot_activity(uuid, bigint, integer),
   public.owner_bot_knowledge(uuid, timestamptz, uuid, integer), public.owner_bot_tasks(uuid, integer) from public, anon, authenticated;
-grant execute on function public.owner_projects_list(integer), public.owner_project_overview(uuid), public.owner_project_tasks(uuid, text, integer, integer, uuid),
+grant execute on function public.owner_projects_list(integer), public.owner_project_overview(uuid), public.owner_project_tasks(uuid, text, integer, bigint, uuid),
   public.owner_project_activity(uuid, bigint, integer), public.owner_project_knowledge(uuid, timestamptz, uuid, integer), public.owner_bot_profile(uuid),
   public.owner_bot_activity(uuid, bigint, integer), public.owner_bot_knowledge(uuid, timestamptz, uuid, integer), public.owner_bot_tasks(uuid, integer) to authenticated;

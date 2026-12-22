@@ -19,7 +19,7 @@ grant select on public.project_sections to authenticated, anon;
 
 alter table public.tasks
   add column parent_id   uuid references public.tasks (id) on delete restrict,
-  add column sort_order  integer not null default 0,
+  add column sort_order  bigint not null default 0,
   add column section_id  uuid references public.project_sections (id) on delete set null,
   add column assigned_to text;
 create index tasks_parent_idx on public.tasks (parent_id) where parent_id is not null;
@@ -93,13 +93,11 @@ end $$;
 create trigger tasks_tree_guard before insert or update of parent_id, project_id on public.tasks
   for each row execute function public._task_tree_guard();
 
--- A new task goes last among its siblings.
+-- A new task goes last among its siblings: its order is the time it was made (microseconds), which is above any
+-- renumbered order (10, 20, 30, ...), needs no scan, and never ties.
 create function public._task_order_default() returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  if NEW.sort_order = 0 then
-    select coalesce(max(t.sort_order), 0) + 10 into NEW.sort_order from public.tasks t
-     where t.parent_id is not distinct from NEW.parent_id and t.project_id is not distinct from NEW.project_id and t.level = NEW.level;
-  end if;
+  if NEW.sort_order = 0 then NEW.sort_order := (extract(epoch from clock_timestamp()) * 1000000)::bigint; end if;
   return NEW;
 end $$;
 create trigger tasks_order_default before insert on public.tasks for each row execute function public._task_order_default();
