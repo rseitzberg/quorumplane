@@ -3,7 +3,8 @@ name: Connect the chief of staff ping
 # Copies the Grok Bot webhook URL and key from this environment's GitHub secrets
 # (GROK_WEBHOOK_URL, GROK_WEBHOOK_KEY) into the project's function secrets, so the server can ping
 # the chief of staff when something needs the owner. Neither value is printed. Optionally sends
-# one test ping and prints only the HTTP status.
+# one test ping and prints only the HTTP status. With action = turn_off it instead removes both function
+# secrets from the chosen target, so that project stops pinging (deleting the GitHub secrets alone does not).
 on:
   workflow_dispatch:
     inputs:
@@ -11,6 +12,10 @@ on:
         description: 'demo or personal (personal waits for the owner approval)'
         required: true
         default: demo
+      action:
+        description: 'connect (default) or turn_off (removes the webhook URL and key from the project, nothing else)'
+        required: false
+        default: connect
       send_test:
         description: 'true to send one test ping now'
         required: false
@@ -29,11 +34,21 @@ jobs:
       HOOK_URL: ${{ secrets.GROK_WEBHOOK_URL }}
       HOOK_KEY: ${{ secrets.GROK_WEBHOOK_KEY }}
       SEND_TEST: ${{ inputs.send_test }}
+      ACTION: ${{ inputs.action }}
     steps:
       - uses: supabase/setup-cli@v1
         with:
           version: 3.7.0
+      - name: Turn the ping off (remove both function secrets)
+        if: ${{ inputs.action == 'turn_off' }}
+        run: |
+          set -euo pipefail
+          supabase secrets unset --yes --remote="$PROJECT_REF" GROK_WEBHOOK_URL GROK_WEBHOOK_KEY > /dev/null
+          left=$(supabase secrets list --remote="$PROJECT_REF" 2>/dev/null | grep -c "GROK_WEBHOOK" || true)
+          echo "Ping secrets left on the project: $left (0 means the project no longer pings)."
+          [ "$left" = "0" ]
       - name: Store the URL and key as function secrets
+        if: ${{ inputs.action != 'turn_off' }}
         run: |
           set -euo pipefail
           if [ -z "$HOOK_URL" ] || [ -z "$HOOK_KEY" ]; then
@@ -44,7 +59,7 @@ jobs:
           supabase secrets set --yes --project-ref "$PROJECT_REF" "GROK_WEBHOOK_URL=$HOOK_URL" "GROK_WEBHOOK_KEY=$HOOK_KEY" > /dev/null
           echo "Saved. The server will now ping the chief of staff."
       - name: Send one test ping
-        if: ${{ inputs.send_test == 'true' }}
+        if: ${{ inputs.send_test == 'true' && inputs.action != 'turn_off' }}
         run: |
           set -euo pipefail
           code=$(curl -s -o /dev/null -w '%{http_code}' -m 20 -X POST "$HOOK_URL" \
