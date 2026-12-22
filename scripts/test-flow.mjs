@@ -87,5 +87,20 @@ check(out.isError || out.text.startsWith("refused"), "6 it cannot propose a brie
 check(sql("select count(*) from public.rule_proposals where key = 'project:dddddddd-0000-4000-8000-00000000f1f1'") === "0", "6 and no proposal was stored");
 check(sql("select count(*) from public.rule_history where body like '%Rules the bot would like.%' and changed_by = 'owner'") === "0", "6 nothing a bot sent was ever applied without the owner");
 
+// 7. each role sees only its own tools, nothing is lost: hidden tools still run through read_action / change_action with the same checks
+const menu = async (t) => (await (await fetch(URL, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${t}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) })).json()).result.tools;
+const wTools = await menu(CLAUDE), cTools = await menu(GROK);
+const wNames = wTools.map((t) => t.name), cNames = cTools.map((t) => t.name);
+check(wNames.includes("claim_task") && wNames.includes("request_to_join") && !wNames.includes("list_bots") && !wNames.includes("review_task"), "7 a worker's menu has its tools and not the chief's");
+check(cNames.includes("list_bots") && cNames.includes("review_task") && !cNames.includes("request_to_join"), "7 the chief's menu has the chief's tools and not request_to_join");
+check(JSON.stringify(wTools).length < 16000, "7 a worker's menu is small (" + JSON.stringify(wTools).length + " bytes)");
+const hiddenOk = await OLD.read(GROK, "list_bots", {});
+check(!hiddenOk.isError, "7 a chief-only tool missing from the old list still runs through read_action for the chief");
+const hiddenNo = await OLD.read(CLAUDE, "list_bots", {});
+check(hiddenNo.isError && hiddenNo.text.includes("not_chief_of_staff"), "7 and the same call is refused for a worker with the same reason");
+const vW = (await OLD.read(CLAUDE, "list_actions", {})).text, vC = (await OLD.read(GROK, "list_actions", {})).text;
+const verW = (await call(CLAUDE, "my_brief", { as: AS })).data?.tools_version, verC = (await call(GROK, "my_brief")).data?.tools_version;
+check(verW && verC && verW !== verC, "7 a role change shows up as a different tools_version, so an old list is told to refresh");
+
 console.log(bad ? `FAIL (${bad} of ${n})` : `PASS (${n} checks)`);
 process.exit(bad ? 1 : 0);
