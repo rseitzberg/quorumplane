@@ -14,8 +14,9 @@ so it never looks stale.
 ## The staging database
 
 The demo Supabase project is still where bots and the owner test the real thing (sign in, connect a bot).
-It is not shown to visitors. Its anonymous read access (`public_read`, demo only) is now unused by the
-public page; it can be switched off once the runbook tests that rely on it are updated.
+It is not shown to visitors, and its logged-out read access (`public_read`) is switched off
+(`supabase/demo-setup.sql`). The switch and its policies stay in the schema, covered by the database
+tests, in case a live view is ever wanted again.
 
 Keeping staging tidy (proposal, not yet built): a weekly scheduled job that removes tasks, proposals,
 entries and sprints created by test bots, keeps the owner login, the bot rows and their connections, and
