@@ -110,7 +110,7 @@ async function loadNotes(ids) {
   for (const id of Object.keys(out)) out[id] = noteHtml(out[id].slice(0, 3));
   return out;
 }
-const noteHtml = (rows) => rows.length ? `<h4 class="nh">Latest from the bot</h4>${rows.map((n) => `<div class="note"><span class="mut">${who(n.actor)} · ${ago(n.at)}</span><div class="pre">${esc(n.payload?.text ?? "")}</div></div>`).join("")}` : "";
+function noteHtml(rows) { return rows.length ? `<h4 class="nh">Latest from the bot</h4>${rows.map((n) => `<div class="note"><span class="mut">${who(n.actor)} · ${ago(n.at)}</span><div class="pre">${esc(n.payload?.text ?? "")}</div></div>`).join("")}` : "" }
 function reviewRow(t, pjn, compact = true) {
   const key = "r" + t.id;
   INFO[key] = { title: t.title, html: `<p class="mut">${esc(pjn?.[t.project_id] ?? "")} · ${who(t.claimed_by)} · ${ago(t.updated_at)}</p>${t.details ? `<div class="pre">${esc(t.details)}</div>` : ""}${t.done_test ? `<p><span class="mut">Done when:</span> ${esc(t.done_test)}</p>` : '<p class="mut">No done test was written.</p>'}${t.notes ?? ""}
