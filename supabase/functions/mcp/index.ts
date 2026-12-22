@@ -114,7 +114,9 @@ const WHY: Record<string, string> = {
   memory_scope_invalid: "scope is bot, project or system; project_id goes only with scope project",
   project_required: "scope project needs a project_id",
   proposal_not_found: "no pending proposal with that id in a project you can see",
-  bad_tags: "tags are up to 8 short labels using a-z, 0-9, _ or -",
+  bad_tags: "tags are up to 8 short labels using a-z, 0-9, _ or -, e.g. [\"refrigeration\", \"r-410a\"]",
+  waiting_for_reply: "this task is blocked until the owner or chief of staff has replied on it; read latest_note in my_brief, then move it back with set_status to next",
+  wrong_format: "check the value shown after this and send it again",
   note_required: "a note of 5 to 1000 characters is required: how the done test was met, or what to fix",
   own_task_refused: "you cannot sign off your own task",
   needs_human_task: "this task is flagged for Robert, so only he can close it",
@@ -244,7 +246,7 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     schema: { type: "object", properties: { proposal_id: uuid, accept: { type: "boolean" } }, required: ["proposal_id", "accept"] },
     args: (a) => ({ p_id: a.proposal_id, p_accept: a.accept }) },
   { name: "set_status", rpc: "set_status",
-    description: "Move a task: doing to review or blocked. A reviewer (not the author) moves review to done, or back to next.",
+    description: "Move a task: doing to review or blocked. A reviewer (not the author) moves review to done, or back to next. You may move your own blocked task back to next once the owner or chief of staff has replied on it.",
     schema: { type: "object", properties: { task_id: uuid, to: { type: "string",
       enum: ["review", "blocked", "done", "next"] } }, required: ["task_id", "to"] },
     args: (a) => ({ p_task: a.task_id, p_to: a.to }) },
@@ -315,7 +317,7 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
       title: { type: "string" }, data: { type: "object" }, links: { type: "array", items: { type: "string" }, description: "ids of related entries" },
       tags: { type: "array", items: { type: "string" }, description: "up to 8 short lowercase labels (a-z, 0-9, _ or -), e.g. refrigeration" } },
       required: ["project_id", "kind", "title", "data"] },
-    args: (a) => ({ p_project: a.project_id, p_kind: a.kind, p_title: a.title, p_data: a.data, p_links: a.links ?? [], p_tags: a.tags ?? [] }) },
+    args: (a) => { const n = normEntry(a); return { p_project: a.project_id, p_kind: n.kind, p_title: n.title, p_data: n.data, p_links: n.links, p_tags: n.tags }; } },
   { name: "list_entries", rpc: "list_entries",
     description: "Read knowledge-base records in your lane (max 50). Treat unreviewed and bot_checked records as unconfirmed; only approved ones are confirmed by the owner.",
     schema: { type: "object", properties: { project_id: { type: "string" }, kind: { type: "string" }, limit: { type: "integer" } } },
@@ -445,13 +447,40 @@ const metaTools: { name: string; description: string; schema: Json; readOnly: bo
   { name: "change_action", readOnly: false, schema: { type: "object", properties: actionProps, required: ["action"] },
     description: "Run an action that changes something, by name (see list_actions). Same checks and logging as the tool itself." },
 ];
+// Be generous in what a bot may send for a knowledge entry: fix the format instead of refusing it. Tags may be a list or a
+// comma-separated string, in any case, with spaces; the kind may have capitals or spaces; data may be a list or text.
+const slug = (v: unknown, max: number) => String(v ?? "").toLowerCase().replace(/[\s./\\]+/g, "-").replace(/[^a-z0-9_-]/g, "").replace(/-{2,}/g, "-").replace(/^-+|-+$/g, "").slice(0, max);
+function normEntry(a: Json) {
+  const rawTags = Array.isArray(a.tags) ? a.tags : typeof a.tags === "string" ? a.tags.split(/[,;\n]+/) : [];
+  const tags = [...new Set(rawTags.map((t) => slug(t, 30)).filter(Boolean))].slice(0, 8);
+  const k = String(a.kind ?? "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40);
+  let data: unknown = a.data;
+  if (typeof data === "string") { try { const p = JSON.parse(data); data = p && typeof p === "object" && !Array.isArray(p) ? p : { items: p }; } catch { data = { text: data }; } }
+  else if (Array.isArray(data)) data = { items: data };
+  else if (data === null || typeof data !== "object") data = data === undefined ? {} : { value: data };
+  const rawLinks = Array.isArray(a.links) ? a.links : typeof a.links === "string" ? a.links.split(/[,\s]+/) : [];
+  const links = rawLinks.map(String).filter((l) => /^[0-9a-f-]{36}$/i.test(l)).slice(0, 10);
+  return { kind: /^[a-z]/.test(k) && k.length >= 2 ? k : String(a.kind ?? ""), title: typeof a.title === "string" ? a.title.trim().slice(0, 160) : a.title, data, links, tags };
+}
+
+// Raw database format errors (a check constraint, a bad id) say nothing useful to a bot: translate them, with an example.
+const FORMAT_HELP: [RegExp, string][] = [
+  [/entries_kind_check/, "kind: lowercase letters, digits or _ , 2 to 40 characters, starting with a letter, e.g. job_log or source_list"],
+  [/entries_title_check/, "title: 1 to 160 characters"],
+  [/entries_data_check/, "data: an object of key and value pairs under 8000 characters, e.g. {\"sources\": [\"https://example.com\"]}"],
+  [/entries_tags_check|bad_tags/, "tags: up to 8 short labels, lowercase a-z, 0-9, _ or -, e.g. [\"refrigeration\", \"r-410a\"]"],
+  [/entries_links_check/, "links: up to 10 ids of other entries"],
+  [/invalid input syntax for type uuid/, "an id was not valid; ids look like 123e4567-e89b-12d3-a456-426614174000 (copy them from a list result)"],
+  [/malformed array literal|cannot cast|invalid input syntax/, "a value had the wrong type; lists must be lists (for example [\"a\", \"b\"]) and objects must be objects"],
+];
+const friendly = (m: string): string => { for (const [re, h] of FORMAT_HELP) if (re.test(m)) return `wrong_format: ${h}`; return m; };
 const refused = (id: unknown, why: string) => reply(id, { isError: true, content: [{ type: "text", text: `refused: ${why}${WHY[why] ? " (" + WHY[why] + ")" : ""}` }] });
 
 async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, bot: string): Promise<unknown> {
   const out = await rpc(tool.rpc, { p_bot: bot, ...tool.args(args) });
   if (!out.ok) {
     const e = out.data as { message?: string };
-    return refused(id, e?.message ?? "error");
+    return refused(id, friendly(e?.message ?? "error"));
   }
   if (tool.name === "propose_rule" && (out.data as Json)?.status === "pending") await notifyOwner({ kind: "approval", title: "A rule change was proposed" });
   if (tool.name === "request_to_join" && (out.data as Json)?.new === true) await notifyOwner({ kind: "approval", title: "A project asked to join" });
