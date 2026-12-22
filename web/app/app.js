@@ -21,10 +21,10 @@ let view = DEMO ? "about" : "today", editing = null, lastDone = null;
 const ICO = { today: "M5 5h14v15H5z M5 10h14 M9 3v4 M15 3v4", tasks: "M12 3a9 9 0 100 18 9 9 0 000-18z M8 12l3 3 5-6", approvals: "M5 13l4 4L19 7",
   projects: "M3 7h18v12H3z M3 7l2-3h5l2 3", bots: "M5 8h14v10H5z M12 4v4 M9 13h.01 M15 13h.01", dashboards: "M4 20V10 M10 20V4 M16 20v-7 M22 20H2", activity: "M3 12h4l3-8 4 16 3-8h4",
   about: "M12 3a9 9 0 100 18 9 9 0 000-18z M12 11v6 M12 7.5h.01", knowledge: "M5 4h10a3 3 0 013 3v13H8a3 3 0 01-3-3z M8 8h6 M8 12h6",
-  settings: "M12 8a4 4 0 100 8 4 4 0 000-8z M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M4.9 19.1L7 17 M17 7l2.1-2.1" };
+  rules: "M6 3h12v18H6z M9 8h6 M9 12h6 M9 16h4", settings: "M12 8a4 4 0 100 8 4 4 0 000-8z M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M4.9 19.1L7 17 M17 7l2.1-2.1" };
 const icon = (n) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICO[n]}"/></svg>`;
 const NAV = DEMO ? [["Start here", ["about"]], ["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["tasks"]], ["Manage", ["projects", "approvals", "bots", "knowledge", "settings"]]]
-  : [["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["tasks"]], ["Manage", ["projects", "approvals", "bots", "knowledge", "settings"]]];
+  : [["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["tasks"]], ["Manage", ["projects", "approvals", "bots", "rules", "knowledge", "settings"]]];
 const label = (v) => v === "about" ? "About this demo" : v[0].toUpperCase() + v.slice(1);
 const left = (t) => { if (!t) return ""; const m = Math.round((new Date(t) - Date.now()) / 60000);
   return m < 0 ? "expired" : m < 60 ? `${m} min left` : m < 1440 ? `${Math.round(m / 60)} h left` : `${Math.round(m / 1440)} d left`; };
@@ -265,6 +265,7 @@ async function drawView() {
           return `<div class="t" data-jr="${q.id}"><b>${esc(q.project_name)}</b><small>asked through ${esc(q.connection)} · ${ago(q.created_at)}</small>
           ${q.purpose ? `<div>${esc(q.purpose)}</div>` : ""}
           <div class="mut">${q.match_project_id ? "A project with this name exists; approving links to it." : q.private_match ? "A private project has this name. Pick a project below or change the bot name; it is never linked automatically." : "Approving creates a new project."}</div>
+          <p><label>Project brief: the project bot is served this at the start of every session. Read and edit it before approving; it was written by the project from its own instructions, and may leave out private details on purpose.<textarea data-jbr rows="7" style="width:100%" maxlength="4000" placeholder="(the project sent no brief)">${esc(q.brief ?? "")}</textarea></label></p>
           <p><label>Bot name <input data-jn value="${esc(q.bot_name)}" maxlength="40" autocapitalize="none"></label></p>
           <p><label>Project <select data-jp><option value="">${q.match_project_id ? "The one with this name" : "Create a new project"}</option>${(pj3.data ?? []).map((p) => `<option value="${p.id}">${esc(p.name)}${p.private ? " (private)" : ""}</option>`).join("")}</select></label></p>
           ${mine.length ? `<p><label>Same project as an existing bot? <select data-jb><option value="">No, make a new project bot</option>${mine.map((b) => `<option value="${b.id}">${esc(b.display_name || b.name)}</option>`).join("")}</select></label></p>` : ""}
@@ -295,7 +296,9 @@ async function drawView() {
       if (ja) {
         const why = { matches_private_project: "That name matches a private project. Pick a project or change the bot name.", name_taken: "That bot name is already used. Change it.", name_refused: "That project cannot be used.", already_decided: "Already decided." };
         const one = async (card, decision) => { const g = (sel) => card.querySelector(sel)?.value || null;
-          const { error } = await sb.rpc("owner_decide_join", { p_id: card.dataset.jr, p_decision: decision, p_bot_name: g("[data-jn]"), p_project: g("[data-jp]"), p_link_bot: g("[data-jb]") });
+          const args = { p_id: card.dataset.jr, p_decision: decision, p_bot_name: g("[data-jn]"), p_project: g("[data-jp]"), p_link_bot: g("[data-jb]") };
+          let { error } = await sb.rpc("owner_decide_join", { ...args, p_brief: g("[data-jbr]") });
+          if (error && error.code === "PGRST202") ({ error } = await sb.rpc("owner_decide_join", args));   // a database released before briefs existed
           return error ? (why[error.message] ?? error.message) : null; };
         if (ja === "all") {
           let failed = 0; for (const c of main.querySelectorAll("[data-jr]")) if (await one(c, "approve")) failed++;
@@ -397,6 +400,40 @@ async function drawView() {
         if (error) alert(error.message === "bot_has_history" ? "This bot has history, so it can't be removed. Pause it instead." : error.message); else draw(); }
       if (d.rename) { const v = prompt("A name you will recognise (up to 40 characters). The bot's id stays the same.", d.cur); if (v && v.trim()) save(d.rename, { display_name: v.trim() }); } };
     drawCapabilities(main);
+  } else if (view === "rules") {
+    const r = await sb.rpc("owner_rules");
+    if (r.error) return stateMsg(main, r, "rules", "");
+    const LAB = { general: "Rules for every bot", "role:worker": "Workers", "role:reviewer": "Reviewers", "role:scout": "Scouts", "role:chief_of_staff": "Chief of staff" };
+    const lab = (k, proj) => LAB[k] ?? "Brief: " + (proj ?? k);
+    const { docs, proposals } = r.data;
+    const pj4 = await sb.from("projects").select("id,name").order("name");
+    const withBrief = new Set(docs.filter((d) => d.key.startsWith("project:")).map((d) => d.key.slice(8)));
+    const order = [...Object.keys(LAB).filter((k) => docs.some((d) => d.key === k)), ...docs.filter((d) => d.key.startsWith("project:")).map((d) => d.key)];
+    const doc = (k) => docs.find((d) => d.key === k);
+    main.innerHTML = `<p class="mut">These are the rules and project briefs your bots fetch at the start of every session. They are instructions to the bots, so only you can change them; bots can propose a change and you decide. Every change keeps a version you can go back to.</p>
+      ${proposals.length ? `<h2>Changes proposed by bots (${proposals.length})</h2>${proposals.map((q) => `<div class="t" data-rp="${q.id}"><b>${esc(lab(q.key, docs.find((d) => d.key === q.key)?.project))}</b><small>${who(q.bot)} · ${ago(q.created_at)}${q.current_version !== q.base_version ? " · the rule changed since this was proposed" : ""}</small>
+        <div><span class="mut">Why:</span> ${esc(q.reason)}</div>
+        <details><summary class="mut">The current text (version ${q.current_version})</summary><pre style="white-space:pre-wrap">${esc(q.current_body ?? "(none yet)")}</pre></details>
+        <p><label>Proposed text (you can edit it before approving)<textarea data-rpb rows="8" style="width:100%">${esc(q.body)}</textarea></label></p>
+        <div><button data-rd="approve" data-id="${q.id}">Approve</button> <button data-rd="reject" data-id="${q.id}">Reject</button></div></div>`).join("")}` : ""}
+      <h2>Current rules</h2>${order.map((k) => { const d = doc(k); return `<details class="t"><summary><b>${esc(lab(k, d.project))}</b> <span class="mut">version ${d.version} · ${d.changed_by === "seed" ? "default" : esc(d.changed_by)} · ${ago(d.at)}</span></summary>
+        <p><textarea data-rb="${esc(k)}" rows="12" style="width:100%">${esc(d.body)}</textarea></p>
+        <p><input data-rn="${esc(k)}" placeholder="What changed (optional)" maxlength="300" style="width:100%;max-width:24rem"></p>
+        <div><button data-rsave="${esc(k)}">Save as a new version</button> <button class="mut" data-rhist="${esc(k)}">History</button></div><div data-hist="${esc(k)}"></div></details>`; }).join("")}
+      <details class="t"><summary><b>Add a project brief</b></summary><p class="mut">For a project that has none yet. Its project bot is served this at the start of every session.</p>
+        <p><select id="nbp">${(pj4.data ?? []).filter((p) => !withBrief.has(p.id)).map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select></p>
+        <p><textarea id="nbb" rows="8" style="width:100%" placeholder="Purpose, scope, project rules, links"></textarea></p><button id="nbs">Save brief</button> <span class="mut" id="nbm"></span></details>`;
+    const why = { project_not_found: "That project no longer exists.", note_size: "The text must be 1 to 4000 characters.", already_decided: "Already decided." };
+    main.onclick = async (e) => {
+      const d = e.target.dataset ?? {};
+      const go = async (fn, args) => { const { error } = await sb.rpc(fn, args); if (error) alert(why[error.message] ?? error.message); else draw(); };
+      if (d.rd) { const q = e.target.closest("[data-rp]"); return go("owner_decide_rule", { p_id: d.id, p_decision: d.rd, p_body: d.rd === "approve" ? q.querySelector("[data-rpb]").value : null }); }
+      if (d.rsave) return go("owner_set_rule", { p_key: d.rsave, p_body: main.querySelector(`[data-rb="${CSS.escape(d.rsave)}"]`).value, p_note: main.querySelector(`[data-rn="${CSS.escape(d.rsave)}"]`).value || null });
+      if (d.rhist) { const h = await sb.rpc("owner_rule_history", { p_key: d.rhist }); const box = main.querySelector(`[data-hist="${CSS.escape(d.rhist)}"]`);
+        box.innerHTML = (h.data ?? []).map((v) => `<details><summary class="mut">Version ${v.version} · ${v.changed_by === "seed" ? "default" : esc(v.changed_by)} · ${ago(v.at)}${v.note ? " · " + esc(v.note) : ""}</summary><pre style="white-space:pre-wrap">${esc(v.body)}</pre><button data-rrest="${esc(d.rhist)}" data-v="${v.version}" class="mut">Go back to this version</button></details>`).join("") || '<p class="mut">No history.</p>'; return; }
+      if (d.rrest) return go("owner_restore_rule", { p_key: d.rrest, p_version: Number(d.v) });
+      if (e.target.id === "nbs") { const pid = $("nbp").value; if (!pid) { $("nbm").textContent = "Every project already has a brief."; return; } return go("owner_set_rule", { p_key: "project:" + pid, p_body: $("nbb").value, p_note: "added by owner" }); }
+    };
   } else if (view === "dashboards") {
     const since = new Date(Date.now() - 14 * 864e5).toISOString();
     const [tk, ev, sp] = await Promise.all([
@@ -495,9 +532,9 @@ async function connectCard() {
   try { CONNECT_TEXT = (await (await fetch("connect-text.txt", { cache: "no-store" })).text()).trim(); } catch { return ""; }
   if (!CONNECT_TEXT) return "";
   return `<div class="t" id="connect"><h2>Connect a project</h2>
-    <ol><li>Tap <b>Copy</b> and paste the text into the Claude project's instructions. It is the same for every project.</li>
-    <li>Open a chat in that project and say "start". It asks what it is called, then asks to join.</li>
-    <li>Come back to <b>Approvals</b>, find <b>Projects asking to join</b>, and tap <b>Approve</b>.</li></ol>
+    <ol><li>Tap <b>Copy</b> and paste the text at the top of the Claude project's instructions and keep what is already there for now (the project needs it to write its brief). The text is the same for every project and never needs updating.</li>
+    <li>Open a chat in that project and say "start". It sends a short brief taken from its old instructions and asks to join.</li>
+    <li>Come back to <b>Approvals</b>, read and edit the brief under <b>Projects asking to join</b>, and tap <b>Approve</b>. Delete the project's old instructions only after that.</li></ol>
     <p><button id="connCopy">Copy the setup text</button> <span class="mut" id="connMsg"></span></p>
     <details><summary class="mut">Show the text</summary><pre style="white-space:pre-wrap">${esc(CONNECT_TEXT)}</pre></details></div>`;
 }

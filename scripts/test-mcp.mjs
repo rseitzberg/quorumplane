@@ -210,6 +210,23 @@ sql("delete from public.join_requests where project_name like 'E2E join%'");
   sql("select public._add_sub_bot('owner', (select id from public.bots where name = 'e2e-one'), 'e2e-join-project', 'worker', '{}')"); sql("update public.join_requests set status = 'approved', sub_bot_id = (select id from public.bots where name = 'e2e-join-project') where id = '" + jid + "'");
   check(JSON.parse((await call(one, "request_to_join", { project_name: "E2E join Project" })).text).data.as === "e2e-join-project", "2.16 once approved, the project is told which bot to act as"); }
 
+// 2.17 rules come from Quorumplane: versioned, per role and project, and only the owner changes them
+{ const b1 = JSON.parse((await call(one, "my_brief", {})).text).data;
+  check(Number(b1.rules_version) > 0, "2.17 my_brief shows the rules version");
+  const gr = JSON.parse((await call(one, "get_rules", {})).text).data;
+  check(gr.general?.text?.includes("owner") && gr.role?.role === "worker" && String(gr.rules_version) === String(b1.rules_version), "2.17 get_rules returns the general and role rules at that version");
+  check(JSON.parse((await call(one, "read_action", { action: "get_rules", arguments: {} })).text).data.general.version >= 1, "2.17 and works through read_action for a caller with an old tool list");
+  check(gr.notice.includes("instructions"), "2.17 the answer says these rules are instructions, unlike task text");
+  const pr = JSON.parse((await call(one, "change_action", { action: "propose_rule", arguments: { key: "role:worker", body: "e2e proposed worker text", reason: "e2e reason" } })).text).data;
+  check(pr.status === "pending", "2.17 a bot can only propose a rule change (through change_action)");
+  check(JSON.parse((await call(one, "get_rules", {})).text).data.role.text !== "e2e proposed worker text", "2.17 the rules are unchanged until the owner approves");
+  check((await call(one, "propose_rule", { key: "role:chief_of_staff", body: "x", reason: "no" })).text.includes("note_required") || (await call(one, "propose_rule", { key: "role:chief_of_staff", body: "x", reason: "no" })).isError, "2.17 a reason is required");
+  check((await call(one, "propose_rule", { key: "role:everyone", body: "x", reason: "some reason" })).text.includes("key is general"), "2.17 an invented key is refused in plain words");
+  sql("delete from public.rule_proposals where reason = 'e2e reason'");
+  const jb = JSON.parse((await call(one, "request_to_join", { project_name: "E2E brief project", purpose: "p", brief: "Purpose: testing." })).text).data;
+  check(jb.status === "pending" && sql("select brief from public.join_requests where project_name = 'E2E brief project'").trim() === "Purpose: testing.", "2.17 a joining project's brief is stored, not served");
+  sql("delete from public.join_requests where project_name = 'E2E brief project'"); }
+
 // 2.13 knowledge search through the rules server
 sql("delete from public.entries where title like 'e2e search%'");
 sql("insert into public.entries (project_id, kind, title, data, trust, bot) values (" + P + ", 'job', 'e2e search sample', '{\"note\":\"pangolin thermostat wiring\"}', 'approved', 'x'), ('" + P2 + "', 'job', 'e2e search hidden', '{\"note\":\"pangolin hidden wiring\"}', 'approved', 'x')");

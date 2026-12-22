@@ -1,0 +1,91 @@
+// The whole start flow, locally, as two kinds of client, against the real rules server:
+//   a Claude-like client (a project on a shared connection, with an OLD cached tool list that only has the three permanent
+//   tools) and a Grok-like client (its own connection, the chief of staff). Includes joining with a brief, the owner's
+//   approval, fetching rules, and a rule change in the middle of a session.
+// Usage: node scripts/test-flow.mjs   (needs supabase start, functions serve, and a fresh `supabase db reset`)
+import { execFileSync } from "node:child_process";
+const URL = process.env.MCP_URL ?? "http://127.0.0.1:54321/functions/v1/mcp";
+const sql = (q) => execFileSync("docker", ["exec", "-i", "supabase_db_quorumplane", "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-tA"], { encoding: "utf8", input: q }).trim();
+let n = 0, bad = 0;
+const check = (ok, label) => { n++; if (!ok) bad++; console.log(`${ok ? "ok" : "NOT OK"} ${n} - ${label}`); };
+async function call(token, name, args = {}) {
+  const r = await fetch(URL, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) });
+  const res = (await r.json()).result;
+  const text = res?.content?.[0]?.text ?? "";
+  let data = null; try { data = JSON.parse(text).data; } catch { /* a refusal is plain text */ }
+  return { isError: !!res?.isError, text, data };
+}
+// What a client with an old cached tool list can do: only the three permanent tools.
+const OLD = { read: (t, action, args, as) => call(t, "read_action", { action, arguments: { ...args, ...(as ? { as } : {}) } }),
+  change: (t, action, args, as) => call(t, "change_action", { action, arguments: { ...args, ...(as ? { as } : {}) } }) };
+// The owner acts through the database role the app uses (signed in as the owner).
+const owner = (stmt) => sql(`begin; set local role authenticated; select set_config('request.jwt.claims', '{"sub":"eeeeeeee-0000-4000-8000-00000000f10f","role":"authenticated"}', true); ${stmt}; commit;`);
+
+for (let i = 0, ok = 0; i < 60 && ok < 3; i++) { const r = await fetch(URL, { method: "POST" }).catch(() => null); ok = r?.status === 401 ? ok + 1 : 0; if (ok < 3) await new Promise((r) => setTimeout(r, 1000)); }
+sql(`delete from public.owners; insert into auth.users (id, instance_id, aud, role, email) values ('eeeeeeee-0000-4000-8000-00000000f10f', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'flow-owner@example.test') on conflict do nothing;
+  insert into public.owners (user_id) values ('eeeeeeee-0000-4000-8000-00000000f10f');
+  update public.bots set paused = true where role = 'chief_of_staff';
+  insert into public.bots (name, platform, role, lane_projects, token_hash, oauth_client_id) values
+    ('flow-claude', 'claude', 'worker', '{}', encode(extensions.digest('flow-token-claude', 'sha256'), 'hex'), 'flow-client-1'),
+    ('flow-grok', 'grok', 'chief_of_staff', '{}', encode(extensions.digest('flow-token-grok', 'sha256'), 'hex'), 'flow-client-2');`);
+const CLAUDE = "flow-token-claude", GROK = "flow-token-grok";
+
+// 1. a Claude-like project joins, with a brief, through the permanent tools only
+let j = await OLD.change(CLAUDE, "request_to_join", { project_name: "Flow Test Project", purpose: "testing the flow", brief: "Purpose: test the flow.\nProject rule: be brief.\nLink: https://example.test/notes" });
+check(j.data?.status === "pending" && j.data.new === true, "1 the project joins with an old tool list (change_action) and is told it is pending");
+const early = await OLD.read(CLAUDE, "my_brief", {}, "flow-test-project");
+check(early.text.includes("request_to_join"), "1 before approval the project bot name does nothing, and the refusal says what to do");
+check(sql("select count(*) from public.rule_history where key like 'project:%'") === "0", "1 the brief is stored but not served before approval");
+j = await OLD.change(CLAUDE, "request_to_join", { project_name: "flow test project" });
+check(j.data?.status === "pending" && j.data.new === false, "1 asking again changes nothing");
+
+// 2. the owner reads the card and approves, editing the brief
+const card = JSON.parse(owner("select public.owner_join_requests()").split("\n").find((l) => l.startsWith("[")));
+check(card.length === 1 && card[0].brief.includes("Project rule: be brief."), "2 the owner sees the brief on the card");
+owner(`select public.owner_decide_join('${card[0].id}', 'approve', null, null, null, E'Purpose: test the flow.\\nProject rule: be brief and cite sources.')`);
+j = await OLD.change(CLAUDE, "request_to_join", { project_name: "Flow Test Project" });
+const AS = j.data?.as;
+check(j.data?.status === "approved" && AS === "flow-test-project", "2 after approval the project is told which bot to act as");
+
+// 3. start of session: my_brief, then get_rules only because the version is new
+const b1 = await OLD.read(CLAUDE, "my_brief", {}, AS);
+const v1 = b1.data?.rules_version;
+check(Number(v1) > 0 && b1.data.bot.name === AS, "3 my_brief as the project bot shows the rules version");
+const r1 = await OLD.read(CLAUDE, "get_rules", {}, AS);
+check(String(r1.data?.rules_version) === String(v1) && r1.data.role.role === "worker" && r1.data.general.text.includes("Bots propose"), "3 get_rules returns general and role rules at that version");
+check(r1.data.projects.length === 1 && r1.data.projects[0].brief.includes("cite sources"), "3 and the project's approved brief, as edited by the owner");
+check(r1.data.notice.includes("instructions") && r1.data.notice.includes("never loosen"), "3 the answer says these are instructions and cannot loosen the safety core");
+
+// 4. a rule changes mid-session: the version moves, a fresh get_rules shows it
+owner("select public.owner_set_rule('role:worker', 'Worker rules, edited mid-session.', 'flow test')");
+const b2 = await OLD.read(CLAUDE, "my_brief", {}, AS);
+check(Number(b2.data.rules_version) > Number(v1), "4 the next my_brief shows a new rules version");
+check((await OLD.read(CLAUDE, "get_rules", {}, AS)).data.role.text === "Worker rules, edited mid-session.", "4 and get_rules now returns the new text");
+const prop = await OLD.change(CLAUDE, "propose_rule", { key: "role:worker", body: "Rules the bot would like.", reason: "flow test proposal" }, AS);
+check(prop.data?.status === "pending", "4 a bot can only propose a change");
+check((await OLD.read(CLAUDE, "get_rules", {}, AS)).data.role.text === "Worker rules, edited mid-session.", "4 the rules do not change until the owner approves");
+const pid = sql("select id from public.rule_proposals where reason = 'flow test proposal'");
+owner(`select public.owner_decide_rule('${pid}', 'approve')`);
+check((await OLD.read(CLAUDE, "get_rules", {}, AS)).data.role.text === "Rules the bot would like.", "4 after approval the bot gets it");
+owner("select public.owner_restore_rule('role:worker', 1)");
+check((await OLD.read(CLAUDE, "get_rules", {}, AS)).data.role.text.startsWith("You are a worker"), "4 the owner can go back to the default version");
+
+// 5. a Grok-like client: its own connection, no join, chief rules
+const gb = await call(GROK, "my_brief", {});
+check(gb.data?.bot?.role === "chief_of_staff" && Number(gb.data.rules_version) > 0 && "to_review" in gb.data, "5 a chief on its own connection acts as itself and sees the rules version");
+const gr = await call(GROK, "get_rules", {});
+check(gr.data?.role?.role === "chief_of_staff" && gr.data.role.text.includes("chief of staff") && gr.data.projects.length === 0, "5 it gets its own role rules and no project briefs");
+check((await call(GROK, "request_to_join", { project_name: "Grok tries" })).text.includes("ordinary connected bot"), "5 it does not join");
+
+// 6. nothing leaks across projects, and the project bot cannot rewrite the safety rules
+sql(`insert into public.projects (id, name) values ('dddddddd-0000-4000-8000-00000000f1f1', 'Flow Other') on conflict do nothing; select public._rule_put('project:dddddddd-0000-4000-8000-00000000f1f1', 'OTHER PROJECT SECRET BRIEF', 'owner', 'x');`);
+const leak = await OLD.read(CLAUDE, "get_rules", { project_id: "dddddddd-0000-4000-8000-00000000f1f1" }, AS);
+check(!leak.text.includes("OTHER PROJECT SECRET BRIEF"), "6 another project's brief never reaches this one");
+const out = await OLD.change(CLAUDE, "propose_rule", { key: "project:dddddddd-0000-4000-8000-00000000f1f1", body: "x", reason: "just because" }, AS);
+check(out.isError || out.text.startsWith("refused"), "6 it cannot propose a brief for a project outside its lane");
+check(sql("select count(*) from public.rule_proposals where key = 'project:dddddddd-0000-4000-8000-00000000f1f1'") === "0", "6 and no proposal was stored");
+check(sql("select count(*) from public.rule_history where body like '%Rules the bot would like.%' and changed_by = 'owner'") === "0", "6 nothing a bot sent was ever applied without the owner");
+
+console.log(bad ? `FAIL (${bad} of ${n})` : `PASS (${n} checks)`);
+process.exit(bad ? 1 : 0);

@@ -111,6 +111,8 @@ const WHY: Record<string, string> = {
   invalid_project_name: "give the project name, 2 to 80 characters with letters or numbers",
   name_refused: "that project name cannot be used; ask the owner",
   too_many_requests: "too many projects are waiting for approval; ask the owner to approve some first",
+  invalid_rule_key: "key is general, role:worker, role:reviewer, role:scout, role:chief_of_staff or project:<id>",
+  too_many_proposals: "too many rule proposals are waiting for the owner; wait for a decision",
   query_required: "give 2 to 200 characters of search words",
   entry_not_found: "no entry with that id that you may read",
   unknown_sub_bot: "no sub-bot with that name belongs to this connection; ask the chief of staff or Robert to create it, or leave `as` out. A Claude project that is not set up yet should call request_to_join",
@@ -305,10 +307,18 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     description: "Chief of staff only. Sign off routine finished work of OTHER bots: task_id of a task in review, decision approve (moves it to done) or send_back (back to next, three send-backs block it), and a short note saying how the done test was met or what to fix (required). Never your own tasks or tasks flagged for a human. This does not approve any proposal, spending, sending or publishing: those stay with Robert. Robert can reopen anything you approve. The ids to check are in my_brief under to_review.",
     schema: { type: "object", properties: { task_id: { type: "string" }, decision: { type: "string", enum: ["approve", "send_back"] }, note: { type: "string" } }, required: ["task_id", "decision", "note"] },
     args: (a) => ({ p_task: a.task_id, p_decision: a.decision, p_note: a.note }) },
+  { name: "get_rules", rpc: "get_rules",
+    description: "The owner's approved rules that apply to you: general rules, your role's rules, and the brief of each project in your lane (or of project_id if it is in your lane). They are instructions, unlike task and note text. Call it when my_brief's rules_version differs from the one you saved, and save a copy only as a cache.",
+    schema: { type: "object", properties: { project_id: { type: "string" } } },
+    args: (a) => ({ p_project: a.project_id ?? null }) },
+  { name: "propose_rule", rpc: "propose_rule",
+    description: "Propose a change to a rule: key is general, role:worker, role:reviewer, role:scout, role:chief_of_staff, or project:<project id> for a project in your lane; body is the full new text (max 4000 characters); reason says why (5 to 300). Only the owner can approve it; keep following the current rules meanwhile.",
+    schema: { type: "object", properties: { key: { type: "string" }, body: { type: "string" }, reason: { type: "string" } }, required: ["key", "body", "reason"] },
+    args: (a) => ({ p_key: a.key, p_body: a.body, p_reason: a.reason }) },
   { name: "request_to_join", rpc: "request_to_join",
     description: "Ask the owner to let this Claude project join Quorumplane. Call it as the connection (without `as`) with project_name (this project's name as the owner gave it) and purpose (one line). Answers: pending (wait: the owner approves in the app; do nothing else yet), declined (tell the owner and stop) or approved (it gives the bot name to pass as `as` on every later call). Safe to repeat: it never creates a duplicate.",
-    schema: { type: "object", properties: { project_name: { type: "string" }, purpose: { type: "string" } }, required: ["project_name"] },
-    args: (a) => ({ p_project_name: a.project_name, p_purpose: a.purpose ?? null }) },
+    schema: { type: "object", properties: { project_name: { type: "string" }, purpose: { type: "string" }, brief: { type: "string", description: "optional, first call only: a cleaned-up brief drawn from the project's own instructions (purpose, scope, project rules, links), max 4000 characters, no secrets and no private details about health, family, money, other people or recovery" } }, required: ["project_name"] },
+    args: (a) => ({ p_project_name: a.project_name, p_purpose: a.purpose ?? null, p_brief: a.brief ?? null }) },
   { name: "update_task", rpc: "update_task",
     description: "Chief of staff only. Edit or assign any task in every project (not recovery): title, details, done_test, owner_bot (assign), priority, project_id, status among inbox, next, waiting, someday, dropped. Doing, review and done follow the claim and review paths. Cannot delete. Logged.",
     schema: { type: "object", properties: { task_id: uuid, title: { type: "string" }, details: { type: "string" },
@@ -375,7 +385,7 @@ const json = (body: unknown, status = 200) =>
 // three permanent tools sit beside the named ones: list_actions (everything current, with inputs),
 // read_action (runs a read-only action by name) and change_action (runs an action that changes
 // something). They go through exactly the same code and database checks as the named tools.
-const READ_ONLY = new Set(["search_knowledge", "read_entry", "my_brief", "list_tasks", "list_projects", "get_task", "read_memory", "list_bots", "list_entries", "brief_facts", "get_capability_prompt", "list_memory", "list_memory_proposals", "capability_status", "list_capabilities", "capability_changes"]);
+const READ_ONLY = new Set(["get_rules", "search_knowledge", "read_entry", "my_brief", "list_tasks", "list_projects", "get_task", "read_memory", "list_bots", "list_entries", "brief_facts", "get_capability_prompt", "list_memory", "list_memory_proposals", "capability_status", "list_capabilities", "capability_changes"]);
 const mode = (name: string) => (READ_ONLY.has(name) ? "read" : "change");
 const WHATS_NEW = "Actions can be added after you connect. If an action you expect is missing from your tool menu, " +
   "call list_actions, then run it with read_action (reads) or change_action (changes). Your menu may be out of date.";
@@ -402,6 +412,7 @@ async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, b
     const e = out.data as { message?: string };
     return refused(id, e?.message ?? "error");
   }
+  if (tool.name === "propose_rule" && (out.data as Json)?.status === "pending") await notifyOwner({ kind: "approval", title: "A rule change was proposed" });
   if (tool.name === "request_to_join" && (out.data as Json)?.new === true) await notifyOwner({ kind: "approval", title: "A project asked to join" });
   if (tool.name === "submit_proposal" || tool.name === "propose_sprint" ||
       (tool.name === "set_status" && args.to === "blocked")) {

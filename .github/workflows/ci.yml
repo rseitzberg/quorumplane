@@ -65,7 +65,12 @@ jobs:
           node scripts/test-attacker.mjs
 
       - name: Check the setup text matches in the app and the docs
-        run: node scripts/check-connect-text.mjs
+        run: |
+          node scripts/check-connect-text.mjs
+          node scripts/check-rules-seed.mjs
+
+      - name: Run the whole start flow as a Claude-like and a Grok-like client
+        run: node scripts/test-flow.mjs
 
       - name: Check the push helper
         run: node --experimental-strip-types scripts/test-push.mjs

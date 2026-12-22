@@ -1,0 +1,24 @@
+-- A joining project can send a proposed brief; it is only served after the owner approves it, and the owner can edit it.
+begin;
+select plan(9);
+insert into auth.users (id, instance_id, aud, role, email) values ('eeeeeeee-0000-4000-8000-0000000000a5', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'own5@example.test');
+insert into public.owners (user_id) values ('eeeeeeee-0000-4000-8000-0000000000a5');
+update public.bots set paused = true where role = 'chief_of_staff';
+insert into public.bots (id, name, platform, role, oauth_client_id) values ('cccccccc-0000-4000-8000-0000000000c9', 'jb-conn', 'claude', 'worker', 'jb-client');
+select is((public.request_to_join('cccccccc-0000-4000-8000-0000000000c9', 'Brief Project', 'p', E'Purpose: fix HVAC.\r\n\r\n\r\n\r\nScope: <b>units</b>\u0007 only.')->>'status'), 'pending', 'a request can carry a brief');
+select is((select brief from public.join_requests where project_name = 'Brief Project'), E'Purpose: fix HVAC.\n\nScope: <b>units</b>  only.', 'control characters and long blank runs are cleaned, text is kept');
+select is((select count(*) from public.rule_history where key like 'project:%'), 0::bigint, 'nothing is served before approval');
+select is((public.request_to_join('cccccccc-0000-4000-8000-0000000000c9', 'Late Brief', 'p')->>'status'), 'pending', 'a request without a brief');
+select public.request_to_join('cccccccc-0000-4000-8000-0000000000c9', 'Late Brief', 'p', 'Sent on the second call.');
+select is((select brief from public.join_requests where project_name = 'Late Brief'), 'Sent on the second call.', 'a brief sent on a repeat call is kept when none was stored');
+select set_config('request.jwt.claims', '{"sub":"eeeeeeee-0000-4000-8000-0000000000a5","role":"authenticated"}', true);
+set local role authenticated;
+select is((select x->>'brief' from jsonb_array_elements(public.owner_join_requests()) x where x->>'project_name' = 'Late Brief'), 'Sent on the second call.', 'the owner sees the brief on the card');
+select public.owner_decide_join((select id from public.join_requests where project_name = 'Brief Project'), 'approve', null, null, null, 'Edited by the owner.');
+select is((select body from public.rule_history where key = 'project:' || (select id from public.projects where name = 'Brief Project') order by version desc limit 1), 'Edited by the owner.', 'the approved, edited brief becomes the project brief');
+select public.owner_decide_join((select id from public.join_requests where project_name = 'Late Brief'), 'approve');
+select is((select changed_by from public.rule_history where key = 'project:' || (select id from public.projects where name = 'Late Brief') order by version desc limit 1), 'owner (join)', 'an unedited brief is approved as sent');
+reset role;
+select ok((public.get_rules((select id from public.bots where name = 'late-brief'))->'projects'->0->>'brief') = 'Sent on the second call.', 'and the project bot is then served it');
+select * from finish();
+rollback;
