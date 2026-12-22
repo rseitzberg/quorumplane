@@ -226,5 +226,22 @@ check(sql("select role from public.bots where name = 'flow-grok'") === "worker" 
 check((await call(GROK, "update_task", { task_id: DID, title: "x" })).isError, "11 the old chief loses chief tools at once");
 owner(`select public.owner_make_chief((select id from public.bots where name = 'flow-grok'))`);
 
+// 12. bots check knowledge, not the owner: a different bot marks a record checked or disputed; the author cannot; approved ones stay
+const E1 = (await OLD.change(CLAUDE, "log_entry", { project_id: PID, kind: "job_log", title: "Zebrafinch superheat rule", data: { text: "Superheat of 10 to 15 degrees on a fixed orifice", source: "manufacturer chart" } }, AS)).data?.entry;
+const Lown = await OLD.change(CLAUDE, "check_entry", { entry_id: E1, verdict: "checked", note: "I wrote it and it looks right" }, AS);
+check(Lown.isError && Lown.text.includes("own_entry_refused"), "12 the author cannot check its own record");
+check((await call(GROK, "check_entry", { entry_id: E1, verdict: "checked", note: "ok" })).text.includes("check_note_required"), "12 a check needs a real note, and the message says so");
+const Lck = await call(GROK, "check_entry", { entry_id: E1, verdict: "checked", note: "Matches the manufacturer chart for fixed orifice systems" });
+check(Lck.data?.trust === "bot_checked", "12 a different bot marks it checked with a note");
+const Lsr = (await OLD.read(CLAUDE, "search_knowledge", { query: "Zebrafinch superheat" }, AS)).data;
+check(Lsr?.[0]?.trust === "bot_checked" && Lsr[0].checked_by === "flow-grok" && Lsr[0].check_note.includes("manufacturer chart"), "12 search shows the trust level, who checked and the note");
+const E2 = (await OLD.change(CLAUDE, "log_entry", { project_id: PID, kind: "job_log", title: "Zebrafinch wrong claim", data: { text: "Charge by feel" } }, AS)).data?.entry;
+await call(GROK, "check_entry", { entry_id: E2, verdict: "disputed", note: "The manufacturer says to charge by superheat, never by feel" });
+const Lsr2 = (await OLD.read(CLAUDE, "search_knowledge", { query: "Zebrafinch" }, AS)).data;
+check(Lsr2?.length === 2 && Lsr2[0].id === E1 && Lsr2[1].trust === "disputed" && Lsr2[1].check_note.includes("never by feel"), "12 a disputed record is still found, ranked last, with the reason");
+check(sql(`select count(*) from public.tasks where title ilike '%Zebrafinch%'`) === "0" && sql(`select count(*) from public.proposals where title ilike '%Zebrafinch%'`) === "0", "12 filing and checking raise no task or approval for the owner");
+owner(`select public.owner_set_entry_trust('${E1}', 'approved')`);
+check((await call(GROK, "check_entry", { entry_id: E1, verdict: "disputed", note: "Trying to downgrade an approved one" })).text.includes("already_approved"), "12 a bot cannot change a record the owner approved");
+
 console.log(bad ? `FAIL (${bad} of ${n})` : `PASS (${n} checks)`);
 process.exit(bad ? 1 : 0);
