@@ -102,5 +102,24 @@ const vW = (await OLD.read(CLAUDE, "list_actions", {})).text, vC = (await OLD.re
 const verW = (await call(CLAUDE, "my_brief", { as: AS })).data?.tools_version, verC = (await call(GROK, "my_brief")).data?.tools_version;
 check(verW && verC && verW !== verC, "7 a role change shows up as a different tools_version, so an old list is told to refresh");
 
+// 8. a runaway project bot is warned, then stopped, without touching its connection; the chief hears of it; the owner lifts it
+sql(`update public.deployment_settings set value = '5' where key = 'usage_loop_warn'; update public.deployment_settings set value = '12' where key = 'usage_loop_block';`);
+for (let i = 0; i < 6; i++) await OLD.read(CLAUDE, "list_projects", {}, AS);
+check(sql("select count(*) from public.bot_usage_episodes e join public.bots b on b.id = e.bot_id where e.ended_at is null and e.level = 'warning' and b.name = '" + AS + "'") === "1", "8 the same request over and over opens a warning");
+check(!(await OLD.read(CLAUDE, "list_projects", {}, AS)).isError, "8 a warning does not stop the bot");
+const al = (await call(GROK, "my_brief")).data?.usage_alerts;
+check(Array.isArray(al) && al.some((x) => x.bot === AS), "8 the chief's brief lists the alert");
+for (let i = 0; i < 8; i++) await OLD.read(CLAUDE, "list_projects", {}, AS);
+const stopped = await OLD.read(CLAUDE, "list_projects", {}, AS);
+check(stopped.isError && stopped.text.includes("usage_blocked"), "8 past the high limit the server refuses that bot with a clear message");
+check(!(await OLD.read(CLAUDE, "my_brief", {})).isError, "8 the connection itself, and its other calls, still work");
+const ans = await call(GROK, "usage_owner_answer", { episode: al.find((x) => x.bot === AS).episode, answer: "leave" });
+check(!ans.isError, "8 the chief can record the owner's answer");
+const tick = await fetch(URL.replace(/\/mcp$/, "/mcp/usage-tick"), { method: "POST" });
+check(tick.status === 200, "8 the five-minute tick answers");
+sql(`update public.bot_usage_episodes set ended_at = now(), end_reason = 'test' where ended_at is null; delete from public.bot_usage_sigs;`);
+check(!(await OLD.read(CLAUDE, "list_projects", {}, AS)).isError, "8 once the block is lifted the bot works again");
+sql(`update public.deployment_settings set value = '30' where key = 'usage_loop_warn'; update public.deployment_settings set value = '100' where key = 'usage_loop_block';`);
+
 console.log(bad ? `FAIL (${bad} of ${n})` : `PASS (${n} checks)`);
 process.exit(bad ? 1 : 0);
