@@ -297,7 +297,8 @@ async function drawView() {
       const { error } = await sb.rpc("owner_set_project_state", { p_id: id, p_state: state, p_cap: capv });
       if (error) alert(error.message === "too_many_focus_projects" ? "At most 3 projects can be in focus. Move one to open first." : error.message); draw(); };
   } else if (view === "bots") {
-    let r = await sb.from("bots").select("id,name,display_name,parent_bot,platform,role,paused,last_seen,doing_cap,lane_projects").order("name");
+    let r = await sb.from("bots").select("id,name,display_name,parent_bot,platform,platform_source,connection_name,created_at,role,paused,last_seen,doing_cap,lane_projects").order("name");
+    if (r.error) r = await sb.from("bots").select("id,name,display_name,parent_bot,platform,role,paused,last_seen,doing_cap,lane_projects").order("name");
     const canName = !r.error;   // an older database has no display names yet: the screen still works, without Rename
     if (!canName) r = await sb.from("bots").select("id,name,platform,role,paused,last_seen,doing_cap,lane_projects").order("name");
     if (r.error || !r.data.length) { await stateMsg(main, r, "bots", "No bots yet. A bot appears here the first time it connects: add the Quorumplane connector in the bot's app and approve it when asked."); return drawCapabilities(main); }
@@ -305,11 +306,11 @@ async function drawView() {
     const n = {}; (held.data ?? []).forEach((t) => (n[t.claimed_by] = (n[t.claimed_by] ?? 0) + 1));
     const pname = Object.fromEntries((pj.data ?? []).map((p) => [p.id, p.name]));
     main.innerHTML = `<table><tr><th>Bot</th><th>Role</th><th>Holding</th><th>Lane</th><th></th></tr>${r.data.map((b) =>
-      `<tr><td><span class="dot ${b.paused ? "red" : b.last_seen && Date.now() - new Date(b.last_seen) < 3600e3 ? "green" : "grey"}" title="${b.paused ? "paused" : "last seen " + ago(b.last_seen)}"></span>${esc(b.display_name || b.name)}${canName ? ` <button class="mut" data-rename="${b.id}" data-cur="${esc(b.display_name || "")}" aria-label="Rename ${esc(b.display_name || b.name)}">Rename</button>` : ""}<div class="mut">${esc(b.platform)} · ${b.paused ? "paused" : ago(b.last_seen)}${b.parent_bot ? ` · project bot of ${esc((r.data.find((x) => x.id === b.parent_bot)?.display_name) || (r.data.find((x) => x.id === b.parent_bot)?.name) || "a connection")}` : ""}</div><small class="mut">id: ${esc(b.name)}</small></td>
+      `<tr><td><span class="dot ${b.paused ? "red" : b.last_seen && Date.now() - new Date(b.last_seen) < 3600e3 ? "green" : "grey"}" title="${b.paused ? "paused" : "last seen " + ago(b.last_seen)}"></span>${esc(b.display_name || b.name)}${canName ? ` <button class="mut" data-rename="${b.id}" data-cur="${esc(b.display_name || "")}" aria-label="Rename ${esc(b.display_name || b.name)}">Rename</button>` : ""}<div class="mut">${esc(b.platform)}${b.platform_source === "self_reported" ? " (self-reported)" : ""} · ${b.paused ? "paused" : b.last_seen ? ago(b.last_seen) : b.created_at ? `connected ${ago(b.created_at)}, never used` : "never used"}${b.parent_bot ? ` · project bot of ${esc((r.data.find((x) => x.id === b.parent_bot)?.display_name) || (r.data.find((x) => x.id === b.parent_bot)?.name) || "a connection")}` : ""}</div><small class="mut">id: ${esc(b.name)}${b.connection_name ? ` · registered as &ldquo;${esc(b.connection_name)}&rdquo;` : ""}</small></td>
        <td><select data-role="${b.id}">${["worker", "reviewer", "scout", "chief_of_staff"].map((x) => `<option ${x === b.role ? "selected" : ""}>${x}</option>`).join("")}</select></td>
        <td>${n[b.name] ?? 0} / ${b.doing_cap}</td>
        <td>${(pj.data ?? []).map((p) => `<label style="display:block"><input type="checkbox" data-lane="${b.id}" value="${p.id}" ${b.lane_projects.includes(p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("") || "<span class=mut>no projects</span>"}</td>
-       <td><button data-pause="${b.id}" data-to="${!b.paused}">${b.paused ? "Resume" : "Pause"}</button></td></tr>`).join("")}</table>
+       <td><button data-pause="${b.id}" data-to="${!b.paused}">${b.paused ? "Resume" : "Pause"}</button>${!b.last_seen && b.role !== "chief_of_staff" && canName ? ` <button class="mut" data-remove="${b.id}" data-nm="${esc(b.display_name || b.name)}">Remove</button>` : ""}</td></tr>`).join("")}</table>
       <p class="mut">Changes save immediately and are logged as you.</p>
       ${canName && r.data.some((b) => !b.parent_bot && b.role !== "chief_of_staff") ? `<details class="t"><summary><b>Add a project bot</b></summary>
         <p class="mut">One connection (for example your claude.ai account) can serve several projects. Give each project its own named bot with its own lane; the project's instructions then say which one it acts as. Projects on one account share a sign-in, so this keeps work organised but is not a security wall between them.</p>
@@ -328,7 +329,10 @@ async function drawView() {
       const why = { name_taken: "That name is already used.", invalid_bot_name: "Use 1 to 40 letters, numbers, spaces, dots, dashes or underscores.", too_many_sub_bots: "A connection can have at most 40 project bots." };
       if (error) $("sb_msg").textContent = why[error.message] ?? "Not added: " + error.message; else draw();
     };
-    main.onclick = (e) => { const d = e.target.dataset; if (d.pause) save(d.pause, { paused: d.to === "true" });
+    main.onclick = async (e) => { const d = e.target.dataset; if (d.pause) save(d.pause, { paused: d.to === "true" });
+      if (d.remove && confirm(`Remove ${d.nm}? It has never been used. If that connection is still active it will appear again the next time it connects.`)) {
+        const { error } = await sb.rpc("owner_remove_bot", { p_id: d.remove });
+        if (error) alert(error.message === "bot_has_history" ? "This bot has history, so it can't be removed. Pause it instead." : error.message); else draw(); }
       if (d.rename) { const v = prompt("A name you will recognise (up to 40 characters). The bot's id stays the same.", d.cur); if (v && v.trim()) save(d.rename, { display_name: v.trim() }); } };
     drawCapabilities(main);
   } else if (view === "dashboards") {
@@ -400,6 +404,21 @@ async function auth() {
   if (!DEMO && !session) return;   // signed out: the sign-in form is all there is, and no data is requested
   if (!DEMO) await syncLook();
   nav(); draw();
+  // Installed copies can keep an old app.js. The publish step stamps each build; on opening, and each time the app
+  // comes back to the front, compare with the published build and offer a refresh.
+  const BUILD = "__BUILD__";
+  const checkBuild = async () => {
+    if (BUILD.startsWith("__") || $("newver")) return;
+    try {
+      const v = await (await fetch("version.json?t=" + Date.now(), { cache: "no-store" })).json();
+      if (!v.build || v.build === BUILD) return;
+      const bar = document.createElement("div"); bar.id = "newver"; bar.className = "t"; bar.setAttribute("role", "status");
+      bar.innerHTML = `A new version is ready. <button id="newverB">Refresh</button>`;
+      document.body.prepend(bar);
+      $("newverB").onclick = async () => { await Promise.all(["app.js", "index.html", "theme.js", "theme.css"].map((f) => fetch(f, { cache: "reload" }).catch(() => {}))); location.reload(); };
+    } catch { /* offline: try again next time */ }
+  };
+  checkBuild(); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkBuild(); });
   if (!DEMO && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 })();
 
@@ -441,14 +460,14 @@ async function drawCapabilities(main) {
     const items = Object.values(c.items).map((it) => `<div class="row"><b>${esc(it.label)} <span class="badge ${esc(it.status)}">${esc(STATUS[it.status] ?? it.status)}</span></b>
       <div class="val">${esc(it.value)}</div>${it.dispute ? `<div class="val"><b>Disputed by ${esc(it.dispute.by)}:</b> ${esc(it.dispute.note)}</div>${safeUrl(it.dispute.source) ? `<a href="${esc(it.dispute.source)}" target="_blank" rel="noopener noreferrer">${esc(it.dispute.source)}</a>` : ""}` : ""}${safeUrl(it.source) ? `<a href="${esc(it.source)}" target="_blank" rel="noopener noreferrer">${esc(it.source)}</a>` : ""}</div>`).join("");
     const up = c.upgrade_options;
-    return `<details class="t"><summary><b>${esc(c.subject)}</b> <span class="mut">${esc(c.header?.platform ?? "")} ${esc(c.header?.model ?? "")} · ${esc(c.header?.plan ?? "plan not given")} · reported ${ago(c.filed_at)}</span>
+    return `<details class="t"><summary><b>${who(c.subject)}</b> <span class="mut">${esc(c.header?.platform ?? "")} ${esc(c.header?.model ?? "")} · ${esc(c.header?.plan ?? "plan not given")} · reported ${ago(c.filed_at)}</span>
       ${st.due ? '<span class="badge due">report due</span>' : ""}</summary>
       <p class="mut">These are claims from the bot or the chat, not confirmed facts. Only "proven" has been tested.</p>${items}
       ${(c.changes ?? []).length ? `<h2>Changed since the last report</h2>${c.changes.map((x) => `<div class="row"><b>${esc(x.item)}</b><div class="val">was: ${esc(x.was ?? "not given")}\nnow: ${esc(x.now)}</div></div>`).join("")}` : ""}
       ${up ? `<h2>Upgrade options (not in the current plan; never used for routing)</h2><div class="row"><div class="val">${esc(up.value)}</div>${safeUrl(up.source) ? `<a href="${esc(up.source)}" target="_blank" rel="noopener noreferrer">${esc(up.source)}</a>` : ""}</div>` : ""}</details>`;
   };
   box.innerHTML = `<h2>Capabilities</h2>
-    ${due.length ? `<p class="mut">Due for a report (30 days): ${due.map((x) => esc(x.subject)).join(", ")}</p>` : '<p class="mut">No reports are due.</p>'}
+    ${due.length ? `<p class="mut">Due for a report (30 days): ${due.map((x) => who(x.subject)).join(", ")}</p>` : '<p class="mut">No reports are due.</p>'}
     ${subjects.map(card).join("") || '<p class="mut">No reports yet. Copy the prompt below into a chat, then file its answer.</p>'}
     <details class="t"><summary><b>Prompt to paste into any chat or platform</b></summary>
       <textarea readonly id="cap_prompt">${esc(prompt)}</textarea><button id="cap_copy">Copy prompt</button> <span class="mut" id="cap_copied"></span></details>
