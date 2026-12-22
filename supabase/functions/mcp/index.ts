@@ -144,6 +144,11 @@ const WHY: Record<string, string> = {
   source_must_be_https: "the source link must start with https://",
   task_not_done: "the test task must be done first",
   cannot_change_own_role_or_lane: "you cannot change your own role or lane; only the owner can",
+  cannot_change_own_limits: "you cannot change your own limits; only the owner can",
+  limit_out_of_range: "that limit is outside the allowed range",
+  chief_only_fields: "only the chief of staff can set owner, done test or status when creating a task",
+  assignee_out_of_lane: "that bot is not assigned to this project",
+  next_needs_project_owner_done_test: "a task made ready needs a project, an owner bot and a done test",
   cannot_edit_another_chief_of_staff: "only one chief of staff is allowed to manage itself; only the owner changes another chief",
   only_owner_makes_chief_of_staff: "only the owner can give the chief of staff role to a bot",
   only_one_active_chief_of_staff: "only one chief of staff can be active; pause the current one first (a paused standby is allowed)",
@@ -244,10 +249,11 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
       enum: ["review", "blocked", "done", "next"] } }, required: ["task_id", "to"] },
     args: (a) => ({ p_task: a.task_id, p_to: a.to }) },
   { name: "create_task", rpc: "create_task",
-    description: "Propose a new task (lands in inbox). Max 3 per day.",
+    description: "Propose a new task (lands in inbox; a daily limit applies). Chief of staff only: also pass owner_bot, done_test and status \"next\" to create and assign in one step.",
     schema: { type: "object", properties: { project_id: { type: "string" }, title: { type: "string" },
-      details: { type: "string" } }, required: ["title"] },
-    args: (a) => ({ p_project: a.project_id ?? null, p_title: a.title, p_details: a.details ?? null }) },
+      details: { type: "string" }, owner_bot: { type: "string" }, done_test: { type: "string" }, status: { type: "string", enum: ["inbox", "next"] } }, required: ["title"] },
+    args: (a) => ({ p_project: a.project_id ?? null, p_title: a.title, p_details: a.details ?? null,
+      p_owner: a.owner_bot ?? null, p_done_test: a.done_test ?? null, p_status: a.status ?? null }) },
   { name: "list_bots", rpc: "list_bots", description: "Chief of staff only. All bots with role, lane, paused state and last seen.",
     schema: { type: "object", properties: {} }, args: () => ({}) },
   { name: "update_bot", rpc: "update_bot",
@@ -354,7 +360,7 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     schema: { type: "object", properties: { body: { type: "string" } }, required: ["body"] },
     args: (a) => ({ p_body: a.body }) },
   { name: "submit_proposal", rpc: "submit_proposal",
-    description: "Ask the owner to approve something (purchase, publish, send, scope, release). He decides on his screen; you cannot approve. Max 3 per day.",
+    description: "Ask the owner to approve something (purchase, publish, send, scope, release). He decides on his screen; you cannot approve. A daily limit applies (3; the chief of staff 10).",
     schema: { type: "object", properties: { title: { type: "string" }, body: { type: "string" },
       kind: { type: "string", description: "purchase, publish, send, scope, release or other" },
       preview_url: { type: "string", description: "https link to a preview, if any" } }, required: ["title", "body"] },
@@ -503,7 +509,7 @@ async function usageRecord(bot: string, tool: string, args: Json, res: unknown, 
     const refused = !!r?.isError, text = r?.content?.[0]?.text ?? "";
     const add = refused ? [0, 0, 0] : (ADDS[tool] ?? [0, 0, 0]);
     const { as: _as, ...rest } = args;
-    const out = await rpc("usage_record", { p_bot: bot, p_tool: tool, p_mode: mode(tool), p_refused: refused, p_in: bytesIn, p_out: text.length,
+    const out = await rpc("usage_record", { p_bot: bot, p_tool: tool, p_mode: tool === "list_actions" ? "read" : mode(tool), p_refused: refused, p_in: bytesIn, p_out: text.length,
       p_tasks: add[0], p_notes: add[1], p_entries: add[2], p_finished: !refused && tool === "set_status" && (args.to === "review" || args.to === "done") ? 1 : 0,
       p_claim: !refused && tool === "claim_task" ? 1 : 0, p_release: !refused && tool === "release_task" ? 1 : 0,
       p_sig: (await sha256(tool + ":" + canon(rest))).slice(0, 12) });
@@ -541,8 +547,10 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
       }
       if (p.name === "list_actions") {
         const role = await roleOf(bot);
-        return reply(id, { content: [{ type: "text", text: JSON.stringify({ tools_version: await version(role), whats_new: WHATS_NEW,
+        const res = reply(id, { content: [{ type: "text", text: JSON.stringify({ tools_version: await version(role), whats_new: WHATS_NEW,
           actions: visibleTools(role).map((t) => ({ name: t.name, mode: mode(t.name), description: t.description, inputs: t.schema })) }) }] });
+        await usageRecord(bot, "list_actions", {}, res, bytesIn); // counted (a bot stuck re-reading its menu is a loop) but never refused
+        return res;
       }
       if (p.name === "read_action" || p.name === "change_action") {
         const want = p.name === "read_action" ? "read" : "change";
