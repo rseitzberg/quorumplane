@@ -59,6 +59,36 @@ check(calls >= COUNT * 10, `4 every call was counted (${calls})`);
 // 5. one project bot stays within its own lane
 const lane = sql(`select count(*) from public.bots b where b.parent_bot is not null and cardinality(b.lane_projects) <> 1`);
 check(lane === "0", "5 each project bot has exactly its own project as its lane");
+// 6. past joining: the chief gives each project a task, the project bot claims it, finishes it, the chief reviews it - all at once
+sql(`insert into public.bots (name, platform, role, lane_projects, token_hash, oauth_client_id) values
+  ('many-chief', 'grok', 'chief_of_staff', '{}', encode(extensions.digest('many-chief-token', 'sha256'), 'hex'), 'many-chief-client');`);
+const C = "many-chief-token";
+const pid = Object.fromEntries(sql("select b.name || '|' || b.lane_projects[1] from public.bots b where b.parent_bot is not null").split("\n").map((l) => l.split("|")));
+const [made, tMake] = await timed(() => Promise.all(as.map((a) => call(C, "create_task", { project_id: pid[a], title: `Dry run job for ${a}`, owner_bot: a, done_test: "A note says it is done", status: "next" }))));
+check(made.every((m) => !m.isError && m.data?.status === "next"), `6 the chief creates and assigns ${COUNT} tasks at once (${tMake} ms)`);
+const [briefs, tBr] = await timed(() => Promise.all(as.map((a) => read(T, "my_brief", {}, a))));
+check(briefs.every((b, i) => b.data?.available?.some((t) => t.id === made[i].data.task)) && briefs.every((b, i) => b.data.available.every((t) => t.id === made[i].data.task)), `6 each bot's brief offers its own task and no one else's (${tBr} ms)`);
+const [claims, tCl] = await timed(() => Promise.all(as.map((a, i) => change(T, "claim_task", { task_id: made[i].data.task }, a))));
+check(claims.every((c) => !c.isError), `6 all ${COUNT} bots claim (${tCl} ms)` + claims.filter((c) => c.isError).map((c) => " " + c.text.slice(0, 80)).join(""));
+const [revs, tRev] = await timed(() => Promise.all(as.map((a, i) => change(T, "set_status", { task_id: made[i].data.task, to: "review" }, a))));
+check(revs.every((c) => !c.isError), `6 all send their task to review (${tRev} ms)`);
+const [apps, tApp] = await timed(() => Promise.all(made.map((m) => call(C, "review_task", { task_id: m.data.task, decision: "approve", note: "The note says it is done, test met" }))));
+if (apps[0].isError) console.log(apps[0].text);
+check(apps.every((c) => !c.isError && c.data?.status === "done"), `6 the chief approves all ${COUNT} (${tApp} ms)`);
+check(sql("select count(*) from public.tasks where title like 'Dry run job for %' and status = 'done'") === String(COUNT), "6 all tasks end done");
+// a second round shows how fast the weekly allowance of an open project is used up
+let capHit = 0;
+for (let round = 2; round <= 7 && !capHit; round++) {
+  const r = await Promise.all(as.slice(0, 3).map(async (a) => {
+    const m = await call(C, "create_task", { project_id: pid[a], title: `Round ${round} for ${a}`, owner_bot: a, done_test: "done", status: "next" });
+    const c = await change(T, "claim_task", { task_id: m.data?.task }, a);
+    if (!c.isError) { await change(T, "set_status", { task_id: m.data.task, to: "review" }, a); await call(C, "review_task", { task_id: m.data.task, decision: "approve", note: "Finished, test met" }); }
+    return c;
+  }));
+  if (r.some((x) => x.isError && x.text.includes("project_cap_reached"))) { capHit = round; console.log("cap message: " + r.find((x) => x.isError).text); }
+}
+check(capHit === 6, `6 an open project's allowance (default 5 claims a week) stops the 6th claim with a clear message (hit in round ${capHit})`);
+console.log(`timings: create ${tMake} ms, brief ${tBr} ms, claim ${tCl} ms, review ${tRev} ms, approve ${tApp} ms`);
 console.log(`timings: join ${tJoin} ms, approve ${tAgain} ms, session start ${tRules} ms, ${COUNT * 10} calls ${tWork} ms`);
 console.log(bad ? `FAIL (${bad} of ${n})` : `PASS (${n} checks)`);
 process.exit(bad ? 1 : 0);
