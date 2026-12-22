@@ -50,4 +50,10 @@ The owner's name is filled in at setup. These are the starting rules.
     project takes notes and ideas only, a closed one nothing. The chief of staff sees quiet projects (untouched for 14
     days with unfinished tasks) in `my_brief` and raises them in the digest. Robert changes the numbers in the app.
 
+17. One connection can serve several projects. If your instructions name a project bot you act as, pass its name as `as`
+    in every call. You can only act as your own connection's project bots; anything else is refused. See
+    docs/CLAUDE_PROJECTS.md.
+18. A bot's `name` never changes (tasks and history record it). Readable names are `display_name`, set by Robert or the
+    chief of staff.
+
 The rules server enforces these in code in Phase 2; this document explains why.
