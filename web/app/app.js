@@ -48,8 +48,11 @@ async function draw() {
   await drawView();
   if (DEMO && view !== "settings") $("main").querySelectorAll("button,input,select,textarea").forEach((el) => { el.disabled = true; });
 }
+let NAMES = {};   // bot id-name -> display name (empty on a database without display names)
+const who = (n) => esc(NAMES[n] || n || "");
 async function drawView() {
   const main = $("main");
+  try { const nm = await sb.from("bots").select("name,display_name").not("display_name", "is", null); NAMES = Object.fromEntries((nm.data ?? []).map((b) => [b.name, b.display_name])); } catch { NAMES = {}; }
   main.innerHTML = `<p class="mut">Loading…</p>`; main.onclick = null; main.onchange = null; main.oninput = null;
   if (view === "today") {
     const [pp, rv, me, io, br] = await Promise.all([
@@ -69,9 +72,9 @@ async function drawView() {
       : "";
     const pushOk = why === "";
     const need = (owner ? pp.data.length : 0) + (rv.data ?? []).length + (me.data ?? []).filter((t) => t.needs_human).length;
-    main.innerHTML = `<div class="big">${need === 0 ? "Nothing needs you" : need === 1 ? "1 thing needs you" : `${need} things need you`}</div>${pushOk ? `<p><button id="push">Turn on phone notifications</button> <span class="mut" id="pushmsg"></span></p>` : `<p class="mut">Notifications are off: ${esc(why)}</p>`}${(br.data ?? [])[0] ? `<h2>Daily brief · ${esc(br.data[0].day)}</h2><div class="t" style="white-space:pre-wrap">${esc(br.data[0].body)}<small>${esc(br.data[0].bot)}</small></div>` : ""}<h2>Waiting on you</h2>
+    main.innerHTML = `<div class="big">${need === 0 ? "Nothing needs you" : need === 1 ? "1 thing needs you" : `${need} things need you`}</div>${pushOk ? `<p><button id="push">Turn on phone notifications</button> <span class="mut" id="pushmsg"></span></p>` : `<p class="mut">Notifications are off: ${esc(why)}</p>`}${(br.data ?? [])[0] ? `<h2>Daily brief · ${esc(br.data[0].day)}</h2><div class="t" style="white-space:pre-wrap">${esc(br.data[0].body)}<small>${who(br.data[0].bot)}</small></div>` : ""}<h2>Waiting on you</h2>
       <p>${owner ? `<b>${pp.data.length}</b> proposal(s) to decide` : '<span class="mut">Sign in as the owner to see proposals.</span>'}</p>
-      <h2>In review (${(rv.data ?? []).length})</h2>${(rv.data ?? []).map((t) => `<div class="t">${esc(t.title)}<small>${esc(t.claimed_by ?? "")}</small></div>`).join("") || '<p class="mut">Nothing in review.</p>'}
+      <h2>In review (${(rv.data ?? []).length})</h2>${(rv.data ?? []).map((t) => `<div class="t">${esc(t.title)}<small>${who(t.claimed_by)}</small></div>`).join("") || '<p class="mut">Nothing in review.</p>'}
       <h2>Your tasks</h2>${(me.data ?? []).map((t) => `<div class="t"><b>${esc(t.title)}</b><small>${esc(t.status)}${t.minutes ? ` · ${t.minutes} min` : ""}${t.place ? ` · ${esc(t.place)}` : ""}${t.energy ? ` · ${esc(t.energy)} energy` : ""}</small></div>`).join("") || '<p class="mut">No personal tasks.</p>'}`;
     if (pushOk) $("push").onclick = async () => {
       const msg = $("pushmsg");
@@ -201,17 +204,17 @@ async function drawView() {
     const pn = Object.fromEntries((pr.data ?? []).map((p) => [p.id, p.name]));
     const kinds = [...new Set(er.data.map((x) => x.kind))];
     main.innerHTML = `<p class="mut">Facts, decisions and lessons the bots have filed. Records you have not confirmed yet are marked.</p>` + kinds.map((k) => `<h2>${esc(k)}</h2>` + er.data.filter((x) => x.kind === k).map((x) =>
-      `<div class="t"><b>${esc(x.title)}</b> ${x.trust === "approved" ? "" : `<span class="pill">${x.trust === "unreviewed" ? "to confirm" : "bot checked"}</span>`}<small>${esc(pn[x.project_id] ?? "")} · ${esc(x.bot)} · ${ago(x.created_at)}</small>
+      `<div class="t"><b>${esc(x.title)}</b> ${x.trust === "approved" ? "" : `<span class="pill">${x.trust === "unreviewed" ? "to confirm" : "bot checked"}</span>`}<small>${esc(pn[x.project_id] ?? "")} · ${who(x.bot)} · ${ago(x.created_at)}</small>
       <div>${Object.entries(x.data).map(([a, v]) => `<div><span class="mut">${esc(a.replace(/_/g, " "))}:</span> ${esc(typeof v === "string" ? v : JSON.stringify(v))}</div>`).join("")}</div></div>`).join("")).join("");
   } else if (view === "approvals") {
     const r = await sb.from("proposals").select("id,bot,title,body,kind,preview_url,status,created_at,decided_at").order("created_at", { ascending: false }).limit(40);
     if (r.error) return (main.innerHTML = `<p class="mut">Approvals are visible after you sign in as the owner.</p>`);
     const pend = r.data.filter((x) => x.status === "pending"), done = r.data.filter((x) => x.status !== "pending");
-    const card = (x) => `<div class="t"><b>${esc(x.title)}</b> <span class="pill">${esc(x.kind)}</span><small>${esc(x.bot)} · ${ago(x.created_at)}</small>
+    const card = (x) => `<div class="t"><b>${esc(x.title)}</b> <span class="pill">${esc(x.kind)}</span><small>${who(x.bot)} · ${ago(x.created_at)}</small>
       <div>${esc(x.body)}</div>${x.preview_url ? `<div><a href="${esc(x.preview_url)}" rel="noopener noreferrer" target="_blank">Preview</a></div>` : ""}
       ${x.status === "pending" ? `<div><button data-d="${x.id}" data-a="1">Approve</button> <button data-d="${x.id}" data-a="0">Reject</button></div>` : `<small>${esc(x.status)} ${ago(x.decided_at)}</small>`}</div>`;
     const en = await sb.from("entries").select("id,kind,title,data,bot,created_at").eq("trust", "unreviewed").order("created_at", { ascending: false }).limit(20);
-    const ecard = (x) => `<div class="t"><b>${esc(x.title)}</b> <span class="pill">${esc(x.kind)}</span><small>${esc(x.bot)} · ${ago(x.created_at)}</small>
+    const ecard = (x) => `<div class="t"><b>${esc(x.title)}</b> <span class="pill">${esc(x.kind)}</span><small>${who(x.bot)} · ${ago(x.created_at)}</small>
       <div style="white-space:pre-wrap">${esc(Object.entries(x.data).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`).join("\n"))}</div>
       <div><button data-e="${x.id}">Confirm</button></div></div>`;
     main.innerHTML = `<h2>To decide (${pend.length})</h2>${pend.map(card).join("") || '<p class="mut">Nothing waiting.</p>'}${(en.data ?? []).length ? `<h2>Records to confirm (${en.data.length})</h2>${en.data.map(ecard).join("")}` : ""}<h2>Decided</h2>${done.map(card).join("")}`;
@@ -235,7 +238,7 @@ async function drawView() {
       const sts = sprint ? ts.filter((t) => t.sprint_id === sprint.id) : [];
       const reps = sprint ? (rp.data ?? []).filter((r) => r.sprint_id === sprint.id) : [];
       const sprintHtml = sprint ? `<div class="t"><b>Sprint:</b> ${esc(sprint.goal)}<small>${sts.filter((t) => t.status === "done").length}/${sts.length} done · ends ${new Date(sprint.ends_at).toLocaleDateString()} · ${reps.length} report(s)</small>
-        ${reps.map((r) => `<div class="mut"><b>${esc(r.bot)}</b> finished ${(r.done ?? []).length}. ${r.not_done ? `Not done: ${esc(r.not_done)} ` : ""}${r.blocked ? `Blocked: ${esc(r.blocked)}. ` : ""}${r.learned ? `Learned: ${esc(r.learned)} ` : ""}${r.proposed_next ? `Next: ${esc(r.proposed_next)}` : ""}</div>`).join("")}
+        ${reps.map((r) => `<div class="mut"><b>${who(r.bot)}</b> finished ${(r.done ?? []).length}. ${r.not_done ? `Not done: ${esc(r.not_done)} ` : ""}${r.blocked ? `Blocked: ${esc(r.blocked)}. ` : ""}${r.learned ? `Learned: ${esc(r.learned)} ` : ""}${r.proposed_next ? `Next: ${esc(r.proposed_next)}` : ""}</div>`).join("")}
         ${rp.error ? "" : `<button data-close="${sprint.id}">Close sprint</button>`}</div>` : "";
       return `<h2>${esc(p.name)} <span class="pill">${esc(p.state)}</span></h2>${sprintHtml}
         <div class="mut">${esc(p.goal)} · ${done}/${ts.length} done${blocked.length ? ` · <b style="color:var(--bad)">${blocked.length} blocked</b>` : ""}</div>
@@ -248,13 +251,15 @@ async function drawView() {
       const { error } = await sb.rpc("owner_close_sprint", { p_sprint: id, p_retro: retro });
       if (error) alert(error.message); else draw(); };
   } else if (view === "bots") {
-    const r = await sb.from("bots").select("id,name,platform,role,paused,last_seen,doing_cap,lane_projects").order("name");
+    let r = await sb.from("bots").select("id,name,display_name,platform,role,paused,last_seen,doing_cap,lane_projects").order("name");
+    const canName = !r.error;   // an older database has no display names yet: the screen still works, without Rename
+    if (!canName) r = await sb.from("bots").select("id,name,platform,role,paused,last_seen,doing_cap,lane_projects").order("name");
     if (r.error || !r.data.length) { main.innerHTML = `<p class="mut">Bots are visible after you sign in as the owner.</p>`; return drawCapabilities(main); }
     const [held, pj] = await Promise.all([sb.from("tasks").select("claimed_by").eq("status", "doing"), sb.from("projects").select("id,name").order("name")]);
     const n = {}; (held.data ?? []).forEach((t) => (n[t.claimed_by] = (n[t.claimed_by] ?? 0) + 1));
     const pname = Object.fromEntries((pj.data ?? []).map((p) => [p.id, p.name]));
     main.innerHTML = `<table><tr><th>Bot</th><th>Role</th><th>Holding</th><th>Lane</th><th></th></tr>${r.data.map((b) =>
-      `<tr><td><span class="dot ${b.paused ? "red" : b.last_seen && Date.now() - new Date(b.last_seen) < 3600e3 ? "green" : "grey"}" title="${b.paused ? "paused" : "last seen " + ago(b.last_seen)}"></span>${esc(b.name)}<div class="mut">${esc(b.platform)} · ${b.paused ? "paused" : ago(b.last_seen)}</div></td>
+      `<tr><td><span class="dot ${b.paused ? "red" : b.last_seen && Date.now() - new Date(b.last_seen) < 3600e3 ? "green" : "grey"}" title="${b.paused ? "paused" : "last seen " + ago(b.last_seen)}"></span>${esc(b.display_name || b.name)}${canName ? ` <button class="mut" data-rename="${b.id}" data-cur="${esc(b.display_name || "")}" aria-label="Rename ${esc(b.display_name || b.name)}">Rename</button>` : ""}<div class="mut">${esc(b.platform)} · ${b.paused ? "paused" : ago(b.last_seen)}</div><small class="mut">id: ${esc(b.name)}</small></td>
        <td><select data-role="${b.id}">${["worker", "reviewer", "scout", "chief_of_staff"].map((x) => `<option ${x === b.role ? "selected" : ""}>${x}</option>`).join("")}</select></td>
        <td>${n[b.name] ?? 0} / ${b.doing_cap}</td>
        <td>${(pj.data ?? []).map((p) => `<label style="display:block"><input type="checkbox" data-lane="${b.id}" value="${p.id}" ${b.lane_projects.includes(p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("") || "<span class=mut>no projects</span>"}</td>
@@ -264,7 +269,8 @@ async function drawView() {
     main.onchange = (e) => { const d = e.target.dataset;
       if (d.role) save(d.role, { role: e.target.value });
       if (d.lane) save(d.lane, { lane_projects: [...main.querySelectorAll(`input[data-lane="${d.lane}"]:checked`)].map((i) => i.value) }); };
-    main.onclick = (e) => { const d = e.target.dataset; if (d.pause) save(d.pause, { paused: d.to === "true" }); };
+    main.onclick = (e) => { const d = e.target.dataset; if (d.pause) save(d.pause, { paused: d.to === "true" });
+      if (d.rename) { const v = prompt("A name you will recognise (up to 40 characters). The bot's id stays the same.", d.cur); if (v && v.trim()) save(d.rename, { display_name: v.trim() }); } };
     drawCapabilities(main);
   } else if (view === "dashboards") {
     const since = new Date(Date.now() - 14 * 864e5).toISOString();
@@ -283,19 +289,19 @@ async function drawView() {
     const top = Math.max(1, ...perDay.map((x) => x.n));
     const bars = `<div class="bars" role="img" aria-label="Events per day, last 14 days">${perDay.map((x) => `<div class="bar" title="${x.d.toLocaleDateString()}: ${x.n} events, ${x.done} finished"><i style="height:${Math.round(x.n / top * 100)}%"></i><span>${x.d.toLocaleDateString(undefined, { weekday: "narrow" })}</span></div>`).join("")}</div>`;
     (ev.data ?? []).filter((e) => e.at >= wk).forEach((e) => { by[e.actor] = by[e.actor] ?? { n: 0, last: e.at }; by[e.actor].n++; if (e.at > by[e.actor].last) by[e.actor].last = e.at; });
-    const list = (a) => a.map((t) => `<div class="t ${t.status === "blocked" ? "blocked" : ""}">${esc(t.title)}<small>${esc(t.claimed_by ?? "")}</small></div>`).join("") || '<p class="mut">None.</p>';
+    const list = (a) => a.map((t) => `<div class="t ${t.status === "blocked" ? "blocked" : ""}">${esc(t.title)}<small>${who(t.claimed_by)}</small></div>`).join("") || '<p class="mut">None.</p>';
     main.innerHTML = `<h2>Sprints</h2>${(sp.data ?? []).map((x) => { const ts = T.filter((t) => t.sprint_id === x.id), d = ts.filter((t) => t.status === "done").length;
         return `<div class="t"><b>${esc(x.goal)}</b><small>${d}/${ts.length} done · ends ${new Date(x.ends_at).toLocaleDateString()}</small></div>`; }).join("") || '<p class="mut">No active sprint.</p>'}
       <h2>Events per day, last 14 days</h2>${bars}
       <h2>Blocked (${blocked.length})</h2>${list(blocked)}
       <h2>Stale claims (${stale.length})</h2>${list(stale)}
       <h2>No movement in 14 days (${idle.length})</h2>${list(idle.slice(0, 15))}
-      <h2>Activity per actor, last 7 days</h2>${Object.keys(by).length ? `<table><tr><th>Actor</th><th>Events</th><th>Last</th></tr>${Object.entries(by).sort((a, b) => b[1].n - a[1].n).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v.n}</td><td>${ago(v.last)}</td></tr>`).join("")}</table>` : '<p class="mut">Event counts are visible after you sign in as the owner.</p>'}`;
+      <h2>Activity per actor, last 7 days</h2>${Object.keys(by).length ? `<table><tr><th>Actor</th><th>Events</th><th>Last</th></tr>${Object.entries(by).sort((a, b) => b[1].n - a[1].n).map(([k, v]) => `<tr><td>${who(k)}</td><td>${v.n}</td><td>${ago(v.last)}</td></tr>`).join("")}</table>` : '<p class="mut">Event counts are visible after you sign in as the owner.</p>'}`;
   } else {
     const r = await sb.from("events").select("at,actor,kind,payload").order("id", { ascending: false }).limit(60);
     if (r.error || !r.data.length) return (main.innerHTML = `<p class="mut">Activity is visible after you sign in as the owner.</p>`);
     main.innerHTML = `<table><tr><th>When</th><th>Who</th><th>What</th></tr>${r.data.map((e) =>
-      `<tr><td>${ago(e.at)}</td><td>${esc(e.actor)}</td><td>${esc(e.kind)}${e.payload?.title ? ` <span class="mut">${esc(e.payload.title)}</span>` : ""}</td></tr>`).join("")}</table>`;
+      `<tr><td>${ago(e.at)}</td><td>${who(e.actor)}</td><td>${esc(e.kind)}${e.payload?.title ? ` <span class="mut">${esc(e.payload.title)}</span>` : ""}</td></tr>`).join("")}</table>`;
   }
 }
 
