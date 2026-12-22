@@ -287,7 +287,7 @@ async function auth() {
   if (session) {
     $("who").textContent = session.user.email;
     $("login").innerHTML = `<button id="out">Sign out</button>`;
-    $("out").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+    $("out").onclick = async () => { await sb.auth.signOut({ scope: "local" }); location.reload(); };
   } else {
     $("nav").innerHTML = ""; document.body.classList.add("signedout");
     $("main").innerHTML = `<div id="signin"><img src="icons/icon-192.png" alt="Quorumplane" width="96" height="96">

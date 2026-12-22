@@ -79,3 +79,19 @@ retry twice and the outcome is logged as a `ping` event. Only that short descrip
 Setup, per project: save `GROK_WEBHOOK_URL` and `GROK_WEBHOOK_KEY` as secrets of the GitHub
 environment (`demo` or `personal`), then run the "Connect the chief of staff ping" workflow.
 The values are never printed or put in the repo.
+
+## Why a bot's sign-in can end, and what keeps it alive
+
+A bot's connection is a session of the owner's Supabase account that belongs to the bot's client. It renews itself with a
+refresh token. Three things can end it early, found while chasing a Claude connector that asked to be reconnected:
+
+1. **A global sign-out.** `supabase.auth.signOut()` with no options signs the owner out of EVERY session, including every
+   bot's. The app now signs out this device only (`signOut({ scope: "local" })`), and `scripts/test-oauth.mjs` fails if
+   that changes. Never use a global sign-out, and never "sign out everywhere" in the Supabase dashboard, unless you mean to
+   reconnect every bot.
+2. **Two refreshes at once.** Claude sometimes starts several requests together and refreshes with the same token twice.
+   Supabase accepts both inside the reuse interval (`refresh_token_reuse_interval`, 10 seconds by default; the test checks two
+   at once). Reported client behavior that can still break servers that rotate tokens strictly:
+   [claude-ai-mcp issue 1194](https://github.com/anthropics/claude-ai-mcp/issues/1194) (a user report, unconfirmed by Anthropic).
+3. **Session limits.** The paid "time-box" and "inactivity timeout" session settings, if turned on, end bot sessions too. Leave them off.
+
