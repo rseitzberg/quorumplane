@@ -99,7 +99,7 @@ jobs:
   ui-e2e:
     # Drives the signed-in screens with touch events in a real browser against a local database, and checks every
     # change was saved. Then runs the classic screens against the database as it was before the redesign (v0.6.0).
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # Playwright does not support the newest runner image yet
     steps:
       - uses: actions/checkout@v4
 
