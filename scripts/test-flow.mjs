@@ -202,5 +202,29 @@ check(!Lbad.isError, "10 data sent as text that holds an object is accepted");
 const Lbad2 = await OLD.change(CLAUDE, "log_entry", { project_id: PID, kind: "x", title: "Short kind", data: {} }, AS);
 check(Lbad2.isError && Lbad2.text.includes("kind"), "10 a really bad kind says what a good one looks like");
 
+// 11. the owner's Inbox: the owner's own tasks reach the chief only if not private; the chief sorts them; the owner can undo
+owner(`select public.owner_add_task('Call the dentist about the crown')`);
+owner(`select public.owner_add_task('Secret: plan the surprise', null, null, 0, true)`);
+owner(`select public.owner_add_task('Recover my account notes')`);
+const Lib = (await call(GROK, "my_brief")).data?.inbox;
+check(Lib?.tasks?.some((t) => t.title === "Call the dentist about the crown"), "11 the chief's brief lists the owner's new project-less task in the Inbox");
+check(!JSON.stringify(Lib).includes("surprise") && !JSON.stringify(Lib).includes("Recover"), "11 a private task and a recovery task never appear in the Inbox");
+check((await OLD.read(CLAUDE, "my_brief", {}, AS)).data?.inbox === undefined, "11 a project bot has no Inbox in its brief");
+check(!JSON.stringify((await OLD.read(CLAUDE, "list_tasks", { status: "inbox" }, AS)).data ?? "").includes("dentist"), "11 and cannot list the owner's Inbox tasks");
+const DID = Lib.tasks.find((t) => t.title.startsWith("Call the dentist")).id;
+const Lsort = await call(GROK, "update_task", { task_id: DID, project_id: PID, due: "2027-01-15", done_test: "Appointment booked", status: "next" });
+check(!Lsort.isError && sql(`select project_id is not null and due = '2027-01-15' and owner = 'robert' from public.tasks where id = '${DID}'`) === "t", "11 the chief sorts it: project and due date set, still owned by the owner");
+check(!JSON.stringify((await call(GROK, "my_brief")).data?.inbox).includes("dentist"), "11 a sorted task leaves the Inbox");
+const Lpriv = sql(`select id from public.tasks where title like 'Secret:%'`);
+check((await call(GROK, "update_task", { task_id: Lpriv, project_id: PID })).isError, "11 the chief cannot sort a private task");
+owner(`select public.owner_undo_sort('${DID}')`);
+check(sql(`select project_id is null and due is null and status = 'inbox' from public.tasks where id = '${DID}'`) === "t", "11 the owner undoes the sort and the task is back in the Inbox");
+check(sql(`select count(*) from public.events where task_id = '${DID}' and kind in ('task_updated', 'owner_undo_sort')`) === "2", "11 both the sort and the undo are logged");
+// the chief role belongs to whichever bot the owner picks, on any platform
+owner(`select public.owner_make_chief((select id from public.bots where name = 'flow-claude'))`);
+check(sql("select role from public.bots where name = 'flow-grok'") === "worker" && sql("select role from public.bots where name = 'flow-claude'") === "chief_of_staff", "11 the owner gives the chief of staff role to another bot in one step");
+check((await call(GROK, "update_task", { task_id: DID, title: "x" })).isError, "11 the old chief loses chief tools at once");
+owner(`select public.owner_make_chief((select id from public.bots where name = 'flow-grok'))`);
+
 console.log(bad ? `FAIL (${bad} of ${n})` : `PASS (${n} checks)`);
 process.exit(bad ? 1 : 0);
