@@ -6,6 +6,8 @@ Bots on different platforms (Claude, ChatGPT, Gemini, Grok and others) share one
 database of projects and tasks. A small rules server decides what each bot may do.
 A person approves anything that matters. Bots propose; the owner approves.
 
+**[Try the live demo](https://rseitzberg.github.io/quorumplane/demo/)**: view only, no sign-in, fictional data.
+
 > **Status: Phase 0.** This repository currently holds the database foundation
 > (projects and tasks tables with row-level security), fictional seed data, a
 > database test and a CI workflow. The rules server and the app come in later phases.

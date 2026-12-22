@@ -3,28 +3,31 @@
 // who is not signed in; "demo" is the separate public read-only demo and never offers sign-in.
 const CONF = window.QP ?? { mode: "app", defaultProject: "demo" };
 const DEMO = CONF.mode === "demo";
-const { createClient } = window.supabase;
 const PROJECTS = {
   demo: ["https://tjyhrwoqlwvnmgggckqd.supabase.co", "sb_publishable_z3DPw4_lxLtSmxI88DEfRg_1W7PUOvE"],
   personal: ["https://grwryedteipeouqeiqho.supabase.co", "sb_publishable_JCP1FQexcjDoCGLp7g7vTA_2-jZoZqd"],
 };
 const which = DEMO ? "demo" : (new URLSearchParams(location.search).get("project") ?? CONF.defaultProject);
 const [url, key] = PROJECTS[which] ?? PROJECTS.demo;
-const sb = createClient(url, key);
+// The public demo never contacts a database: it draws these same screens from sample data (demo-data.js).
+const sb = DEMO ? (await import("./demo-data.js")).demoClient() : window.supabase.createClient(url, key);
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const ago = (t) => { if (!t) return "never"; const m = Math.round((Date.now() - new Date(t)) / 60000);
   return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
 const COLS = ["inbox", "next", "doing", "review", "done"];
-let view = DEMO ? "projects" : "today", editing = null, lastDone = null;
+let view = DEMO ? "about" : "today", editing = null, lastDone = null;
 
 const ICO = { today: "M5 5h14v15H5z M5 10h14 M9 3v4 M15 3v4", tasks: "M12 3a9 9 0 100 18 9 9 0 000-18z M8 12l3 3 5-6", approvals: "M5 13l4 4L19 7",
   projects: "M3 7h18v12H3z M3 7l2-3h5l2 3", bots: "M5 8h14v10H5z M12 4v4 M9 13h.01 M15 13h.01", dashboards: "M4 20V10 M10 20V4 M16 20v-7 M22 20H2", activity: "M3 12h4l3-8 4 16 3-8h4",
+  about: "M12 3a9 9 0 100 18 9 9 0 000-18z M12 11v6 M12 7.5h.01", knowledge: "M5 4h10a3 3 0 013 3v13H8a3 3 0 01-3-3z M8 8h6 M8 12h6",
   settings: "M12 8a4 4 0 100 8 4 4 0 000-8z M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M4.9 19.1L7 17 M17 7l2.1-2.1" };
 const icon = (n) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICO[n]}"/></svg>`;
-const NAV = DEMO ? [["Monitor", ["dashboards"]], ["Manage", ["projects"]]]
-  : [["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["tasks"]], ["Manage", ["projects", "approvals", "bots", "settings"]]];
-const label = (v) => v[0].toUpperCase() + v.slice(1);
+const NAV = DEMO ? [["Start here", ["about"]], ["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["tasks"]], ["Manage", ["projects", "approvals", "bots", "knowledge", "settings"]]]
+  : [["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["tasks"]], ["Manage", ["projects", "approvals", "bots", "knowledge", "settings"]]];
+const label = (v) => v === "about" ? "About this demo" : v[0].toUpperCase() + v.slice(1);
+const left = (t) => { if (!t) return ""; const m = Math.round((new Date(t) - Date.now()) / 60000);
+  return m < 0 ? "expired" : m < 60 ? `${m} min left` : m < 1440 ? `${Math.round(m / 60)} h left` : `${Math.round(m / 1440)} d left`; };
 const setMenu = (open) => { document.body.classList.toggle("menu-open", open); $("menuB")?.setAttribute("aria-expanded", String(open)); };
 
 function nav() {
@@ -42,6 +45,10 @@ function shell() {
 }
 
 async function draw() {
+  await drawView();
+  if (DEMO && view !== "settings") $("main").querySelectorAll("button,input,select,textarea").forEach((el) => { el.disabled = true; });
+}
+async function drawView() {
   const main = $("main");
   main.innerHTML = `<p class="mut">Loading…</p>`; main.onclick = null; main.onchange = null; main.oninput = null;
   if (view === "today") {
@@ -50,10 +57,10 @@ async function draw() {
       sb.from("tasks").select("title,claimed_by,project_id").eq("status", "review"),
       sb.from("tasks").select("title,status,place,minutes,energy,needs_human").eq("level", "personal").not("status", "in", "(done,dropped,someday)").order("updated_at", { ascending: false }).limit(30),
       sb.rpc("is_owner"), sb.from("daily_briefs").select("day,bot,body").order("day", { ascending: false }).limit(1)]);
-    const owner = !pp.error && io.data === true;
+    const owner = DEMO || (!pp.error && io.data === true);
     const vapid = (CONF.vapid ?? {})[which];
     const standalone = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
-    const why = !owner ? "You are not signed in as the owner of this project, so notifications are not offered."
+    const why = DEMO ? "this is the read-only demo. In the real app you can turn them on from your phone's Home Screen icon." : !owner ? "You are not signed in as the owner of this project, so notifications are not offered."
       : !vapid ? `No notification key is set up for the "${which}" project yet.`
       : !("serviceWorker" in navigator) ? "This browser cannot run the background part that notifications need. Lockdown Mode on iPhone is a likely cause; the owner's alerts can come another way."
       : !("PushManager" in window) ? (/iPhone|iPad/.test(navigator.userAgent) && !standalone
@@ -179,6 +186,23 @@ async function draw() {
       const r = T.resolve(T.get(), m), el = e.target.closest(".pick").querySelector("span");
       const adj = k === "go" ? r.goAdjusted : r.noAdjusted, ratio = k === "go" ? r.goRatio : r.noRatio, what = k === "go" ? "Go" : "No";
       el.className = adj ? "warn" : "mut"; el.textContent = adj ? `${what} was too faint to read (${ratio.toFixed(1)}:1), so it is shown a little ${m === "dark" ? "lighter" : "darker"}.` : `${what}: ${ratio.toFixed(1)}:1 contrast, readable.`; };
+  } else if (view === "about") {
+    main.innerHTML = `<h1>Quorumplane</h1><p class="big" style="font-size:1.3rem">A shared task board and rules server that bots on any platform can work from, while you stay in charge.</p>
+      <div class="t"><b>What you are looking at</b><div>A small invented team: six bots on five platforms, six projects at different stages, a sprint with reports, a personal task list, a daily brief, a knowledge base and a week of activity. It is all made up, and the dates move with today's date so it never looks stale.</div></div>
+      <div class="t"><b>Where to look</b><div><b>Today</b> is the one-screen answer to "what needs me?". <b>Projects</b> shows work moving across a board, with the sprint and its reports. <b>Approvals</b> is where bots ask and you decide. <b>Bots</b> shows who is working, on which platform, and who is paused. <b>Dashboards</b> shows what is stuck and how busy the week was.</div></div>
+      <div class="t"><b>The few rules that matter</b><div>Bots propose and you approve. Anything that spends money, sends a message as you, or publishes needs your yes. One bot is the chief of staff and coordinates the others. Every action is written to an append-only activity log.</div></div>
+      <div class="t"><b>Private items stay private</b><div>In the real app you can mark any task or project private. A private item is hidden from every bot, including the chief of staff, and from anyone who is not signed in. The check lives in the database, not in the screens. This demo shows none, on purpose: the demo page has no database connection at all, so there is nothing private it could leak.</div></div>
+      <div class="t"><b>View only</b><div>Buttons are switched off here. The real app is sign-in only. Colors and light or dark mode can be changed in Settings, and that works.</div></div>
+      <p>Open source (MIT): <a href="https://github.com/rseitzberg/quorumplane" rel="noopener noreferrer">github.com/rseitzberg/quorumplane</a></p>`;
+  } else if (view === "knowledge") {
+    const [er, pr] = await Promise.all([sb.from("entries").select("id,project_id,kind,title,data,trust,bot,created_at").order("created_at", { ascending: false }).limit(100),
+      sb.from("projects").select("id,name").order("name")]);
+    if (er.error || !(er.data ?? []).length) return (main.innerHTML = `<p class="mut">The knowledge base is visible after you sign in as the owner.</p>`);
+    const pn = Object.fromEntries((pr.data ?? []).map((p) => [p.id, p.name]));
+    const kinds = [...new Set(er.data.map((x) => x.kind))];
+    main.innerHTML = `<p class="mut">Facts, decisions and lessons the bots have filed. Records you have not confirmed yet are marked.</p>` + kinds.map((k) => `<h2>${esc(k)}</h2>` + er.data.filter((x) => x.kind === k).map((x) =>
+      `<div class="t"><b>${esc(x.title)}</b> ${x.trust === "approved" ? "" : `<span class="pill">${x.trust === "unreviewed" ? "to confirm" : "bot checked"}</span>`}<small>${esc(pn[x.project_id] ?? "")} · ${esc(x.bot)} · ${ago(x.created_at)}</small>
+      <div>${Object.entries(x.data).map(([a, v]) => `<div><span class="mut">${esc(a.replace(/_/g, " "))}:</span> ${esc(typeof v === "string" ? v : JSON.stringify(v))}</div>`).join("")}</div></div>`).join("")).join("");
   } else if (view === "approvals") {
     const r = await sb.from("proposals").select("id,bot,title,body,kind,preview_url,status,created_at,decided_at").order("created_at", { ascending: false }).limit(40);
     if (r.error) return (main.innerHTML = `<p class="mut">Approvals are visible after you sign in as the owner.</p>`);
@@ -211,12 +235,12 @@ async function draw() {
       const sts = sprint ? ts.filter((t) => t.sprint_id === sprint.id) : [];
       const reps = sprint ? (rp.data ?? []).filter((r) => r.sprint_id === sprint.id) : [];
       const sprintHtml = sprint ? `<div class="t"><b>Sprint:</b> ${esc(sprint.goal)}<small>${sts.filter((t) => t.status === "done").length}/${sts.length} done · ends ${new Date(sprint.ends_at).toLocaleDateString()} · ${reps.length} report(s)</small>
-        ${reps.map((r) => `<div class="mut"><b>${esc(r.bot)}</b>: ${esc(r.not_done ?? "")} ${esc(r.learned ?? "")}</div>`).join("")}
+        ${reps.map((r) => `<div class="mut"><b>${esc(r.bot)}</b> finished ${(r.done ?? []).length}. ${r.not_done ? `Not done: ${esc(r.not_done)} ` : ""}${r.blocked ? `Blocked: ${esc(r.blocked)}. ` : ""}${r.learned ? `Learned: ${esc(r.learned)} ` : ""}${r.proposed_next ? `Next: ${esc(r.proposed_next)}` : ""}</div>`).join("")}
         ${rp.error ? "" : `<button data-close="${sprint.id}">Close sprint</button>`}</div>` : "";
       return `<h2>${esc(p.name)} <span class="pill">${esc(p.state)}</span></h2>${sprintHtml}
         <div class="mut">${esc(p.goal)} · ${done}/${ts.length} done${blocked.length ? ` · <b style="color:var(--bad)">${blocked.length} blocked</b>` : ""}</div>
         <div class="cols">${COLS.map((c) => `<div class="col"><h3>${c} ${ts.filter((t) => t.status === c).length || ""}</h3>${
-          ts.filter((t) => t.status === c).map((t) => `<div class="t"><b>${esc(t.title)}</b>${t.claimed_by ? `<small>${esc(t.claimed_by)} · lease ${ago(t.claim_expires).replace("ago", "left")}</small>` : ""}</div>`).join("")}</div>`).join("")}
+          ts.filter((t) => t.status === c).map((t) => `<div class="t"><b>${esc(t.title)}</b>${t.claimed_by ? `<small>${esc(t.claimed_by)}${t.claim_expires ? ` · lease ${left(t.claim_expires)}` : ""}</small>` : ""}</div>`).join("")}</div>`).join("")}
         </div>${blocked.length ? `<div class="cols">${blocked.map((t) => `<div class="t blocked"><b>${esc(t.title)}</b><small>blocked</small></div>`).join("")}</div>` : ""}`;
     }).join("");
     main.onclick = async (e) => { const id = e.target.dataset?.close; if (!id) return;
@@ -243,7 +267,7 @@ async function draw() {
     main.onclick = (e) => { const d = e.target.dataset; if (d.pause) save(d.pause, { paused: d.to === "true" }); };
     drawCapabilities(main);
   } else if (view === "dashboards") {
-    const since = new Date(Date.now() - 7 * 864e5).toISOString();
+    const since = new Date(Date.now() - 14 * 864e5).toISOString();
     const [tk, ev, sp] = await Promise.all([
       sb.from("tasks").select("title,status,claimed_by,claim_expires,updated_at,project_id,sprint_id").neq("status", "dropped").limit(500),
       sb.from("events").select("actor,kind,at").gte("at", since).limit(2000),
@@ -253,10 +277,16 @@ async function draw() {
     const blocked = T.filter((t) => t.status === "blocked");
     const stale = T.filter((t) => t.status === "doing" && t.claim_expires && new Date(t.claim_expires) < now);
     const idle = T.filter((t) => ["next", "inbox"].includes(t.status) && now - new Date(t.updated_at) > 14 * 864e5);
-    const by = {}; (ev.data ?? []).forEach((e) => { by[e.actor] = by[e.actor] ?? { n: 0, last: e.at }; by[e.actor].n++; if (e.at > by[e.actor].last) by[e.actor].last = e.at; });
+    const by = {}; const wk = new Date(Date.now() - 7 * 864e5).toISOString();
+    const perDay = Array.from({ length: 14 }, (_, i) => ({ d: new Date(Date.now() - (13 - i) * 864e5), n: 0, done: 0 }));
+    (ev.data ?? []).forEach((e) => { const i = 13 - Math.floor((Date.now() - new Date(e.at)) / 864e5); if (perDay[i]) { perDay[i].n++; if (e.kind === "status" && e.payload?.result === "done") perDay[i].done++; } });
+    const top = Math.max(1, ...perDay.map((x) => x.n));
+    const bars = `<div class="bars" role="img" aria-label="Events per day, last 14 days">${perDay.map((x) => `<div class="bar" title="${x.d.toLocaleDateString()}: ${x.n} events, ${x.done} finished"><i style="height:${Math.round(x.n / top * 100)}%"></i><span>${x.d.toLocaleDateString(undefined, { weekday: "narrow" })}</span></div>`).join("")}</div>`;
+    (ev.data ?? []).filter((e) => e.at >= wk).forEach((e) => { by[e.actor] = by[e.actor] ?? { n: 0, last: e.at }; by[e.actor].n++; if (e.at > by[e.actor].last) by[e.actor].last = e.at; });
     const list = (a) => a.map((t) => `<div class="t ${t.status === "blocked" ? "blocked" : ""}">${esc(t.title)}<small>${esc(t.claimed_by ?? "")}</small></div>`).join("") || '<p class="mut">None.</p>';
     main.innerHTML = `<h2>Sprints</h2>${(sp.data ?? []).map((x) => { const ts = T.filter((t) => t.sprint_id === x.id), d = ts.filter((t) => t.status === "done").length;
         return `<div class="t"><b>${esc(x.goal)}</b><small>${d}/${ts.length} done · ends ${new Date(x.ends_at).toLocaleDateString()}</small></div>`; }).join("") || '<p class="mut">No active sprint.</p>'}
+      <h2>Events per day, last 14 days</h2>${bars}
       <h2>Blocked (${blocked.length})</h2>${list(blocked)}
       <h2>Stale claims (${stale.length})</h2>${list(stale)}
       <h2>No movement in 14 days (${idle.length})</h2>${list(idle.slice(0, 15))}
@@ -265,7 +295,7 @@ async function draw() {
     const r = await sb.from("events").select("at,actor,kind,payload").order("id", { ascending: false }).limit(60);
     if (r.error || !r.data.length) return (main.innerHTML = `<p class="mut">Activity is visible after you sign in as the owner.</p>`);
     main.innerHTML = `<table><tr><th>When</th><th>Who</th><th>What</th></tr>${r.data.map((e) =>
-      `<tr><td>${ago(e.at)}</td><td>${esc(e.actor)}</td><td>${esc(e.kind)}</td></tr>`).join("")}</table>`;
+      `<tr><td>${ago(e.at)}</td><td>${esc(e.actor)}</td><td>${esc(e.kind)}${e.payload?.title ? ` <span class="mut">${esc(e.payload.title)}</span>` : ""}</td></tr>`).join("")}</table>`;
   }
 }
 
