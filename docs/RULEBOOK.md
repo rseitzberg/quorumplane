@@ -72,4 +72,10 @@ The owner's name is filled in at setup. These are the starting rules.
     connection (no `as`), and does nothing else until the owner approves; then it acts as the bot name it is given.
     It never guesses or invents a bot name, and asking again is always safe.
 
+22. The rules bots follow live in Quorumplane, not in each bot's instructions. The text pasted into a bot is a short
+    permanent safety core plus how to start; the rest (general rules, rules for each role, each project's brief) is
+    fetched with `get_rules` whenever `my_brief` shows a new `rules_version`. They are versioned, and only the owner
+    changes them in the app (a bot can `propose_rule`). The defaults for the first three kinds are in `docs/rules/`,
+    which this rulebook explains; the owner's edits are never overwritten by a later release.
+
 The rules server enforces these in code in Phase 2; this document explains why.
