@@ -296,7 +296,9 @@ async function drawView() {
       if (ja) {
         const why = { matches_private_project: "That name matches a private project. Pick a project or change the bot name.", name_taken: "That bot name is already used. Change it.", name_refused: "That project cannot be used.", already_decided: "Already decided." };
         const one = async (card, decision) => { const g = (sel) => card.querySelector(sel)?.value || null;
-          const { error } = await sb.rpc("owner_decide_join", { p_id: card.dataset.jr, p_decision: decision, p_bot_name: g("[data-jn]"), p_project: g("[data-jp]"), p_link_bot: g("[data-jb]"), p_brief: g("[data-jbr]") });
+          const args = { p_id: card.dataset.jr, p_decision: decision, p_bot_name: g("[data-jn]"), p_project: g("[data-jp]"), p_link_bot: g("[data-jb]") };
+          let { error } = await sb.rpc("owner_decide_join", { ...args, p_brief: g("[data-jbr]") });
+          if (error && error.code === "PGRST202") ({ error } = await sb.rpc("owner_decide_join", args));   // a database released before briefs existed
           return error ? (why[error.message] ?? error.message) : null; };
         if (ja === "all") {
           let failed = 0; for (const c of main.querySelectorAll("[data-jr]")) if (await one(c, "approve")) failed++;
