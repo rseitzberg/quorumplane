@@ -2,8 +2,8 @@
 // owner_* functions that already exist (see supabase/migrations 20261222120000 and 20261222130000).
 // A database without them answers "function not found": each screen then returns false and app.js draws the
 // classic screen instead, so this file can ship before the database release.
-let C, sb, esc, who, ago, DEMO;
-export function init(ctx) { C = ctx; ({ sb, esc, who, ago, DEMO } = ctx); }
+let C, sb, esc, who, ago, DEMO, noteHtml;
+export function init(ctx) { C = ctx; ({ sb, esc, who, ago, DEMO, noteHtml } = ctx); }
 
 const missing = (e) => !!e && (e.code === "PGRST202" || e.code === "42703" || e.code === "PGRST204" || /could not find the function|does not exist|schema cache/i.test(e.message ?? ""));
 const pref = (k, d) => { try { return localStorage.getItem("qp_" + k) ?? d; } catch { return d; } };
@@ -278,9 +278,11 @@ export async function taskDetail(id, after) {
   const t = (tr.data ?? [])[0];
   if (!t) { el.innerHTML = `<p class="mut">Could not open this task. ${esc(tr.error?.message ?? "")}</p>`; return; }
   const projs = pj.data ?? [];
+  const nrows = DEMO || t.status !== "review" ? [] : ((await sb.from("events").select("actor,payload,at").eq("kind", "note").eq("task_id", id).order("id", { ascending: false }).limit(3)).data ?? []);
   let bots = []; if (t.project_id) { const b = await sb.from("bots").select("id,name,display_name,lane_projects,paused"); bots = (b.data ?? []).filter((x) => (x.lane_projects ?? []).includes(t.project_id)); }
   const personal = t.level === "personal", sub = kids.data ?? [], PRI = ["none", "low", "medium", "high"];
   el.innerHTML = `<div class="phead"><h3>Task</h3><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>
+    ${t.status === "review" ? `<div class="rvbox"><p class="mut">Waiting for your review</p>${t.done_test ? `<p><span class="mut">Done when:</span> ${esc(t.done_test)}</p>` : ""}${noteHtml(nrows)}<label class="fld">If sending back, what should the bot change? (optional)<textarea data-rvc rows="2"></textarea></label><div class="acts"><button data-rv="send_back">Send back</button><button class="yes" data-rv="approve">Approve</button></div></div>` : ""}
     <label class="fld">Title <input data-f="title" value="${esc(t.title)}" maxlength="200"></label>
     <label class="fld">Notes <textarea data-f="details" rows="3" placeholder="Notes">${esc(t.details ?? "")}</textarea></label>
     <div class="two"><label class="fld">Due <input type="date" data-f="due" value="${esc(t.due ?? "")}"></label>
@@ -291,7 +293,7 @@ export async function taskDetail(id, after) {
     <div class="sw2"><span>${lock} Private <span class="s">(no bot can see it)</span></span><button class="switch" role="switch" aria-checked="${!!t.private}" data-f="private"><span class="track"></span></button></div>
     <h2>Subtasks</h2>${sub.map((s) => `<div class="brow"><span class="st s-${esc(s.status)}">${esc(STATUS[s.status] ?? s.status)}</span><button class="rt" data-open-task="${s.id}"><b>${esc(s.title)}</b></button></div>`).join("")}
     <div class="bar2"><input data-newsub maxlength="200" placeholder="Add a subtask"><button data-addsub>Add</button></div>
-    <div class="acts">${t.parent_id ? '<button data-ind="out">⇤ Outdent</button>' : ""}<button data-ind="in">⇥ Indent</button>${personal && t.status !== "done" ? '<button class="yes" data-complete>Mark done</button>' : ""}<button data-drop>Drop</button></div><p class="mut" data-msg></p>`;
+    ${personal && t.needs_human && t.source_task && t.status !== "done" ? '<label class="fld">Answer for the bot (optional) <textarea data-ans rows="2" maxlength="2000"></textarea></label>' : ""}<div class="acts">${t.parent_id ? '<button data-ind="out">⇤ Outdent</button>' : ""}<button data-ind="in">⇥ Indent</button>${personal && t.status !== "done" ? '<button class="yes" data-complete>Mark done</button>' : ""}<button data-drop>Drop</button></div><p class="mut" data-msg></p>`;
   const msg = (m) => { el.querySelector("[data-msg]").textContent = m; };
   const upd = async (changes) => { const r = await sb.rpc("owner_update_task", { p_id: id, p_changes: changes }); if (r.error) { err(r.error); return false; } msg("Saved."); after?.(); return true; };
   const closeMe = () => { const s = el.closest(".sheet"); document.querySelector(`.dim[data-l="${s.dataset.l}"]`)?.remove(); s.remove(); after?.(); };
@@ -306,13 +308,14 @@ export async function taskDetail(id, after) {
   };
   el.onclick = async (e) => {
     const q = (s) => e.target.closest(s);
-    if (q("[data-f=private]")) { const on = q("[data-f=private]").getAttribute("aria-checked") !== "true"; if (await upd({ private: on })) q("[data-f=private]").setAttribute("aria-checked", String(on)); }
+    if (q("[data-rv]")) { const r = await sb.rpc("owner_review_task", { p_id: id, p_decision: q("[data-rv]").dataset.rv, p_comment: el.querySelector("[data-rvc]").value.trim() || null }); if (r.error) err(r.error); else closeMe(); }
+    else if (q("[data-f=private]")) { const on = q("[data-f=private]").getAttribute("aria-checked") !== "true"; if (await upd({ private: on })) q("[data-f=private]").setAttribute("aria-checked", String(on)); }
     else if (q("[data-who]")) { const bot = q("[data-who]").dataset.who === "bot"; el.querySelectorAll("[data-who]").forEach((b) => b.setAttribute("aria-pressed", String(b === q("[data-who]")))); el.querySelector("[data-assign]").hidden = !bot;
       if (!bot) { const r = await sb.rpc("owner_assign_task", { p_id: id, p_bot: null }); if (r.error) err(r.error); else { msg("Assigned to you."); after?.(); } } }
     else if (q("[data-addsub]")) { const v = el.querySelector("[data-newsub]").value.trim(); if (!v) return; const r = await sb.rpc("owner_add_subtask", { p_parent: id, p_title: v, p_details: null }); if (r.error) err(r.error); else { closeMe(); taskDetail(id, after); } }
     else if (q("[data-open-task]")) { closeMe(); taskDetail(q("[data-open-task]").dataset.openTask, after); }
     else if (q("[data-ind]")) { const r = await sb.rpc(q("[data-ind]").dataset.ind === "in" ? "owner_indent_task" : "owner_outdent_task", { p_id: id }); if (r.error) err(r.error); else { msg(q("[data-ind]").dataset.ind === "in" ? "Now a subtask of the task above." : "Moved out one level."); after?.(); } }
-    else if (q("[data-complete]")) { const r = await sb.rpc("owner_complete_task", { p_id: id }); if (r.error) err(r.error); else closeMe(); }
+    else if (q("[data-complete]")) { const ans = el.querySelector("[data-ans]")?.value.trim(); let r = await sb.rpc("owner_complete_task", ans ? { p_id: id, p_answer: ans } : { p_id: id }); if (ans && r.error && missing(r.error)) r = await sb.rpc("owner_complete_task", { p_id: id }); if (r.error) err(r.error); else closeMe(); }
     else if (q("[data-drop]")) { if (confirm("Drop this task?") && await upd({ status: "dropped" })) closeMe(); }
   };
 }

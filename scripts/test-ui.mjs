@@ -94,6 +94,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   const bn = `writer-${dname}`, [bot] = await rest("bots", "POST", [{ name: bn, platform: "chatgpt", role: "worker", lane_projects: [wk.id], token_hash: `test-${dname}` }]);
   await rest("proposals", "POST", { bot: bn, title: `Buy the domain ${dname}`, body: "12 a year", kind: "purchase" });
   const [rv] = await rest("tasks", "POST", { project_id: wk.id, title: `Draft pricing page ${dname}`, level: "project", status: "review", claimed_by: bn });
+  await rest("events", "POST", { actor: bn, kind: "note", task_id: rv.id, payload: { text: `Pricing draft is in the notes ${dname}` } });
   let p = await open(device, "#tasks");
   check(pre + "Tasks lists every project, including HVAC notebook", (await p.locator(".gh").allInnerTexts()).some((t) => t.includes(`Home - HVAC notebook ${dname}`)));
   // add three tasks to HVAC
@@ -219,6 +220,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   await p.tap(".sheet [data-act=p-yes]"); await settle(p);
   rows = await db("proposals", `title=eq.Buy%20the%20domain%20${dname}`); check(pre + "approve a proposal from Today saves", rows[0].status === "approved", rows[0].status);
   await p.locator("main .row2", { hasText: `Draft pricing page ${dname}` }).locator(".rt").tap(); await p.waitForSelector(".sheet [data-act=r-no]");
+  check(pre + "the review sheet on Today shows the bot's note", (await p.locator(".sheet").innerText()).includes(`Pricing draft is in the notes ${dname}`));
   await p.fill(".sheet #sh_c", "Add the annual plan"); await p.tap(".sheet [data-act=r-no]"); await settle(p);
   rows = await db("tasks", `id=eq.${rv.id}`); check(pre + "send back from Today saves", rows[0].status !== "review", rows[0].status);
   const notes = await db("events", `task_id=eq.${rv.id}&kind=eq.note`);
