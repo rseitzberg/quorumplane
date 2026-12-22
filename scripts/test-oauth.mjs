@@ -96,5 +96,21 @@ const t2 = await j(await fetch(as.token_endpoint, { method: "POST", headers: { "
 const r2 = await call(t2.access_token, { jsonrpc: "2.0", id: 5, method: "tools/list" });
 check("token for a non-owner user is refused", r2.status === 401);
 
+// 7. A bot's sign-in must outlive the owner's. Refresh works, two refreshes at once both work, and the owner
+//    signing out of the app (this device only) leaves the bot connected. A GLOBAL sign-out would end every
+//    bot's session (that is what supabase-js signOut() does unless told otherwise), so the app must not use it.
+const refresh = (rt) => fetch(as.token_endpoint, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+  body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: rt, client_id: reg.client_id }) }).then(async (r) => ({ s: r.status, b: await j(r) }));
+const f1 = await refresh(tok.refresh_token);
+check("the bot's refresh token is renewed", f1.s === 200 && !!f1.b?.access_token && !!f1.b?.refresh_token, f1.s);
+const [c1, c2] = await Promise.all([refresh(f1.b.refresh_token), refresh(f1.b.refresh_token)]);
+check("two refreshes at the same moment both succeed (two Claude sessions starting together)", c1.s === 200 && c2.s === 200, `${c1.s} ${c2.s}`);
+check("the renewed token still reaches the rules server", (await call(c1.b.access_token, { jsonrpc: "2.0", id: 31, method: "tools/list" })).status === 200);
+await fetch(`${API}/auth/v1/logout?scope=local`, { method: "POST", headers: { apikey: ANON, authorization: `Bearer ${userJwt}` } });
+const f2 = await refresh(c1.b.refresh_token);
+check("the owner signing out of this device leaves the bot connected", f2.s === 200, f2.s);
+const appJs = (await import("node:fs")).readFileSync("web/app/app.js", "utf8");
+check("the app signs out this device only, never everywhere", /signOut\(\{ scope: "local" \}\)/.test(appJs) && !/signOut\(\)/.test(appJs));
+
 console.log(failed ? `FAIL (${failed} of ${n})` : `PASS (${n} checks)`);
 process.exit(failed ? 1 : 0);
