@@ -208,14 +208,42 @@ async function drawView() {
       <div class="t"><b>View only</b><div>Buttons are switched off here. The real app is sign-in only. Colors and light or dark mode can be changed in Settings, and that works.</div></div>
       <p>Open source (MIT): <a href="https://github.com/rseitzberg/quorumplane" rel="noopener noreferrer">github.com/rseitzberg/quorumplane</a></p>`;
   } else if (view === "knowledge") {
-    const [er, pr] = await Promise.all([sb.from("entries").select("id,project_id,kind,title,data,trust,bot,created_at").order("created_at", { ascending: false }).limit(100),
+    const ents = (cols) => sb.from("entries").select(cols).order("created_at", { ascending: false }).limit(100);
+    let [er, pr] = await Promise.all([ents("id,project_id,kind,title,data,trust,bot,created_at,tags"),
       sb.from("projects").select("id,name").order("name")]);
+    if (er.error) er = await ents("id,project_id,kind,title,data,trust,bot,created_at");   // a database without tags yet
     if (er.error || !(er.data ?? []).length) return stateMsg(main, er, "the knowledge base", "Nothing here yet. Entries appear when a bot files one (for example a job log after you say &ldquo;log it&rdquo; to your chief of staff), and you read them here.");
     const pn = Object.fromEntries((pr.data ?? []).map((p) => [p.id, p.name]));
     const kinds = [...new Set(er.data.map((x) => x.kind))];
-    main.innerHTML = `<p class="mut">Facts, decisions and lessons the bots have filed. Records you have not confirmed yet are marked.</p>` + kinds.map((k) => `<h2>${esc(k)}</h2>` + er.data.filter((x) => x.kind === k).map((x) =>
-      `<div class="t"><b>${esc(x.title)}</b> ${x.trust === "approved" ? "" : `<span class="pill">${x.trust === "unreviewed" ? "to confirm" : "bot checked"}</span>`}<small>${esc(pn[x.project_id] ?? "")} · ${who(x.bot)} · ${ago(x.created_at)}</small>
-      <div>${Object.entries(x.data).map(([a, v]) => `<div><span class="mut">${esc(a.replace(/_/g, " "))}:</span> ${esc(typeof v === "string" ? v : JSON.stringify(v))}</div>`).join("")}</div></div>`).join("")).join("");
+    const card = (x) => `<div class="t"><b>${esc(x.title)}</b> ${x.trust === "approved" ? "" : `<span class="pill">${x.trust === "unreviewed" ? "to confirm" : "bot checked"}</span>`}<small>${esc(pn[x.project_id] ?? "")} · ${who(x.bot)} · ${ago(x.created_at)}</small>
+      <div>${Object.entries(x.data).map(([a, v]) => `<div><span class="mut">${esc(a.replace(/_/g, " "))}:</span> ${esc(typeof v === "string" ? v : JSON.stringify(v))}</div>`).join("")}</div></div>`;
+    const sel = (id, label, opts) => `<select id="${id}" aria-label="${label}"><option value="">${label}: any</option>${opts.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join("")}</select> `;
+    const tagsSel = (() => { const t = [...new Set(er.data.flatMap((x) => x.tags ?? []))].sort(); return t.length ? sel("kfg", "Tag", t.map((k) => [k, k])) : ""; })();
+    const list = (rows) => rows.map((x) => card(x)).join("");
+    const grouped = (rows) => [...new Set(rows.map((x) => x.kind))].map((k) => `<h2>${esc(k)}</h2>` + list(rows.filter((x) => x.kind === k))).join("");
+    main.innerHTML = `<p class="mut">Facts, decisions and lessons the bots have filed. Records you have not confirmed yet are marked.</p>
+      <p><input id="kq" type="search" placeholder="Search the knowledge base" aria-label="Search the knowledge base" style="width:100%;max-width:28rem" autocomplete="off"></p>
+      <p id="kf" class="mut">Narrow it: ${sel("kfp", "Project", Object.entries(pn))}${sel("kfk", "Kind", kinds.map((k) => [k, k]))}${sel("kft", "Trust", [["approved", "Approved"], ["bot_checked", "Bot checked"], ["unreviewed", "To confirm"]])}${sel("kfb", "Bot", [...new Set(er.data.map((x) => x.bot))].map((k) => [k, who(k)]))}${sel("kfd", "When", [["7", "Last 7 days"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["365", "Last year"]])}${tagsSel}</p><div id="kres">${grouped(er.data)}</div>`;
+    let kt;
+    const val = (id) => $(id)?.value ?? "";
+    const run = () => { clearTimeout(kt); kt = setTimeout(async () => {
+      const q = $("kq").value.trim(), f = { project_id: val("kfp"), kind: val("kfk"), trust: val("kft"), bot: val("kfb"), tag: val("kfg") }, days = val("kfd");
+      const since = days ? Date.now() - Number(days) * 864e5 : 0;
+      const keep = (x) => (!f.project_id || x.project_id === f.project_id) && (!f.kind || x.kind === f.kind) && (!f.trust || x.trust === f.trust) && (!f.bot || x.bot === f.bot) && (!f.tag || (x.tags ?? []).includes(f.tag)) && (!since || new Date(x.created_at) >= since);
+      const filtered = !!(f.project_id || f.kind || f.trust || f.bot || f.tag || days);
+      if (q.length < 2 && !filtered) { $("kres").innerHTML = grouped(er.data); return; }
+      let rows;
+      if (q.length < 2) rows = er.data.filter(keep);
+      else {
+        let qb = DEMO ? null : sb.from("entries").select("id,project_id,kind,title,data,trust,bot,created_at,tags").textSearch("search", q, { type: "websearch", config: "english" });
+        if (qb) { for (const [c, v] of [["project_id", f.project_id], ["kind", f.kind], ["trust", f.trust], ["bot", f.bot]]) if (v) qb = qb.eq(c, v); if (f.tag) qb = qb.contains("tags", [f.tag]); if (days) qb = qb.gte("created_at", new Date(since).toISOString()); }
+        const r = qb ? await qb.limit(50) : { error: true };
+        if (r.error) { const w = q.toLowerCase().split(/\s+/); rows = er.data.filter((x) => keep(x) && w.every((t) => (x.title + " " + JSON.stringify(x.data)).toLowerCase().includes(t))); }   // demo, or a database without search yet
+        else rows = [...r.data].sort((a, b) => (b.trust === "approved") - (a.trust === "approved"));
+      }
+      $("kres").innerHTML = rows.length ? list(rows) : `<p class="mut">Nothing matches${q ? ` &ldquo;${esc(q)}&rdquo;` : ""} with these filters. Search looks at titles and the text inside each record.</p>`;
+    }, 300); };
+    $("kq").oninput = run; $("kf").onchange = run;
   } else if (view === "approvals") {
     const r = await sb.from("proposals").select("id,bot,title,body,kind,preview_url,status,created_at,decided_at").order("created_at", { ascending: false }).limit(40);
     if (r.error || (!r.data.length && !(await isOwner()))) return stateMsg(main, r, "approvals", "");
