@@ -121,5 +121,42 @@ sql(`update public.bot_usage_episodes set ended_at = now(), end_reason = 'test' 
 check(!(await OLD.read(CLAUDE, "list_projects", {}, AS)).isError, "8 once the block is lifted the bot works again");
 sql(`update public.deployment_settings set value = '30' where key = 'usage_loop_warn'; update public.deployment_settings set value = '100' where key = 'usage_loop_block';`);
 
+// 9. the whole working loop through the real server: the chief assigns, the project bot does it, the chief sends it Lback with a
+//    reason, the bot sees the reason and fixes it, the chief approves; then a rejected proposal and a needs-you answer reach the bot
+const PID = sql("select id from public.projects where name = 'Flow Test Project'");
+const Lmade = await call(GROK, "create_task", { project_id: PID, title: "Write the summary", details: "one page", owner_bot: AS, done_test: "The page cites a source", status: "next" });
+check(!Lmade.isError && Lmade.data?.status === "next", "9 the chief creates a task that is ready and assigned, in one call");
+const T1 = Lmade.data?.task;
+const Lb1 = (await OLD.read(CLAUDE, "my_brief", {}, AS)).data;
+check(Lb1?.available?.some((t) => t.id === T1), "9 the project bot sees it in its brief");
+check(!(await OLD.change(CLAUDE, "claim_task", { task_id: T1 }, AS)).isError, "9 and claims it");
+check(!(await OLD.change(CLAUDE, "set_status", { task_id: T1, to: "review" }, AS)).isError, "9 and sends it to review");
+const Lback = await call(GROK, "review_task", { task_id: T1, decision: "send_back", note: "Please add a source link" });
+check(!Lback.isError && Lback.data?.status === "next", "9 the chief sends it Lback with a reason");
+const Lb2 = (await OLD.read(CLAUDE, "my_brief", {}, AS)).data;
+check(Lb2?.available?.find((t) => t.id === T1)?.latest_note?.text === "Please add a source link" && Lb2.available.find((t) => t.id === T1).latest_note.by === "chief", "9 the bot sees why, marked as the chief's note, in its brief");
+const Lre = await OLD.change(CLAUDE, "claim_task", { task_id: T1 }, AS);
+check(Lre.data?.latest_note?.text === "Please add a source link", "9 and again when it claims the task");
+await OLD.change(CLAUDE, "set_status", { task_id: T1, to: "review" }, AS);
+check((await call(GROK, "review_task", { task_id: T1, decision: "approve", note: "Source added, good" })).data?.status === "done", "9 the chief approves the fixed work");
+// a rejected proposal about a task
+const T2 = (await call(GROK, "create_task", { project_id: PID, title: "Buy the book", owner_bot: AS, done_test: "The book is bought", status: "next" })).data?.task;
+await OLD.change(CLAUDE, "claim_task", { task_id: T2 }, AS);
+const Lpr = await OLD.change(CLAUDE, "submit_proposal", { title: "Buy the book", body: "30 dollars", kind: "purchase", task_id: T2 }, AS);
+check(Lpr.data?.status === "pending" && sql(`select status from public.tasks where id = '${T2}'`) === "waiting", "9 a proposal about a task makes the task wait");
+owner(`select public.owner_decide_proposal('${Lpr.data.proposal}', false, 'Use the library instead')`);
+const Lb3 = (await OLD.read(CLAUDE, "my_brief", {}, AS)).data;
+const Ldec = Lb3?.decisions?.find((d) => d.title === "Buy the book");
+check(Ldec?.decision === "rejected" && Ldec.owner_note === "Use the library instead", "9 the bot sees the rejection and the owner's note in its brief");
+check(sql(`select status from public.tasks where id = '${T2}'`) === "blocked", "9 and the task is blocked, not left running");
+// a question for the owner, answered
+const T3 = (await call(GROK, "create_task", { project_id: PID, title: "Pick an edition", owner_bot: AS, done_test: "An edition is chosen", status: "next" })).data?.task;
+await OLD.change(CLAUDE, "claim_task", { task_id: T3 }, AS);
+await OLD.change(CLAUDE, "flag_needs_human", { task_id: T3, question: "Which edition?" }, AS);
+check(sql(`select status from public.tasks where id = '${T3}'`) === "waiting", "9 a question for the owner makes the task wait");
+owner(`select public.owner_complete_task((select id from public.tasks where needs_human and source_task = '${T3}'), 'The second edition')`);
+const Lb4 = (await OLD.read(CLAUDE, "my_brief", {}, AS)).data;
+check(Lb4?.available?.find((t) => t.id === T3)?.latest_note?.text === "Answer: The second edition", "9 the bot gets the owner's answer Lback with the task");
+
 console.log(bad ? `FAIL (${bad} of ${n})` : `PASS (${n} checks)`);
 process.exit(bad ? 1 : 0);
