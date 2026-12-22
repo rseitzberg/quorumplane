@@ -360,7 +360,7 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     schema: { type: "object", properties: { body: { type: "string" } }, required: ["body"] },
     args: (a) => ({ p_body: a.body }) },
   { name: "submit_proposal", rpc: "submit_proposal",
-    description: "Ask the owner to approve something (purchase, publish, send, scope, release). He decides on his screen; you cannot approve. Max 3 per day.",
+    description: "Ask the owner to approve something (purchase, publish, send, scope, release). He decides on his screen; you cannot approve. A daily limit applies (3; the chief of staff 10).",
     schema: { type: "object", properties: { title: { type: "string" }, body: { type: "string" },
       kind: { type: "string", description: "purchase, publish, send, scope, release or other" },
       preview_url: { type: "string", description: "https link to a preview, if any" } }, required: ["title", "body"] },
