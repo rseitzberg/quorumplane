@@ -181,6 +181,23 @@ sql("update public.bots set paused = false where name = 'e2e-one'");
 check((await call(cos, "pause_bot", { bot_id: subA, paused: true })).text.length > 0 && (await call(one, "my_brief", { as: "e2e-sub-a" })).text.includes("bot_paused"), "2.12 the chief of staff pauses one sub-bot");
 check(!(await call(cos, "pause_bot", { bot_id: subA, paused: false })).isError, "2.12 and resumes it");
 
+// 2.13 knowledge search through the rules server
+sql("delete from public.entries where title like 'e2e search%'");
+sql("insert into public.entries (project_id, kind, title, data, trust, bot) values (" + P + ", 'job', 'e2e search sample', '{\"note\":\"pangolin thermostat wiring\"}', 'approved', 'x'), ('" + P2 + "', 'job', 'e2e search hidden', '{\"note\":\"pangolin hidden wiring\"}', 'approved', 'x')");
+const sr = JSON.parse((await call(one, "search_knowledge", { query: "pangolin" })).text).data;
+check(sr.length === 1 && sr[0].title === "e2e search sample" && sr[0].snippet && !sr[0].data, "2.13 search returns short results for what the bot may read");
+check(JSON.parse((await call(one, "search_knowledge", { query: "hidden" })).text).data.length === 0, "2.13 an entry in another project is not found, and the answer looks like no match");
+check((await call(one, "read_entry", { entry_id: sr[0].id })).text.includes("thermostat"), "2.13 the full entry is fetched by id");
+const hid = sql("select id from public.entries where title = 'e2e search hidden'").trim();
+check((await call(one, "read_entry", { entry_id: hid })).text.includes("entry_not_found"), "2.13 a hidden entry reads as not found");
+check((await call(one, "read_action", { action: "search_knowledge", arguments: { query: "pangolin" } })).text.includes("e2e search sample"), "2.13 search works as a read action");
+check((await call(one, "log_entry", { project_id: P.replace(/'/g, ""), kind: "job", title: "e2e search tagged", data: { note: "pangolin tagged" }, tags: ["boiler"] })).text.includes("unreviewed"), "2.13 an entry can be filed with a tag");
+check(JSON.parse((await call(one, "search_knowledge", { query: "pangolin", tag: "boiler" })).text).data.length === 1, "2.13 filter by tag");
+check(JSON.parse((await call(one, "search_knowledge", { query: "pangolin", trust: "approved" })).text).data.length === 1, "2.13 filter by trust level");
+check(JSON.parse((await call(one, "search_knowledge", { query: "pangolin", since: "2999-01-01" })).text).data.length === 0, "2.13 filter by date");
+check((await call(one, "log_entry", { project_id: P.replace(/'/g, ""), kind: "job", title: "e2e search badtag", data: { a: "b" }, tags: ["Bad Tag!"] })).text.includes("tags are up to 8"), "2.13 bad tags are refused in plain words");
+check((await call(one, "search_knowledge", { query: "x" })).text.includes("query_required"), "2.13 a too-short query is refused in plain words");
+
 // 2.11 project limits: an open project's weekly allowance, parked and focus projects
 sql("insert into public.tasks (id, project_id, title, status) values ('11111111-1111-4111-8111-111111111f01', " + P + ", 'e2e limit task', 'next')");
 sql("update public.projects set weekly_background_cap = 0 where id = " + P);

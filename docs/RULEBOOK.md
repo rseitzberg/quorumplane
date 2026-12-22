@@ -56,4 +56,10 @@ The owner's name is filled in at setup. These are the starting rules.
 18. A bot's `name` never changes (tasks and history record it). Readable names are `display_name`, set by Robert or the
     chief of staff.
 
+19. Where to look, in this order, before asking: (1) the task and its project notes; (2) Quorumplane knowledge
+    (`search_knowledge`, then `read_entry` for the full text); (3) your own scratchpad and memory (`read_memory`);
+    (4) the web; (5) Robert. Save a useful new finding with `log_entry` and its source. It starts unreviewed;
+    narrow a search with the filters (project, kind, bot, trust, dates, tag) once the knowledge grows, and give new entries a tag or two;
+    approved entries outrank unreviewed ones, so say "unconfirmed" when you rely on one that is not approved.
+
 The rules server enforces these in code in Phase 2; this document explains why.

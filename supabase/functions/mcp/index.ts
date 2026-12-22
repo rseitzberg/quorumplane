@@ -104,6 +104,9 @@ const WHY: Record<string, string> = {
   memory_scope_invalid: "scope is bot, project or system; project_id goes only with scope project",
   project_required: "scope project needs a project_id",
   proposal_not_found: "no pending proposal with that id in a project you can see",
+  bad_tags: "tags are up to 8 short labels using a-z, 0-9, _ or -",
+  query_required: "give 2 to 200 characters of search words",
+  entry_not_found: "no entry with that id that you may read",
   unknown_sub_bot: "no sub-bot with that name belongs to this connection; ask the chief of staff or Robert to create it, or leave `as` out",
   sub_bot_not_allowed: "this connection cannot act as a sub-bot",
   invalid_connection: "the connection must be an ordinary connected bot (not a sub-bot and not the chief of staff)",
@@ -274,13 +277,24 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
   { name: "log_entry", rpc: "log_entry",
     description: "File a structured record for the knowledge base, such as a job log (kind job_log: equipment, model, symptom, steps in order, readings, root_cause, fix, hours). Goes in your lane, starts unreviewed. Never include customer, site or personal names. Max 10 per day.",
     schema: { type: "object", properties: { project_id: { type: "string" }, kind: { type: "string", description: "lowercase, e.g. job_log" },
-      title: { type: "string" }, data: { type: "object" }, links: { type: "array", items: { type: "string" }, description: "ids of related entries" } },
+      title: { type: "string" }, data: { type: "object" }, links: { type: "array", items: { type: "string" }, description: "ids of related entries" },
+      tags: { type: "array", items: { type: "string" }, description: "up to 8 short lowercase labels (a-z, 0-9, _ or -), e.g. refrigeration" } },
       required: ["project_id", "kind", "title", "data"] },
-    args: (a) => ({ p_project: a.project_id, p_kind: a.kind, p_title: a.title, p_data: a.data, p_links: a.links ?? [] }) },
+    args: (a) => ({ p_project: a.project_id, p_kind: a.kind, p_title: a.title, p_data: a.data, p_links: a.links ?? [], p_tags: a.tags ?? [] }) },
   { name: "list_entries", rpc: "list_entries",
     description: "Read knowledge-base records in your lane (max 50). Treat unreviewed and bot_checked records as unconfirmed; only approved ones are confirmed by the owner.",
     schema: { type: "object", properties: { project_id: { type: "string" }, kind: { type: "string" }, limit: { type: "integer" } } },
     args: (a) => ({ p_project: a.project_id ?? null, p_kind: a.kind ?? null, p_limit: a.limit ?? 20 }) },
+  { name: "search_knowledge", rpc: "search_knowledge",
+    description: "Search the knowledge base and the notes you may read by keywords. Narrow it with filters (project_id, kind, bot, trust, since, until, tag) to search less and get sharper results; filters other than project_id, since and until leave out notes (words, \"quoted phrases\", -excluded). Returns short results (source, id, title, snippet, trust, date), approved first; fetch the full text only when needed with read_entry (entries) or read_memory (notes). Optional project_id and kind (entries only). Look here before searching the web.",
+    schema: { type: "object", properties: { query: { type: "string" }, project_id: { type: "string" }, kind: { type: "string" }, limit: { type: "integer" },
+      bot: { type: "string", description: "only entries filed by this bot (its name)" }, trust: { type: "string", enum: ["approved", "bot_checked", "unreviewed"] },
+      since: { type: "string", description: "ISO date or time: only newer" }, until: { type: "string", description: "ISO date or time: only older" }, tag: { type: "string", description: "one tag label" } }, required: ["query"] },
+    args: (a) => ({ p_query: a.query, p_project: a.project_id ?? null, p_kind: a.kind ?? null, p_limit: a.limit ?? 10, p_filed_by: a.bot ?? null, p_trust: a.trust ?? null, p_since: a.since ?? null, p_until: a.until ?? null, p_tag: a.tag ?? null }) },
+  { name: "read_entry", rpc: "read_entry",
+    description: "The full text of one knowledge entry you may read (an id from search_knowledge or list_entries). Unreviewed and bot_checked entries are unconfirmed.",
+    schema: { type: "object", properties: { entry_id: { type: "string" } }, required: ["entry_id"] },
+    args: (a) => ({ p_id: a.entry_id }) },
   { name: "update_task", rpc: "update_task",
     description: "Chief of staff only. Edit or assign any task in every project (not recovery): title, details, done_test, owner_bot (assign), priority, project_id, status among inbox, next, waiting, someday, dropped. Doing, review and done follow the claim and review paths. Cannot delete. Logged.",
     schema: { type: "object", properties: { task_id: uuid, title: { type: "string" }, details: { type: "string" },
@@ -347,7 +361,7 @@ const json = (body: unknown, status = 200) =>
 // three permanent tools sit beside the named ones: list_actions (everything current, with inputs),
 // read_action (runs a read-only action by name) and change_action (runs an action that changes
 // something). They go through exactly the same code and database checks as the named tools.
-const READ_ONLY = new Set(["my_brief", "list_tasks", "list_projects", "get_task", "read_memory", "list_bots", "list_entries", "brief_facts", "get_capability_prompt", "list_memory", "list_memory_proposals", "capability_status", "list_capabilities", "capability_changes"]);
+const READ_ONLY = new Set(["search_knowledge", "read_entry", "my_brief", "list_tasks", "list_projects", "get_task", "read_memory", "list_bots", "list_entries", "brief_facts", "get_capability_prompt", "list_memory", "list_memory_proposals", "capability_status", "list_capabilities", "capability_changes"]);
 const mode = (name: string) => (READ_ONLY.has(name) ? "read" : "change");
 const WHATS_NEW = "Actions can be added after you connect. If an action you expect is missing from your tool menu, " +
   "call list_actions, then run it with read_action (reads) or change_action (changes). Your menu may be out of date.";
