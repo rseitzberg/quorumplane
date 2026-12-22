@@ -49,18 +49,20 @@ const VAPID_PUBLIC = Deno.env.get("VAPID_PUBLIC_KEY");
 const VAPID_JWK = Deno.env.get("VAPID_PRIVATE_JWK");
 const VAPID_SUBJECT = Deno.env.get("VAPID_SUBJECT") ?? "https://github.com/rseitzberg/quorumplane";
 // ---- Ping to the owner's chief of staff bot (Grok Bot webhook routine). URL and key are secrets.
-const PING_URL = Deno.env.get("GROK_WEBHOOK_URL");
-const PING_KEY = Deno.env.get("GROK_WEBHOOK_KEY");
+// Neutral names (the chief of staff can be any bot); the older GROK_* names keep working.
+const PING_URL = Deno.env.get("CHIEF_WEBHOOK_URL") ?? Deno.env.get("GROK_WEBHOOK_URL");
+const PING_KEY = Deno.env.get("CHIEF_WEBHOOK_KEY") ?? Deno.env.get("GROK_WEBHOOK_KEY");
 const APP_URL = Deno.env.get("APP_URL") ?? "https://rseitzberg.github.io/quorumplane/app/";
 // Bursts become one ping: at most one every 5 minutes. Logs the outcome, never the URL or key.
-async function pingChief(info?: PingInfo, key = "grok", seconds = 300): Promise<void> {
-  if (!PING_URL || !PING_KEY || isRecovery(info)) return;
+async function pingChief(info?: PingInfo, key = "grok", seconds = 300): Promise<boolean> {
+  if (!PING_URL || !PING_KEY || isRecovery(info)) return false;
   try {
     const c = await rpc("notify_claim", { p_key: key, p_seconds: seconds });
-    if (c.data !== true) return;
+    if (c.data !== true) return false;
     const r = await sendPing(PING_URL, PING_KEY, APP_URL, info);
     await rpc("notify_log", { p_channel: "grok", p_ok: r.ok, p_status: r.status, p_attempts: r.attempts });
-  } catch { /* a failed ping must never break a tool call */ }
+    return r.ok;
+  } catch { return false; /* a failed ping must never break a tool call */ }
 }
 // Work that sat in review over a day: a scheduled database job calls POST .../mcp/sweep. It needs
 // no login because it can only send pings that are due, once per item, so a stranger calling it
@@ -71,6 +73,12 @@ async function usageTick(): Promise<Response> {
   try {
     const t = await rpc("usage_tick", {});
     if (t.ok && Array.isArray(t.data)) for (const it of t.data as Json[]) { await notifyOwner({ kind: "usage", title: USAGE_PING[String(it.kind)] ?? USAGE_PING.second }, "grok-usage", 20); sent++; }
+    // requests that came in during the quiet window of the first ping get one catch-up alert
+    const j = await rpc("joins_unnotified", { p_older_secs: 120 });
+    if (j.ok && Number(j.data) > 0) {
+      const n = Number(j.data);
+      if (await notifyOwner({ kind: "approval", title: n === 1 ? "A project asked to join" : `${n} projects asked to join` }, "grok-join", 120)) { await rpc("mark_joins_notified", {}); sent++; }
+    }
   } catch { /* the next tick tries again */ }
   return json({ sent });
 }
@@ -93,19 +101,20 @@ async function sweep(): Promise<Response> {
 }
 // Tell the owner that something needs him: phone push (if set up) and the chief of staff ping.
 // Never throws, never blocks a tool for long.
-async function notifyOwner(info?: PingInfo, key = "grok", seconds = 300): Promise<void> {
-  if (isRecovery(info)) return;
-  await pingChief(info, key, seconds);
-  if (!VAPID_PUBLIC || !VAPID_JWK) return;
+async function notifyOwner(info?: PingInfo, key = "grok", seconds = 300): Promise<boolean> {
+  if (isRecovery(info)) return false;
+  const sent = await pingChief(info, key, seconds);
+  if (!VAPID_PUBLIC || !VAPID_JWK) return sent;
   try {
     const list = await rpc("push_list", {});
-    if (!list.ok || !Array.isArray(list.data)) return;
+    if (!list.ok || !Array.isArray(list.data)) return sent;
     await Promise.all((list.data as string[]).map(async (endpoint) => {
       const r = await fetch(endpoint, { method: "POST", signal: AbortSignal.timeout(4000),
         headers: { Authorization: await vapidAuth(VAPID_JWK, VAPID_PUBLIC, VAPID_SUBJECT, new URL(endpoint).origin), TTL: "86400", Urgency: "normal" } });
       if (r.status === 404 || r.status === 410) await rpc("push_drop", { p_endpoint: endpoint });
     }));
   } catch { /* a failed push must never break a tool call */ }
+  return sent;
 }
 
 // Plain-language reasons for refusals that bots tend to get stuck on.
@@ -135,7 +144,7 @@ const WHY: Record<string, string> = {
   too_many_sub_bots: "a connection can have at most 40 sub-bots",
   project_parked: "this project is parked: it takes notes and ideas but no background work until Robert moves it back to open or focus",
   project_closed: "this project is closed; nothing new is started on it",
-  project_cap_reached: "this open project has used its weekly allowance of background work; add a note or pick work in a focus project, larger work waits for Robert to put the project in focus",
+  project_cap_reached: "this open project has used its weekly allowance of background work; add a note or pick work in a focus project, larger work waits for Robert to put the project in focus. Robert can raise the allowance in the app: Settings, Limits, \"Each open project may start N background tasks a week\", or set one project to focus or give it its own cap on the Projects screen",
   too_many_pending: "wait for the chief of staff to decide your pending proposals",
   report_not_recognised: "the text is not a capability report; start with CAPABILITY REPORT and keep the numbered items",
   report_too_long: "keep the report under 20000 characters",
@@ -349,9 +358,9 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     schema: { type: "object", properties: { project_name: { type: "string" }, purpose: { type: "string" }, brief: { type: "string", description: "optional, first call only: a cleaned-up brief drawn from the project's own instructions (purpose, scope, project rules, links), max 4000 characters, no secrets and no private details about health, family, money, other people or recovery" } }, required: ["project_name"] },
     args: (a) => ({ p_project_name: a.project_name, p_purpose: a.purpose ?? null, p_brief: a.brief ?? null }) },
   { name: "update_task", rpc: "update_task",
-    description: "Chief of staff only. Edit or assign any task in every project (not recovery): title, details, done_test, owner_bot (assign), priority, project_id, status among inbox, next, waiting, someday, dropped. Doing, review and done follow the claim and review paths. Cannot delete. Logged.",
+    description: "Chief of staff only. Edit or assign any task in every project (not recovery): title, details, done_test, due (YYYY-MM-DD), owner_bot (assign), priority, project_id, status among inbox, next, waiting, someday, dropped. Use it to sort the owner's Inbox (my_brief inbox). Doing, review and done follow the claim and review paths. Cannot delete. Logged.",
     schema: { type: "object", properties: { task_id: uuid, title: { type: "string" }, details: { type: "string" },
-      done_test: { type: "string" }, owner_bot: { type: "string" }, priority: { type: "integer" },
+      done_test: { type: "string" }, due: { type: "string" }, owner_bot: { type: "string" }, priority: { type: "integer" },
       project_id: { type: "string" }, status: { type: "string" } }, required: ["task_id"] },
     args: (a) => { const { task_id, ...changes } = a; return { p_task: task_id, p_changes: changes }; } },
   { name: "brief_facts", rpc: "brief_facts",
@@ -483,7 +492,10 @@ async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, b
     return refused(id, friendly(e?.message ?? "error"));
   }
   if (tool.name === "propose_rule" && (out.data as Json)?.status === "pending") await notifyOwner({ kind: "approval", title: "A rule change was proposed" });
-  if (tool.name === "request_to_join" && (out.data as Json)?.new === true) await notifyOwner({ kind: "approval", title: "A project asked to join" });
+  if (tool.name === "request_to_join" && (out.data as Json)?.new === true) {
+    // one alert for a burst: the first request pings and marks everything waiting as mentioned; later ones are caught by the tick
+    if (await notifyOwner({ kind: "approval", title: "A project asked to join" }, "grok-join", 120)) await rpc("mark_joins_notified", {});
+  }
   if (tool.name === "submit_proposal" || tool.name === "propose_sprint" ||
       (tool.name === "set_status" && args.to === "blocked")) {
     let info: PingInfo | undefined;
