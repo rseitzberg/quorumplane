@@ -108,9 +108,12 @@ const WHY: Record<string, string> = {
   note_required: "a note of 5 to 1000 characters is required: how the done test was met, or what to fix",
   own_task_refused: "you cannot sign off your own task",
   needs_human_task: "this task is flagged for Robert, so only he can close it",
+  invalid_project_name: "give the project name, 2 to 80 characters with letters or numbers",
+  name_refused: "that project name cannot be used; ask the owner",
+  too_many_requests: "too many projects are waiting for approval; ask the owner to approve some first",
   query_required: "give 2 to 200 characters of search words",
   entry_not_found: "no entry with that id that you may read",
-  unknown_sub_bot: "no sub-bot with that name belongs to this connection; ask the chief of staff or Robert to create it, or leave `as` out",
+  unknown_sub_bot: "no sub-bot with that name belongs to this connection; ask the chief of staff or Robert to create it, or leave `as` out. A Claude project that is not set up yet should call request_to_join",
   sub_bot_not_allowed: "this connection cannot act as a sub-bot",
   invalid_connection: "the connection must be an ordinary connected bot (not a sub-bot and not the chief of staff)",
   invalid_bot_name: "a name is 1 to 40 letters, numbers, spaces, dots, dashes or underscores, starting with a letter or number",
@@ -302,6 +305,10 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     description: "Chief of staff only. Sign off routine finished work of OTHER bots: task_id of a task in review, decision approve (moves it to done) or send_back (back to next, three send-backs block it), and a short note saying how the done test was met or what to fix (required). Never your own tasks or tasks flagged for a human. This does not approve any proposal, spending, sending or publishing: those stay with Robert. Robert can reopen anything you approve. The ids to check are in my_brief under to_review.",
     schema: { type: "object", properties: { task_id: { type: "string" }, decision: { type: "string", enum: ["approve", "send_back"] }, note: { type: "string" } }, required: ["task_id", "decision", "note"] },
     args: (a) => ({ p_task: a.task_id, p_decision: a.decision, p_note: a.note }) },
+  { name: "request_to_join", rpc: "request_to_join",
+    description: "Ask the owner to let this Claude project join Quorumplane. Call it as the connection (without `as`) with project_name (this project's name as the owner gave it) and purpose (one line). Answers: pending (wait: the owner approves in the app; do nothing else yet), declined (tell the owner and stop) or approved (it gives the bot name to pass as `as` on every later call). Safe to repeat: it never creates a duplicate.",
+    schema: { type: "object", properties: { project_name: { type: "string" }, purpose: { type: "string" } }, required: ["project_name"] },
+    args: (a) => ({ p_project_name: a.project_name, p_purpose: a.purpose ?? null }) },
   { name: "update_task", rpc: "update_task",
     description: "Chief of staff only. Edit or assign any task in every project (not recovery): title, details, done_test, owner_bot (assign), priority, project_id, status among inbox, next, waiting, someday, dropped. Doing, review and done follow the claim and review paths. Cannot delete. Logged.",
     schema: { type: "object", properties: { task_id: uuid, title: { type: "string" }, details: { type: "string" },
@@ -395,6 +402,7 @@ async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, b
     const e = out.data as { message?: string };
     return refused(id, e?.message ?? "error");
   }
+  if (tool.name === "request_to_join" && (out.data as Json)?.new === true) await notifyOwner({ kind: "approval", title: "A project asked to join" });
   if (tool.name === "submit_proposal" || tool.name === "propose_sprint" ||
       (tool.name === "set_status" && args.to === "blocked")) {
     let info: PingInfo | undefined;

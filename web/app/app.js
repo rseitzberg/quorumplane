@@ -255,8 +255,23 @@ async function drawView() {
     const ecard = (x) => `<div class="t"><b>${esc(x.title)}</b> <span class="pill">${esc(x.kind)}</span><small>${who(x.bot)} · ${ago(x.created_at)}</small>
       <div style="white-space:pre-wrap">${esc(Object.entries(x.data).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`).join("\n"))}</div>
       <div><button data-e="${x.id}">Confirm</button></div></div>`;
-    // Finished bot work: approve it, send it back with a comment, or reopen something closed too early.
+    // Projects asking to join: one tap creates the project and its project bot, or links to ones that exist.
     let fin = "";
+    if (!DEMO) {
+      const [jr, bl, pj3] = await Promise.all([sb.rpc("owner_join_requests"), sb.from("bots").select("id,name,display_name,parent_bot"), sb.from("projects").select("id,name,private").order("name")]);
+      const reqs = jr.error ? [] : (jr.data ?? []);
+      if (reqs.length) {
+        const jcard = (q) => { const mine = (bl.data ?? []).filter((b) => b.parent_bot === q.connection_id);
+          return `<div class="t" data-jr="${q.id}"><b>${esc(q.project_name)}</b><small>asked through ${esc(q.connection)} · ${ago(q.created_at)}</small>
+          ${q.purpose ? `<div>${esc(q.purpose)}</div>` : ""}
+          <div class="mut">${q.match_project_id ? "A project with this name exists; approving links to it." : q.private_match ? "A private project has this name. Pick a project below or change the bot name; it is never linked automatically." : "Approving creates a new project."}</div>
+          <p><label>Bot name <input data-jn value="${esc(q.bot_name)}" maxlength="40" autocapitalize="none"></label></p>
+          <p><label>Project <select data-jp><option value="">${q.match_project_id ? "The one with this name" : "Create a new project"}</option>${(pj3.data ?? []).map((p) => `<option value="${p.id}">${esc(p.name)}${p.private ? " (private)" : ""}</option>`).join("")}</select></label></p>
+          ${mine.length ? `<p><label>Same project as an existing bot? <select data-jb><option value="">No, make a new project bot</option>${mine.map((b) => `<option value="${b.id}">${esc(b.display_name || b.name)}</option>`).join("")}</select></label></p>` : ""}
+          <div><button data-ja="approve" data-id="${q.id}">Approve</button> <button data-ja="decline" data-id="${q.id}">Decline</button></div></div>`; };
+        fin += `<h2>Projects asking to join (${reqs.length})</h2><p class="mut">The name and purpose were written by the project, so read them as you would any message.</p>${reqs.map(jcard).join("")}${reqs.length > 1 ? '<p><button data-ja="all">Approve all with these settings</button></p>' : ""}`;
+      }
+    }
     if (!DEMO) {
       const since = new Date(Date.now() - 14 * 864e5).toISOString();
       const [rv, dn, pj2] = await Promise.all([
@@ -276,6 +291,17 @@ async function drawView() {
     }
     main.innerHTML = `${fin}<h2>To decide (${pend.length})</h2>${pend.map(card).join("") || '<p class="mut">Nothing waiting.</p>'}${(en.data ?? []).length ? `<h2>Records to confirm (${en.data.length})</h2>${en.data.map(ecard).join("")}` : ""}<h2>Decided</h2>${done.map(card).join("")}`;
     main.onclick = async (e) => {
+      const ja = e.target.dataset?.ja;
+      if (ja) {
+        const why = { matches_private_project: "That name matches a private project. Pick a project or change the bot name.", name_taken: "That bot name is already used. Change it.", name_refused: "That project cannot be used.", already_decided: "Already decided." };
+        const one = async (card, decision) => { const g = (sel) => card.querySelector(sel)?.value || null;
+          const { error } = await sb.rpc("owner_decide_join", { p_id: card.dataset.jr, p_decision: decision, p_bot_name: g("[data-jn]"), p_project: g("[data-jp]"), p_link_bot: g("[data-jb]") });
+          return error ? (why[error.message] ?? error.message) : null; };
+        if (ja === "all") {
+          let failed = 0; for (const c of main.querySelectorAll("[data-jr]")) if (await one(c, "approve")) failed++;
+          if (failed) alert(`${failed} could not be approved automatically. Open each one and check its settings.`); draw(); return; }
+        const err = await one(e.target.closest("[data-jr]"), ja);
+        if (err) alert(err); else draw(); return; }
       const rv = e.target.dataset?.rv;
       if (rv) {
         const a = e.target.dataset.a; let c = null;
@@ -294,9 +320,10 @@ async function drawView() {
     const tq = sb.from("tasks").select("id,project_id,title,status,claimed_by,claim_expires,owner,level,sprint_id").neq("status", "dropped").order("updated_at", { ascending: false }).limit(300);
     const [pr, tr, sp, rp] = await Promise.all([pq, tq, sb.from("sprints").select("id,project_id,goal,ends_at,state").eq("state", "active"),
       sb.from("sprint_reports").select("sprint_id,bot,done,not_done,blocked,learned,proposed_next")]);
+    const conn = await connectCard();
     if (pr.error || tr.error) return stateMsg(main, pr.error ? pr : tr, "projects", "");
-    if (!pr.data.length) return stateMsg(main, pr, "projects", "No projects yet. Add one on the Tasks screen (Add project), or ask your chief of staff to start one; its tasks show here as a board.");
-    main.innerHTML = pr.data.map((p) => {
+    if (!pr.data.length) { await stateMsg(main, pr, "projects", "No projects yet. Connect one below, add one on the Tasks screen (Add project), or ask your chief of staff to start one; its tasks show here as a board."); main.insertAdjacentHTML("afterbegin", conn); wireConnect(); return; }
+    main.innerHTML = conn + pr.data.map((p) => {
       const ts = tr.data.filter((t) => t.project_id === p.id);
       const done = ts.filter((t) => t.status === "done").length;
       const blocked = ts.filter((t) => t.status === "blocked");
@@ -317,6 +344,7 @@ async function drawView() {
         <div class="mut">${esc(p.goal)} · ${done}/${ts.length} done${blocked.length ? ` · <b style="color:var(--bad)">${blocked.length} blocked</b>` : ""}</div>
         ${many ? `<details ${p.state === "focus" || sprint || blocked.length ? "open" : ""}><summary class="mut">Board: ${cnt("next")} next · ${cnt("doing")} doing · ${cnt("review")} in review</summary>${body}</details>` : body}`;
     }).join("");
+    wireConnect();
     main.onclick = async (e) => { const id = e.target.dataset?.close; if (!id) return;
       const retro = prompt("One sentence: what should change next sprint?"); if (retro === null) return;
       const { error } = await sb.rpc("owner_close_sprint", { p_sprint: id, p_retro: retro });
@@ -335,7 +363,7 @@ async function drawView() {
     const [held, pj] = await Promise.all([sb.from("tasks").select("claimed_by").eq("status", "doing"), sb.from("projects").select("id,name").order("name")]);
     const n = {}; (held.data ?? []).forEach((t) => (n[t.claimed_by] = (n[t.claimed_by] ?? 0) + 1));
     const pname = Object.fromEntries((pj.data ?? []).map((p) => [p.id, p.name]));
-    main.innerHTML = `<table><tr><th>Bot</th><th>Role</th><th>Holding</th><th>Lane</th><th></th></tr>${r.data.map((b) =>
+    main.innerHTML = `${DEMO ? "" : '<p class="mut">Connecting another project? <a href="#" id="toConnect">See Connect a project</a>.</p>'}<table><tr><th>Bot</th><th>Role</th><th>Holding</th><th>Lane</th><th></th></tr>${r.data.map((b) =>
       `<tr><td><span class="dot ${b.paused ? "red" : b.last_seen && Date.now() - new Date(b.last_seen) < 3600e3 ? "green" : "grey"}" title="${b.paused ? "paused" : "last seen " + ago(b.last_seen)}"></span>${esc(b.display_name || b.name)}${canName ? ` <button class="mut" data-rename="${b.id}" data-cur="${esc(b.display_name || "")}" aria-label="Rename ${esc(b.display_name || b.name)}">Rename</button>` : ""}<div class="mut">${esc(b.platform)}${b.platform_source === "self_reported" ? " (self-reported)" : ""} · ${b.paused ? "paused" : b.last_seen ? ago(b.last_seen) : b.created_at ? `connected ${ago(b.created_at)}, never used` : "never used"}${b.parent_bot ? ` · project bot of ${esc((r.data.find((x) => x.id === b.parent_bot)?.display_name) || (r.data.find((x) => x.id === b.parent_bot)?.name) || "a connection")}` : ""}</div><small class="mut">id: ${esc(b.name)}${b.connection_name ? ` · registered as &ldquo;${esc(b.connection_name)}&rdquo;` : ""}</small></td>
        <td><select data-role="${b.id}">${["worker", "reviewer", "scout", "chief_of_staff"].map((x) => `<option ${x === b.role ? "selected" : ""}>${x}</option>`).join("")}</select></td>
        <td>${n[b.name] ?? 0} / ${b.doing_cap}</td>
@@ -362,6 +390,7 @@ async function drawView() {
       const why = { name_taken: "That name is already used.", invalid_bot_name: "Use 1 to 40 letters, numbers, spaces, dots, dashes or underscores.", too_many_sub_bots: "A connection can have at most 40 project bots." };
       if (error) $("sb_msg").textContent = why[error.message] ?? "Not added: " + error.message; else draw();
     };
+    if ($("toConnect")) $("toConnect").onclick = (e) => { e.preventDefault(); view = "projects"; nav(); draw(); };
     main.onclick = async (e) => { const d = e.target.dataset; if (d.pause) save(d.pause, { paused: d.to === "true" });
       if (d.remove && confirm(`Remove ${d.nm}? It has never been used. If that connection is still active it will appear again the next time it connects.`)) {
         const { error } = await sb.rpc("owner_remove_bot", { p_id: d.remove });
@@ -459,6 +488,26 @@ async function auth() {
 const STATUS = { claimed: "claimed by the bot", documented: "documented (has a link)", unsure: "unsure", proven: "proven by a test task", disputed: "disputed" };
 const safeUrl = (u) => (/^https:\/\//.test(u ?? "") ? u : null);
 // Projects untouched for a while that still have unfinished tasks (owner only; hides itself on an older database).
+let CONNECT_TEXT = "";
+// The text to paste into any Claude project. One file (connect-text.txt) feeds this screen and docs/CLAUDE_PROJECTS.md.
+async function connectCard() {
+  if (DEMO) return "";
+  try { CONNECT_TEXT = (await (await fetch("connect-text.txt", { cache: "no-store" })).text()).trim(); } catch { return ""; }
+  if (!CONNECT_TEXT) return "";
+  return `<div class="t" id="connect"><h2>Connect a project</h2>
+    <ol><li>Tap <b>Copy</b> and paste the text into the Claude project's instructions. It is the same for every project.</li>
+    <li>Open a chat in that project and say "start". It asks what it is called, then asks to join.</li>
+    <li>Come back to <b>Approvals</b>, find <b>Projects asking to join</b>, and tap <b>Approve</b>.</li></ol>
+    <p><button id="connCopy">Copy the setup text</button> <span class="mut" id="connMsg"></span></p>
+    <details><summary class="mut">Show the text</summary><pre style="white-space:pre-wrap">${esc(CONNECT_TEXT)}</pre></details></div>`;
+}
+function wireConnect() {
+  const b = $("connCopy"); if (!b) return;
+  b.onclick = async () => {
+    try { await navigator.clipboard.writeText(CONNECT_TEXT); $("connMsg").textContent = "Copied."; }
+    catch { const d = document.querySelector("#connect details"); d.open = true; const r = document.createRange(); r.selectNodeContents(d.querySelector("pre")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); $("connMsg").textContent = "Select and copy the text below."; }
+  };
+}
 async function drawQuiet(main) {
   const r = await sb.rpc("owner_quiet_projects");
   if (r.error || !r.data?.length) return;

@@ -196,6 +196,20 @@ check((await call(cos, "review_task", { task_id: "11111111-0000-4000-8000-000000
 check((await call(cos, "review_task", { task_id: "11111111-0000-4000-8000-0000000000d1", decision: "approve", note: "Done test met: output checked" })).text.includes("done"), "2.15 the chief of staff approves another bot's task");
 check(sql("select status from public.tasks where id = '11111111-0000-4000-8000-0000000000d1'").trim() === "done", "2.15 and it is done");
 
+// 2.16 a project asks to join: waiting answers, no duplicates, nothing else opens up
+sql("delete from public.join_requests where project_name like 'E2E join%'");
+{ const j1 = JSON.parse((await call(one, "request_to_join", { project_name: "E2E join Project", purpose: "testing" })).text).data;
+  check(j1.status === "pending" && j1.new === true, "2.16 a project's request is pending");
+  const j2 = JSON.parse((await call(one, "request_to_join", { project_name: "e2e JOIN  project" })).text).data;
+  check(j2.status === "pending" && j2.new === false && sql("select count(*) from public.join_requests where project_name like 'E2E join%'").trim() === "1", "2.16 asking again makes no duplicate");
+  check((await call(one, "change_action", { action: "request_to_join", arguments: { project_name: "E2E join Project" } })).text.includes("pending"), "2.16 it works through change_action too");
+  check((await call(one, "request_to_join", { project_name: "Personal - Recovery" })).text.includes("cannot be used"), "2.16 recovery names are refused in plain words");
+  check((await call(cos, "request_to_join", { project_name: "Chief tries" })).text.includes("ordinary connected bot"), "2.16 the chief of staff cannot request");
+  check((await call(one, "my_brief", { as: "e2e-join-project" })).text.includes("request_to_join"), "2.16 before approval the project bot name does not work, and the refusal says what to do");
+  const jid = sql("select id from public.join_requests where project_name = 'E2E join Project'").trim();
+  sql("select public._add_sub_bot('owner', (select id from public.bots where name = 'e2e-one'), 'e2e-join-project', 'worker', '{}')"); sql("update public.join_requests set status = 'approved', sub_bot_id = (select id from public.bots where name = 'e2e-join-project') where id = '" + jid + "'");
+  check(JSON.parse((await call(one, "request_to_join", { project_name: "E2E join Project" })).text).data.as === "e2e-join-project", "2.16 once approved, the project is told which bot to act as"); }
+
 // 2.13 knowledge search through the rules server
 sql("delete from public.entries where title like 'e2e search%'");
 sql("insert into public.entries (project_id, kind, title, data, trust, bot) values (" + P + ", 'job', 'e2e search sample', '{\"note\":\"pangolin thermostat wiring\"}', 'approved', 'x'), ('" + P2 + "', 'job', 'e2e search hidden', '{\"note\":\"pangolin hidden wiring\"}', 'approved', 'x')");

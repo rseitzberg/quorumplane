@@ -68,4 +68,8 @@ The owner's name is filled in at setup. These are the starting rules.
     flagged for Robert, and signing off a task is not approval of anything else: spending, sending, publishing and the
     chief's own proposals still go to Robert. Robert can approve, send back or reopen any task from the Approvals screen.
 
+21. A Claude project joins by asking. It calls `request_to_join` with its project name and a one-line purpose, as its
+    connection (no `as`), and does nothing else until the owner approves; then it acts as the bot name it is given.
+    It never guesses or invents a bot name, and asking again is always safe.
+
 The rules server enforces these in code in Phase 2; this document explains why.
