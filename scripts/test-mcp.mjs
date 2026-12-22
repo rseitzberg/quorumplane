@@ -181,6 +181,11 @@ sql("update public.bots set paused = false where name = 'e2e-one'");
 check((await call(cos, "pause_bot", { bot_id: subA, paused: true })).text.length > 0 && (await call(one, "my_brief", { as: "e2e-sub-a" })).text.includes("bot_paused"), "2.12 the chief of staff pauses one sub-bot");
 check(!(await call(cos, "pause_bot", { bot_id: subA, paused: false })).isError, "2.12 and resumes it");
 
+// 2.14 waiting work in the chief of staff's brief
+{ const wb = JSON.parse((await call(cos, "my_brief", {})).text).data;
+  check(Array.isArray(wb.waiting_work), "2.14 the chief of staff's brief lists waiting work per project bot");
+  check(!("waiting_work" in JSON.parse((await call(one, "my_brief", {})).text).data), "2.14 a worker's brief does not"); }
+
 // 2.13 knowledge search through the rules server
 sql("delete from public.entries where title like 'e2e search%'");
 sql("insert into public.entries (project_id, kind, title, data, trust, bot) values (" + P + ", 'job', 'e2e search sample', '{\"note\":\"pangolin thermostat wiring\"}', 'approved', 'x'), ('" + P2 + "', 'job', 'e2e search hidden', '{\"note\":\"pangolin hidden wiring\"}', 'approved', 'x')");
