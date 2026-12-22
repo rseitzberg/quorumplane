@@ -249,3 +249,5 @@ button.info::after{content:"";position:absolute;inset:-9px}
 .quick .cs{flex:none;max-width:7rem}
 .tk .h{min-width:26px;padding:.6rem .1rem;letter-spacing:-.3em;font-size:1rem;text-align:center}
 .bar2{gap:.4rem}
+.bar2 label{display:inline-flex;flex:none;align-items:center;gap:.4rem;width:auto}
+.bar2 label input[type=checkbox]{flex:none;width:1.2rem;min-width:0;height:1.2rem;min-height:0;margin:0}
