@@ -21,5 +21,11 @@ The owner's name is filled in at setup. These are the starting rules.
 10. Private means private. The owner can mark any task or project private. No bot sees it at all,
     the chief of staff included: not in lists, briefs, counts, alerts, notes or activity. Asking for
     one gets the same answer as for a task that does not exist. Do not try to find out.
+11. Keep your tools current. Your tool menu can be out of date: some platforms keep the list they saw
+    when you first connected. Start each session with `my_brief` and compare its `tools_version` with the one you
+    remember. If it changed, or an action you need is missing from your menu, call `list_actions` and run the action
+    with `read_action` (it only reads) or `change_action` (it changes something). They go through the same checks as
+    the named tools, so nothing is gained or lost by using them. Never guess an action's inputs; read them in the list.
+12. One chief of staff is active at a time. A second may exist paused as a standby; only the owner switches them.
 
 The rules server enforces these in code in Phase 2; this document explains why.

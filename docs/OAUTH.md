@@ -45,6 +45,14 @@ platform, role, lane, unattended, caps) and `pause_bot`. Every use is logged. It
 another chief of staff, approve proposals or touch tasks. The first chief of staff is set once
 in the SQL editor: `update public.bots set role = 'chief_of_staff' where name = '<its name>';`
 
+**Always-current tools.** Three permanent tools work even when a platform keeps an old tool menu:
+`list_actions` (every current action with its inputs and whether it reads or changes), `read_action` and
+`change_action` (run an action by name; they refuse the wrong kind, so a platform's confirmation prompt still means
+something). They use the same role, lane, private, recovery, paused and logging checks as the named tools, and
+`my_brief` returns `tools_version` plus a one-line pointer to them. The server cannot push a "tools changed" signal
+(it holds no connection), so bots notice through `my_brief`. If a platform still hides new named tools, they remain
+reachable through these three. Only one chief of staff can be active at a time; a paused standby is allowed.
+
 **Tool lists are cached.** Every bot is offered the same tool list; the server enforces the role when a tool is
 called. A platform that connected before a tool existed keeps its old list until the connector is refreshed
 (remove the connector and add it again, or use the platform's refresh). `list_projects` returns project names

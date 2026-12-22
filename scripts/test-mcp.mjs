@@ -169,5 +169,40 @@ check((await call(cos, "list_tasks")).text.includes('"project"'), "list_tasks ca
 sql("update public.bots set role = 'worker' where name = 'e2e-two'");
 check(Number.parseInt(sql("select count(*) from public.events where actor = 'e2e-cos' and kind in ('bot_paused','bot_unpaused','bot_updated')"), 10) >= 3, "management actions are logged");
 
+// ---- Discovery that survives a stale tool menu. An "old client" knows only the named tools it was
+// given at connect time; everything new must still be reachable, with the same checks.
+const tl = (await rpc(one, "tools/list")).body.result.tools;
+const META = ["list_actions", "read_action", "change_action"];
+const named = tl.filter((t) => !META.includes(t.name));
+check(META.every((x) => tl.some((t) => t.name === x)), "the three discovery tools are offered");
+const ro = (name) => tl.find((t) => t.name === name)?.annotations?.readOnlyHint;
+check(ro("my_brief") === true && ro("read_action") === true && ro("claim_task") === false && ro("change_action") === false, "read-only and changing tools are marked apart");
+const la = JSON.parse((await call(one, "list_actions")).text);
+check(la.actions.length === named.length && la.actions.every((a) => a.mode === "read" || a.mode === "change") && !!la.tools_version, "list_actions lists every current action with its mode");
+check(la.actions.find((a) => a.name === "list_projects")?.mode === "read" && la.actions.find((a) => a.name === "claim_task")?.mode === "change", "modes are right for a read and a change");
+const brief = (await call(one, "my_brief")).text;
+check(brief.includes("tools_version") && brief.includes("list_actions") && brief.includes(la.tools_version), "my_brief carries the tools version and points to list_actions");
+check((await call(one, "read_action", { action: "list_projects" })).text.includes("E2E project"), "an old client reads a newer action through read_action");
+check((await call(one, "read_action", { action: "my_brief" })).text.includes("tools_version"), "read_action returns the same result as the named tool");
+const before = Number.parseInt(sql("select count(*) from public.events where actor = 'e2e-one'"), 10);
+const made = await call(one, "change_action", { action: "create_task", arguments: { project_id: PID, title: "made through change_action" } });
+check(!made.isError && sql("select count(*) from public.tasks where title = 'made through change_action'").trim() === "1", "an old client changes something through change_action");
+check(Number.parseInt(sql("select count(*) from public.events where actor = 'e2e-one'"), 10) > before, "and it is logged under the bot's name like any other call");
+check((await call(one, "read_action", { action: "create_task", arguments: { project_id: PID, title: "x" } })).text.includes("use_change_action"), "read_action refuses an action that changes things");
+check((await call(one, "change_action", { action: "my_brief" })).text.includes("use_read_action"), "change_action refuses a read-only action");
+check((await call(one, "read_action", { action: "does_not_exist" })).text.includes("unknown_action"), "an unknown action is refused with a pointer to list_actions");
+check((await call(one, "change_action", { action: "update_bot", arguments: { bot_id: twoId, role: "scout" } })).text.includes("not_chief_of_staff"), "role limits hold through change_action");
+check((await call(one, "change_action", { action: "claim_task", arguments: { task_id: "99999999-0000-0000-0000-000000000002" } })).text.includes("out_of_lane"), "lane limits hold through change_action");
+check((await call(one, "change_action", { action: "approve_proposal", arguments: {} })).text.includes("unknown_action"), "there is still no approve action, generic or not");
+sql("update public.bots set paused = true where name = 'e2e-two'");
+check((await call(two, "read_action", { action: "my_brief" })).text.includes("bot_paused") && (await call(two, "change_action", { action: "create_task", arguments: { project_id: PID, title: "x" } })).text.includes("bot_paused"), "a paused bot is refused through both generic tools");
+sql("update public.bots set paused = false where name = 'e2e-two'");
+sql(`update public.tasks set private = true where id = '${T2}'`);
+check((await call(one, "read_action", { action: "get_task", arguments: { task_id: T2 } })).text.includes("task_not_found"), "a private task stays invisible through read_action");
+sql(`update public.tasks set private = false where id = '${T2}'`);
+check((await call(one, "change_action", { action: "add_note", arguments: { task_id: "e2e00000-0000-4000-8000-0000000000ff", body: "x" } })).isError, "an invalid change is refused, not half-done");
+check((await rpc(one, "tools/call", { name: "change_action", arguments: { action: "create_task", arguments: ["not", "an", "object"] } })).body.result.content[0].text.includes("arguments_must_be_an_object"), "malformed arguments are refused");
+
+
 console.log(bad === 0 ? `PASS (${n} checks)` : `FAIL (${bad} of ${n})`);
 process.exit(bad === 0 ? 0 : 1);
