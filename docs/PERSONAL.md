@@ -61,8 +61,8 @@ fail safely (they stop and say why; none half-applies anything private).
 | The hourly review check never fires | `pg_cron` or `pg_net` is not enabled on the project (the release step skips quietly) | Dashboard, Database, Extensions: enable both, then re-run the release step by re-running the workflow, or ignore it: nothing else depends on it |
 | Signed in but the app shows nothing | The app is pointing at the demo project | The default is now the personal project; if you see demo data, open `.../app/?project=personal` |
 
-Not rebuilt by the backup: the login itself. `supabase db dump` leaves out Supabase's own user table, so after a
-restore into a new project you create your login again and re-run the sign-in workflow (it makes that login the owner).
+The login may not come across a restore into a new project (whether the dump includes Supabase's own user table is not
+confirmed for the hosted project): if it is missing, create your login again and re-run the sign-in workflow (it makes that login the owner).
 
 ## Hardening: before daily use, and what can wait
 Before daily use (all cheap): step "Before you start" above (account two-step sign-in, protected `main`, a long unique
@@ -87,6 +87,23 @@ mistake, not against losing the project or the Supabase account. For that, downl
 and then from the dashboard (Storage, backups) to somewhere private, or add a private GitHub
 repository as an off-site target later.
 
-To restore, run `scripts/restore.sh <file name>` with `SUPABASE_URL`, `SERVICE_KEY`,
-`BACKUP_PASSPHRASE` and `DB_URL` set, into an empty project first. It was tested on 2026-12-21
-against a local copy: 49 sample tasks went in and the same 49 came back.
+## Restoring from a backup (short steps)
+Do this into a **new, empty Supabase project** (a plain database will not work: the backup expects Supabase's own
+`auth`, `vault` and realtime parts to exist). Never restore over the live project.
+1. Create a new free project in the dashboard. Note its project reference and database password.
+2. In the original project's dashboard: Storage, bucket `backups`, download the newest `backup-....tgz.gpg`
+   (or use the file name printed by the last release run).
+3. On a computer with `psql` and `gpg`, in a clone of this repository, set `SUPABASE_URL` (the new project's URL),
+   `SERVICE_KEY` (its service key), `BACKUP_PASSPHRASE` (the release secret) and `DB_URL` (its database connection
+   string). Never paste these into a chat.
+4. Upload the file to the new project's private `backups` bucket (or place it where `restore.sh` can read it),
+   then run `scripts/restore.sh <file name>`. It prints only counts.
+5. Check: open the app against the new project, sign in, and compare the project and task counts with the old one.
+   If the login did not come across, create it again and run the sign-in workflow (it makes that login the owner).
+6. Re-run the release workflow against the new project so the rules server and hourly check are deployed.
+
+`scripts/test-restore.sh` makes this check on every pull request using made-up data: it takes a backup, wipes the
+database back to a fresh project, restores, and compares rows, row-security rules, functions, triggers and policies,
+a held task, and that a logged-out visitor sees nothing and cannot write. The real restore into a scratch project
+has not been run yet: that is a task for Robert's go-ahead (it needs a spare project).
+

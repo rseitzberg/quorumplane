@@ -69,3 +69,21 @@ jobs:
 
       - name: Check the chief of staff ping
         run: node --experimental-strip-types scripts/test-ping.mjs
+
+  restore-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+
+      - name: Start local Supabase (database and storage)
+        run: supabase start -x realtime,imgproxy,mailpit,studio,logflare,vector,supavisor,postgres-meta,edge-runtime
+
+      - name: Reset database (apply migrations and seed)
+        run: supabase db reset
+
+      - name: Backup, wipe, restore, compare (made-up data only)
+        run: bash scripts/test-restore.sh
