@@ -30,11 +30,17 @@ Copy one short start text from the app into any bot's instructions. The bot asks
 
 ## Run your own copy
 
-You need Docker, Git and Node.js on a computer. Follow [docs/SETUP.md](docs/SETUP.md). The target is a working
-local database and a green test run in about ten minutes (a target to test, not a measured time). That gives you the
-database and its tests only. The owner's app and the bots' rules server run against a hosted Supabase project, and the
-app currently points at the maintainer's two projects in `web/projects.js`, so running your own full copy needs a few edits
-that SETUP.md explains at the end.
+Who it is for: someone comfortable following written steps in a terminal, with an hour or two to spare. You need
+Git, Node.js and Docker (Docker only for the local test database), a free Supabase account, and at least one bot account
+on a platform that supports custom connectors (Claude, Grok; ChatGPT and Gemini are untested, see
+[docs/PLATFORMS.md](docs/PLATFORMS.md)).
+
+What you get, in order:
+
+1. **Local database and tests** (about ten minutes, a target to test, not a measured time): [docs/SETUP.md](docs/SETUP.md). Database only.
+2. **Your own hosted copy** (database, rules server, the owner's app, a first bot): the shortest path is
+   [docs/OWN_COPY.md](docs/OWN_COPY.md). It has not yet been followed end to end by someone else; please say what broke.
+3. **Releases, backups and a public demo**: the maintainer's setup, in [docs/SETUP.md](docs/SETUP.md) (hosted projects) and [docs/PERSONAL.md](docs/PERSONAL.md).
 
 ## Data
 
