@@ -83,18 +83,12 @@ project is never woken. Details and the passed test: [WAKE_TEST.md](WAKE_TEST.md
 
 ## Owner screens
 
-- **Daily standup** (migration 050000): `standup_windows`, `bot_plans`, `daily_briefs.created_at/since`. The chief of staff reads `standup_facts` (what changed since the last brief, capped at 7 days); the owner reads `owner_standup`; a bot records what it plans next with `set_plan`. The daily message that pings the phone stays off until Robert switches it on.
-- **Repeating tasks** (060000): `tasks.repeat_rule` (day, week, month or year, with an interval and weekdays), `repeat_mode` (`schedule` or `after_done`). `owner_complete_task` creates the next one and reports `next_due`, `skipped`, `version`; `owner_skip_task`, `owner_stop_repeat`, `owner_undo_complete` (refused once the next one was edited). Personal tasks only.
-- **Scratch pad** (070000): `owner_bot_notes(bot)` lets the owner read a bot's own notes (never anything with "recover" in its key).
-- **Waking Claude projects** (080000): see `docs/WAKE_TEST.md`. The fire address and token live only in Supabase Vault; `bot_wake` and `wake_log` hold counts and status, never the address. Limits: 3 wakes per bot and 10 in all per day, adjustable.
-- **Project notes for the chief** (090000): `my_brief` for the chief of staff lists project notes waiting for review (`notes_to_review`: id, project, key, who, since; no content).
-- **Daily limits in the app** (100000): `owner_get_daily_limits` and `owner_set_daily_limits`. Per-bot numbers (tasks 10, entries 20, requests 10) and per-connection numbers (40, 60, 30); changing the per-bot task number moves only bots still on the old default.
-
-## Lists and list templates
-Owner-only lists made from reusable templates (stores, packing, any checklist), with bot-made templates and a chief-of-staff tool to add items. Tables, functions, bot rules and the no-signal design are in docs/LISTS.md.
 Today (what needs you, the daily standup, bots needing attention), Projects, Bots (profile tabs including the bot's scratch pad
 and wake setup), Tasks (inbox, sections, subtasks, repeating tasks), Approvals, Knowledge, Rules, Activity, Dashboards and
 Settings (look, daily limits, notifications). `web/demo/` is a view-only copy with fictional data bundled in the page.
+
+## Lists and list templates
+Owner-only lists made from reusable templates (stores, packing, any checklist). Tables: `list_templates`, `list_template_items`, `lists`, `list_items`; none is readable by the app directly, only through owner functions. Bot tools: `add_list_template` and `update_list_template` (a bot edits only its own templates), `my_list_templates`, and, for the chief of staff only, `open_lists` and `add_list_item`. Project bots never see the owner's lists. Details and the no-signal design are in docs/LISTS.md.
 
 ## What each release added
 
