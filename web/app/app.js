@@ -26,7 +26,7 @@ const NAV = DEMO ? [["Start here", ["about"]], ["Monitor", ["today", "dashboards
 const label = (v) => v === "about" ? "About this demo" : v[0].toUpperCase() + v.slice(1);
 const left = (t) => { if (!t) return ""; const m = Math.round((new Date(t) - Date.now()) / 60000);
   return m < 0 ? "expired" : m < 60 ? `${m} min left` : m < 1440 ? `${Math.round(m / 60)} h left` : `${Math.round(m / 1440)} d left`; };
-const setMenu = (open) => { document.body.classList.toggle("menu-open", open); $("menuB")?.setAttribute("aria-expanded", String(open)); };
+const setMenu = (open) => { const wasOpen = document.body.classList.contains("menu-open"); document.body.classList.toggle("menu-open", open); $("menuB")?.setAttribute("aria-expanded", String(open)); if (open) $("nav")?.querySelector("[data-v]")?.focus(); else if (wasOpen) $("menuB")?.focus(); };
 
 let BADGE = 0;
 function nav() {
@@ -39,6 +39,21 @@ function shell() {
   $("menuB").onclick = () => setMenu(!document.body.classList.contains("menu-open"));
   $("scrim").onclick = () => setMenu(false);
   addEventListener("keydown", (e) => { if (e.key === "Escape") { setMenu(false); closeTop(); } });
+  // Sheets are modal: focus moves in when one opens, Tab stays inside the top one, and focus goes back to the button that opened it.
+  let opener = null; const FOC = 'button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),summary,[tabindex]:not([tabindex="-1"])';
+  addEventListener("click", (e) => { if (!e.target.closest(".sheet")) opener = e.target.closest("button,a,summary") ?? opener; }, true);
+  addEventListener("keydown", (e) => {
+    if (e.key !== "Tab") return; const sh = [...document.querySelectorAll(".sheet")].pop(); if (!sh) return;
+    const f = [...sh.querySelectorAll(FOC)].filter((x) => x.offsetParent !== null); if (!f.length) return;
+    if (!sh.contains(document.activeElement)) { e.preventDefault(); f[0].focus(); }
+    else if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+    else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+  });
+  new MutationObserver(() => {
+    const sh = [...document.querySelectorAll(".sheet")].pop();
+    if (sh && !sh.contains(document.activeElement)) (sh.querySelector(".x") ?? sh.querySelector(FOC))?.focus();
+    if (!sh && opener?.isConnected && !document.querySelector(".dim")) { const o = opener; opener = null; o.focus(); }
+  }).observe(document.body, { childList: true });
   document.addEventListener("change", (e) => { const u = e.target.closest("[data-usort-sel]"); if (u) { try { localStorage.setItem("qp_usort", u.value); } catch { /* private mode */ } draw(); } });
   document.addEventListener("input", (e) => { if (e.target.id === "sh_a") { const b = e.target.closest(".sheet")?.querySelector("[data-needs]"); if (b) { b.disabled = !e.target.value.trim(); b.setAttribute("aria-disabled", String(b.disabled)); } } });
   document.addEventListener("click", async (e) => {
