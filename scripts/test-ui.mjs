@@ -207,11 +207,12 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   await p.goto(BASE + "#projects"); await p.reload(); await p.waitForTimeout(900);
   await p.locator(".pcard, .prow", { hasText: `Work - Launch site ${dname}` }).tap(); await p.waitForSelector(".sheet[data-route] .phead");
   check(pre + "project opens as a sheet", (await p.locator(".sheet[data-route] .phead").innerText()).includes(`Work - Launch site ${dname}`) && p.url().includes("#projects/" + wk.id));
-  await p.tap('.sheet [data-tab="breakdown"]'); await settle(p);
-  check(pre + "breakdown tab lists the project's tasks", (await p.locator(".sheet .pbody").innerText()).includes(`Draft pricing page ${dname}`));
+  check(pre + "the project sheet is a short preview: no tab strip, one button to the full profile", (await p.locator(".sheet .ptabs").count()) === 0 && (await p.locator(".sheet [data-expand]").count()) > 0);
   await shot(p, `${dname}-project-sheet`);
-  await p.tap(".sheet [data-expand]"); await p.waitForSelector("#pp .phead"); await settle(p);
-  check(pre + "sheet expands to the full page with the same tab", p.url().endsWith(`#projects/${wk.id}/full/breakdown`) && (await p.locator(".sheet").count()) === 0);
+  await p.tap(".sheet button.yes[data-expand]"); await p.waitForSelector("#pp .phead"); await settle(p);
+  check(pre + "the full profile has every tab and opens on the overview", p.url().endsWith(`#projects/${wk.id}/full/overview`) && (await p.locator(".sheet").count()) === 0 && (await p.locator("#pp [data-tab]").count()) >= 7);
+  await p.tap('#pp [data-tab="breakdown"]'); await settle(p);
+  check(pre + "breakdown tab lists the project's tasks", (await p.locator("#pp .pbody").innerText()).includes(`Draft pricing page ${dname}`));
   await shot(p, `${dname}-project-page`);
   await p.tap('#pp [data-tab="board"]'); await settle(p);
   check(pre + "board shows a review column with the task", (await p.locator("#pp .kcol", { hasText: "Review" }).innerText()).includes(`Draft pricing page ${dname}`));
@@ -224,24 +225,28 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   await p.tap(".sheet [data-close]"); await settle(p);
   check(pre + "closing the sheet returns to the list", (await p.locator(".sheet").count()) === 0 && p.url().endsWith("#projects"));
   // private project from settings and back
-  await p.goto(BASE + `#projects/${hl.id}/settings`); await p.reload(); await p.waitForSelector(".sheet [data-set=private]");
-  await p.tap(".sheet [data-set=private]"); await settle(p);
+  await p.goto(BASE + `#projects/${hl.id}/settings`); await p.reload(); await p.waitForSelector("#pp [data-set=private]");
+  await p.tap("#pp [data-set=private]"); await settle(p);
   rows = await db("projects", `id=eq.${hl.id}`); check(pre + "project private on saves", rows[0].private === true);
-  await p.goto(BASE + `#projects/${hl.id}/settings`); await p.reload(); await p.waitForSelector(".sheet [data-set=private]");
-  await p.tap(".sheet [data-set=private]"); await settle(p);
+  await p.goto(BASE + `#projects/${hl.id}/settings`); await p.reload(); await p.waitForSelector("#pp [data-set=private]");
+  await p.tap("#pp [data-set=private]"); await settle(p);
   rows = await db("projects", `id=eq.${hl.id}`); check(pre + "project private off saves", rows[0].private === false);
 
   // ---- bots: profile, pause, resume ----
   await p.goto(BASE + "#bots"); await p.reload(); await p.waitForTimeout(900);
   await p.locator(".pcard, .prow", { hasText: bn }).tap(); await p.waitForSelector(".sheet[data-route] .phead");
-  await p.tap('.sheet [data-tab="settings"]'); await settle(p);
-  await p.tap(".sheet [data-pause]"); await settle(p);
+  await shot(p, `${dname}-bot-sheet`);
+  await p.tap(".sheet button.yes[data-expand]"); await p.waitForSelector("#pp .phead"); await settle(p);
+  check(pre + "the bot's full profile has every tab", (await p.locator("#pp [data-tab]").count()) >= 7);
+  await shot(p, `${dname}-bot-page`);
+  await p.tap('#pp [data-tab="settings"]'); await settle(p);
+  await p.tap("#pp [data-pause]"); await settle(p);
   rows = await db("bots", `name=eq.${bn}`); check(pre + "pause saves", rows[0].paused === true);
-  await p.goto(BASE + `#bots/${bot.id}/settings`); await p.reload(); await p.waitForSelector(".sheet [data-pause]");
-  await p.tap(".sheet [data-pause]"); await settle(p);
+  await p.goto(BASE + `#bots/${bot.id}/settings`); await p.reload(); await p.waitForSelector("#pp [data-pause]");
+  await p.tap("#pp [data-pause]"); await settle(p);
   rows = await db("bots", `name=eq.${bn}`); check(pre + "resume saves", rows[0].paused === false);
-  await p.goto(BASE + `#bots/${bot.id}/usage`); await p.reload(); await p.waitForSelector(".sheet .pbody");
-  check(pre + "usage tab draws", !(await p.locator(".sheet .pbody").innerText()).includes("not available"), await p.locator(".sheet .pbody").innerText());
+  await p.goto(BASE + `#bots/${bot.id}/usage`); await p.reload(); await p.waitForSelector("#pp .pbody");
+  check(pre + "usage tab draws", !(await p.locator("#pp .pbody").innerText()).includes("not available"), await p.locator("#pp .pbody").innerText());
   await shot(p, `${dname}-bot-usage`);
 
   // ---- today and approvals ----
@@ -267,7 +272,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   { await rest("memory_notes", "POST", { scope: "bot", bot_id: bot.id, key: `pad-${dname}`, content: `Remember the launch date ${dname}`, updated_by: bn });
     await p.goto(BASE + `#bots/${bot.id}/full/pad`); await p.reload(); await p.waitForTimeout(1500);
     const pt = await p.locator("body").innerText();
-    check(pre + "the scratch pad shows the bot's note, or says it is not available yet", pt.includes(`pad-${dname}`) || pt.includes("not available on this database yet"), pt.slice(0, 200));
+    check(pre + "the scratch pad shows the bot's note, or says it is not available yet", pt.includes(`Pad ${dname}`) || pt.includes("not available on this database yet"), pt.slice(0, 200));
     if (pt.includes(`pad-${dname}`)) { check(pre + "a note's text stays folded until tapped", !pt.includes(`Remember the launch date ${dname}`)); await p.locator(".pad summary").first().tap(); check(pre + "tapping a note opens it", (await p.locator("body").innerText()).includes(`Remember the launch date ${dname}`)); }
     await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(800); }
   // ---- wake setup on a bot's page: the address and token go in once and never come back ----
@@ -389,7 +394,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   check("the public demo draws Today from its sample data", dt.includes("Decide") && !dt.startsWith("Loading") && errs.length === 0, errs.join() + dt.slice(0, 80));
   await page.goto(BASE.replace("/app/index.html", "/demo/index.html#bots/b-quill/pad")); await page.waitForTimeout(1500);
   const pt = await page.locator("body").innerText();
-  check("a bot's scratch pad lists its notes folded, title first", pt.includes("style-notes") && !pt.includes("short sentences") && errs.length === 0, errs.join() + pt.slice(0, 120));
+  check("a bot's scratch pad lists its notes folded, title first", pt.includes("Style notes") && !pt.includes("short sentences") && errs.length === 0, errs.join() + pt.slice(0, 120));
   await page.locator(".pad summary").first().click(); await page.waitForTimeout(200);
   check("tapping a note opens it", (await page.locator("body").innerText()).includes("short sentences"));
   await ctx.close(); }
@@ -444,6 +449,23 @@ if (!OLD_DB) { const p = await open(devices["iPhone 13"]);   // an empty project
   await page.goto(BASE.replace("/app/index.html", "/demo/index.html#rules")); await page.waitForTimeout(1500);
   const rt = await page.locator("main").innerText();
   check("the demo Rules screen shows sample rules, not an error", /Rules for every bot/.test(rt) && !/Could not load/.test(rt) && errs.length === 0, rt.slice(0, 150) + errs.join());
+  await ctx.close(); }
+{ const ctx = await browser.newContext(devices["iPhone 13"]), page = await ctx.newPage(), errs = [];   // tester findings on the public demo
+  page.on("pageerror", (e) => errs.push(e.message)); const D = BASE.replace("/app/index.html", "/demo/index.html");
+  await page.goto(D + "#dashboards"); await page.waitForTimeout(1500);
+  const bw = await page.evaluate(() => { const bs = document.querySelector(".bars"), i = document.querySelector(".dbar i"); return { n: document.querySelectorAll(".dbar").length, w: i ? i.getBoundingClientRect().width : 0, fit: bs.scrollWidth <= bs.clientWidth + 1 }; });
+  check("the Dashboards chart draws 14 visible bars that fit a phone", bw.n === 14 && bw.w > 5 && bw.fit, JSON.stringify(bw));
+  await page.goto(D + "#projects/p-launch/full/overview"); await page.reload(); await page.waitForTimeout(1500);
+  check("the demo's full-page project view keeps Back and the tabs switched on", !(await page.locator("#pp [data-back]").isDisabled()) && !(await page.locator('#pp .ptabs [data-tab="board"]').isDisabled()), "disabled");
+  await page.tap('#pp .ptabs [data-tab="board"]'); await page.waitForTimeout(500);
+  const dn = await page.locator("#pp .kcol", { hasText: "Done" }).innerText();
+  check("finished tasks never show Overdue", !/Overdue/.test(dn), dn.slice(0, 120));
+  await page.goto(D + "#activity"); await page.waitForTimeout(1500);
+  const at = await page.locator("main").innerText();
+  check("Activity uses plain words and does not repeat the brief's title", !/create_task|daily_brief|\bclaim\b|\bentry\b/.test(at) && !/daily brief Brief for today/.test(at) && (await page.locator("[data-actmore]").count()) === 1, at.slice(0, 200));
+  await page.goto(D + "#about"); await page.waitForTimeout(1000);
+  check("About this demo agrees with Tasks about the one private item", !/shows none/.test(await page.locator("main").innerText()));
+  check("no script errors on the tester's pages", errs.length === 0, errs.join());
   await ctx.close(); }
 await browser.close(); server.close();
 console.log(fails.length ? `\n${fails.length} failed:\n- ${fails.join("\n- ")}` : "\nAll checks passed.");
