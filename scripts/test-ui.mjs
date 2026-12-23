@@ -523,6 +523,10 @@ if (!OLD_DB) { const p = await open(devices["iPhone 13"], "#lists");   // lists:
   await p.tap("[data-lsv]"); await settle(p);
   const t2 = await db("list_template_items", `template_id=eq.${tpl[0].id}&select=name,qty&order=sort_order`);
   check("pasted lines become items (bullets and numbers removed, xN is a quantity) and the new order is saved", t2.map((x) => x.name).join() === "Soap,Bananas,Milk,Eggs,Butter" && t2[3].qty === 2, JSON.stringify(t2));
+  await p.goto(BASE + "#today"); await p.waitForTimeout(1200); await p.tap("#menuB"); await p.waitForTimeout(300);
+  const subs = await p.locator("#nav .nav-sub").allInnerTexts();
+  check("the menu shows open lists under Lists with how many are left", subs.length === 1 && /E2E Store/.test(subs[0]) && /2/.test(subs[0]), subs.join("|"));
+  await p.tap("#nav .nav-sub"); await p.waitForSelector("[data-lt]"); check("tapping an open list in the menu opens it", /e2e store/i.test(await p.locator("main").innerText()));
   check("no script errors on the Lists screens", p.errors.length === 0, p.errors.join(" | "));
   await p.context().close(); }
 if (OLD_DB) { const p = await open(devices["iPhone 13"], "#lists");   // an older database has no list functions: no menu entry and no errors
