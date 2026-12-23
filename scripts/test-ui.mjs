@@ -65,6 +65,7 @@ async function touchDrag(page, handle, targetSel, where = 0.5) {
     for (let i = 1; i <= 6; i++) { cy = y + (vp.height - 60 - y) * i / 6; await touch("touchMove", x, cy); }
     for (let i = 0; i < 80 && !(await safe()); i++) await page.waitForTimeout(100);
   }
+  cy = vp.height / 2; await touch("touchMove", x, cy); await page.waitForTimeout(250);   // leave the edge zone so the page stops scrolling before the target is measured
   const b = await t.boundingBox(), tx = b.x + 40, ty = b.y + b.height * where;
   for (let i = 1; i <= 8; i++) await touch("touchMove", x + (tx - x) * i / 8, cy + (ty - cy) * i / 8);
   await touch("touchEnd");
@@ -137,6 +138,17 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   await p.fill(".sheet [data-f=due]", "2027-01-05"); await p.locator(".sheet [data-f=due]").blur(); await settle(p);
   rows = await db("tasks", `title=eq.Call two installers ${dname}`);
   check(pre + "edit title, notes and due date save", rows.length === 1 && rows[0].details === "Ask about 2-stage units" && rows[0].due === "2027-01-05", JSON.stringify(rows));
+  { const d = new Date(), today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    await p.locator(".sheet [data-qd='0']").tap(); await settle(p);
+    rows = await db("tasks", `title=eq.Call two installers ${dname}`);
+    check(pre + "quick Today button sets the due date to the local day", rows[0].due === today, rows[0].due + " vs " + today);
+    await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1200);
+    let tt = await p.locator("main").innerText();
+    check(pre + "Today lists a task due today with its project, not its status", tt.includes(`Call two installers ${dname}`) && tt.includes(`Home - HVAC notebook ${dname}`) && !/\bnext\b/i.test(tt.split("Your tasks")[1] ?? ""), tt.slice(0, 400));
+    check(pre + "Today leaves out tasks with no date", !tt.includes(`Order parts ${dname}`));
+    await p.goto(BASE + "#tasks"); await p.reload(); await p.waitForTimeout(900);
+    await p.locator(".tk", { hasText: `Call two installers ${dname}` }).locator("[data-detail]").tap(); await p.waitForSelector(".sheet [data-f=due]");
+    await p.fill(".sheet [data-f=due]", "2027-01-05"); await p.locator(".sheet [data-f=due]").blur(); await settle(p); }
   await shot(p, `${dname}-task-sheet`);
   // private on and off
   await p.tap(".sheet [data-f=private]"); await settle(p);

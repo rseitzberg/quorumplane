@@ -175,9 +175,9 @@ function reviewRow(t, pjn, compact = true) {
     <label class="mut">Note for the bot (optional; if sending back, what to change)<textarea id="sh_c" rows="2"></textarea></label>`, acts: decideBtns("r", t.id) };
   return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(t.title)}</b><small>${[esc(pjn?.[t.project_id] ?? ""), who(t.claimed_by)].filter(Boolean).join(" · ")}</small></button>${infoBtn(key)}${compact ? "" : decideBtns("r", t.id)}</div>`;
 }
-function taskRow(t) {
+function taskRow(t, pjn) {
   const key = "t" + t.id;
-  const meta = [esc(t.status), t.due ? V.fmtDue(t.due) : "", t.minutes ? `${t.minutes} min` : "", esc(t.place), t.energy ? `${esc(t.energy)} energy` : "", t.needs_human ? "asked by a bot" : ""].filter(Boolean).join(" · ");
+  const meta = [esc(pjn?.[t.project_id] ?? "Inbox"), t.due ? V.fmtDue(t.due) : "", t.minutes ? `${t.minutes} min` : "", esc(t.place), t.energy ? `${esc(t.energy)} energy` : "", t.needs_human ? "asked by a bot" : ""].filter(Boolean).join(" · ");
   INFO[key] = { title: t.title, html: `<p class="mut">${meta}</p>${t.details ? `<div class="pre">${esc(t.details)}</div>` : ""}${t.needs_human && t.source_task ? '<label class="mut">Answer for the bot (optional)<textarea id="sh_a" rows="2" maxlength="2000"></textarea></label>' : ""}`, acts: `<div class="acts"><button data-go="tasks">Open in Tasks</button><button class="yes" data-act="t-done" data-id="${esc(t.id)}">Mark done</button></div>` };
   return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(t.title)}</b><small>${meta}</small></button>${infoBtn(key)}</div>`;
 }
@@ -232,7 +232,7 @@ async function drawView() {
     const [pp, rv, me, io, br, pj, ua, cs] = await Promise.all([
       sb.from("proposals").select("id,bot,title,body,kind,preview_url,status,created_at").eq("status", "pending").order("created_at", { ascending: false }),
       sb.from("tasks").select("id,title,details,done_test,claimed_by,project_id,updated_at").eq("status", "review").order("updated_at"),
-      sb.from("tasks").select("id,title,details,status,place,minutes,energy,needs_human,source_task,due").eq("level", "personal").not("status", "in", "(done,dropped,someday)").order("updated_at", { ascending: false }).limit(30),
+      sb.from("tasks").select("id,title,details,status,place,minutes,energy,needs_human,source_task,due,project_id").eq("level", "personal").not("status", "in", "(done,dropped,someday)").lte("due", V.ymd(0)).order("due").limit(30),
       sb.rpc("is_owner"), sb.from("daily_briefs").select("day,bot,body").order("day", { ascending: false }).limit(1),
       sb.from("projects").select("id,name,private"), sb.rpc("owner_usage_alerts"), sb.rpc("owner_chief_status")]);
     const owner = DEMO || (!pp.error && io.data === true);
@@ -247,7 +247,7 @@ async function drawView() {
       : "";
     const pushOk = why === "";
     const needN = (t) => (t.needs_human ? 0 : 1);
-    const mine = (me.data ?? []).slice().sort((a, b) => needN(a) - needN(b));
+    const mine = (me.data ?? []).slice().sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : 0) || needN(a) - needN(b));
     // Everything waiting on Robert goes under Decide: proposals, projects asking to join, records to confirm.
     const [jrq, bls] = owner && !DEMO ? await Promise.all([sb.rpc("owner_join_requests"), sb.from("bots").select("id,name,display_name,parent_bot")]) : [{}, {}];
     for (const k in JOINS) delete JOINS[k];
@@ -265,7 +265,7 @@ async function drawView() {
       ${(() => { const al = ua.error ? [] : (ua.data ?? []).slice().sort((a, b) => (b.level === "block") - (a.level === "block")); return al.length ? `${heading("r", "⛔", "Bots needing attention", al.length, "bots")}${al.map((x) => `<div class="row2"><button class="rt" data-goto="bots/${esc(x.bot_id)}/usage"><b>${esc(x.display_name || x.name)}${x.level === "block" ? " is blocked" : ""}</b><small>${esc(x.text)} · ${ago(x.since)}</small></button></div>`).join("")}` : ""; })()}
       ${section("r", "⚑", "Decide", dec, "approvals", decRow)}
       ${section("a", "▣", "In review", rvs, "approvals", (t) => reviewRow({ ...t, notes: rnotes[t.id] }, pjn))}
-      ${section("b", "✓", "Your tasks", mine, "tasks", taskRow)}
+      ${section("b", "✓", "Your tasks", mine, "tasks", (t) => taskRow(t, pjn))}${mine.length ? "" : '<p class="mut quiet">Nothing is due today.</p>'}
       ${pushOk ? `<p><button id="push">Turn on phone notifications</button> <span class="mut" id="pushmsg"></span></p>` : ""}`;
     if (owner && !DEMO) drawQuiet(main);
     if (pushOk) $("push").onclick = async () => {

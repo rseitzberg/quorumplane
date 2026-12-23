@@ -278,6 +278,7 @@ export function demoClient() {
       eq: (k, v) => ((r = r.filter((x) => x[k] === v)), b),
       neq: (k, v) => ((r = r.filter((x) => x[k] !== v)), b),
       not: (k, op, v) => { if (op === "in") { const s = String(v).replace(/[()]/g, "").split(","); r = r.filter((x) => !s.includes(x[k])); } return b; },
+      lte: (k, v) => ((r = r.filter((x) => x[k] != null && x[k] <= v)), b),
       gte: (k, v) => ((r = r.filter((x) => x[k] >= v)), b),
       order: (k, o = {}) => {
         const dir = o.ascending === false ? -1 : 1;
