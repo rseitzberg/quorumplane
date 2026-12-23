@@ -323,7 +323,6 @@ sql(`update public.bots set daily_create_cap = 10 where name = '${AS}'`);
 const rules15 = await OLD.read(CLAUDE, "get_rules", {}, AS);
 check(rules15.text.includes("Suggest closing:") && rules15.text.includes("flag_needs_human on the task you work on"), "15 the rules tell bots the three habits");
 
-<<<<<<< HEAD
 // 16. requests to the owner: who asked, a request that is not about a task, and the answer reaching the bot
 const Q1 = await OLD.change(CLAUDE, "ask_owner", { question: "1. Which weekly hours limit?", title: "Weekly hours", project_id: PID }, AS);
 const Q2 = await OLD.change(CLAUDE, "ask_owner", { question: "2. And a start date?", project_id: PID }, AS);
@@ -336,7 +335,5 @@ const B16 = await OLD.read(CLAUDE, "my_brief", {}, AS);
 check(B16.text.includes("my_requests") && B16.text.includes("Answer: 20 hours from Monday"), "16 the answer shows up in the bot's next brief");
 check(sql("select count(*) from public.proposals where status = 'approved'") === "0", "16 an answer approves nothing");
 
-=======
->>>>>>> origin/main
 console.log(bad ? `FAIL (${bad} of ${n})` : `PASS (${n} checks)`);
 process.exit(bad ? 1 : 0);
