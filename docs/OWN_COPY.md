@@ -5,9 +5,7 @@ and the rules server your bots connect to. No demo data, no backups, no GitHub e
 
 **Status.** Steps 1 to 5 use only standard Supabase commands and the scripts in this repository. They are
 checked against a local database, **not yet against a fresh hosted project** (no stranger has run them end
-to end; if you do, please say what broke). Step 6 (the app) is waiting on one change: today the app's two
-project addresses are written into `web/app/config.js` and the site files, and a pending change turns them
-into one setting. Until then the app part needs a small edit, marked below.
+to end; if you do, please say what broke). Step 6 (the app) depends on the one-setting change for project addresses (`web/projects.js`, draft PR 106); this guide assumes it has merged.
 
 You need: Git, Node.js 20 or newer, a free [Supabase](https://supabase.com) account, and about an hour.
 
@@ -52,11 +50,19 @@ by signing up: that rule was removed on purpose and must not come back.
 
 ## 6. Open the app
 
-The app is the static files in `web/app/`. Publish them with GitHub Pages on your fork (Settings > Pages,
-source: GitHub Actions) or serve the folder anywhere.
-*Pending:* until the project address becomes one setting, edit the project address and publishable key in
-`web/app/config.js` and the Pages site address where the files name `rseitzberg.github.io`. This guide
-will name the exact setting once that change is in.
+The app is the static files in `web/` (the app in `web/app/`, the bot sign-in pages in `web/oauth/`).
+
+1. Open `web/projects.js` and put your own project address and publishable key in `QP_PROJECTS.personal`
+   (Supabase dashboard > Project Settings > API). Set `QP_SITE` to where you publish the folder. Both are
+   public by design; never put a secret key here. Leave `demo` alone, or point it at a second project of yours.
+2. Check `defaultProject` in `web/app/config.js` says `personal`.
+3. Publish `web/` with GitHub Pages on your fork (Settings > Pages, source: GitHub Actions; the `pages.yml`
+   workflow publishes it on every change to `web/`).
+4. Tell your project where its sign-in pages are: run the "Set up the personal project's sign-in" workflow
+   (it needs a GitHub environment named `personal` with your three Supabase secrets). It sets the site address
+   from your fork's own Pages address, so nothing needs editing; to use another host, add a repository variable
+   `SITE_URL`. The rules server's links back to the app default to the original Pages address; to change
+   that, save a function secret named `APP_URL` (`npx supabase secrets set APP_URL=https://<you>.github.io/<repo>/app/`).
 
 Sign in with the login from step 4. A new owner sees empty screens; add a project in the app.
 
