@@ -46,7 +46,7 @@ select is((public.owner_decide_rule((select id from public.rule_proposals where 
 select is((select changed_by from public.rule_history where key = 'role:worker' order by version desc limit 1), 'owner (proposed by rl-worker)', 'history says who proposed it');
 select is((public.owner_restore_rule('role:worker', 3)->>'version')::int, 5, 'rolling back makes a new version');
 select is((select body from public.rule_history where key = 'role:worker' order by version desc limit 1), 'Worker rules changed.', 'with the old text');
-select is((public.owner_set_rule('general', 'New general rules.', 'test')->>'version')::int, 7, 'the owner edits directly');
+select is((public.owner_set_rule('general', 'New general rules.', 'test')->>'version')::int, 8, 'the owner edits directly');
 select throws_ok($$select public.owner_set_rule('general', '', 'x')$$, 'P0001', 'note_size', 'an empty rule is refused');
 select * from finish();
 rollback;

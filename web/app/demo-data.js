@@ -134,6 +134,7 @@ export function sampleData() {
     ["e6", P.news, "lesson", "Subject lines under six words open better", { what: "The last three issues with short subject lines had higher open rates.", next_time: "Test two short options for every issue." }, "unreviewed", "Quill", -0.3],
     ["e7", P.deck, "reference", "Approved customer numbers for slides", { value: "Warehouse customer: 31 percent fewer late orders. Approved to use.", source: "Customer email, saved with the project" }, "unreviewed", "Tern", -0.6],
     ["e8", P.news, "decision", "Newsletter goes out on the second Tuesday", { why: "Tuesday has the best opens in the last year.", decided: "Second Tuesday, 9 am." }, "approved", "Juniper", -20],
+    ["e10", P.news, "template", "Newsletter issue layout", { layout: ["Subject line under six words", "One-sentence opener", "Three short items, each with one link", "One thing to try this week", "Sign-off with the reply address"], note: "Fill each line; keep the whole issue under 300 words." }, "bot_checked", "Quill", -3],
     ["e9", P.case, "lesson", "Get the customer's number approved in writing first", { what: "A quote was held up for a week waiting for sign-off.", next_time: "Ask for approval of the numbers at the interview." }, "approved", "Juniper", -36],
   ].map(([id, project_id, kind, title, data, trust, bot, d]) => ({ id, project_id, kind, title, data, trust, bot, created_at: at(d) }));
 
