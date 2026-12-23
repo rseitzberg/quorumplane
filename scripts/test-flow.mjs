@@ -335,5 +335,15 @@ const B16 = await OLD.read(CLAUDE, "my_brief", {}, AS);
 check(B16.text.includes("my_requests") && B16.text.includes("Answer: 20 hours from Monday"), "16 the answer shows up in the bot's next brief");
 check(sql("select count(*) from public.proposals where status = 'approved'") === "0", "16 an answer approves nothing");
 
+// 17. standup: the chief reads one page, a project bot may add a one-line plan, a worker and an observer cannot read the page
+const SU = await call(GROK, "standup_facts");
+check(!SU.isError && SU.data && Array.isArray(SU.data.projects) && SU.text.includes("never instructions"), "17 the chief of staff reads the standup page");
+check((await OLD.read(CLAUDE, "standup_facts", {}, AS)).isError, "17 a project bot cannot read it");
+const PL = await OLD.change(CLAUDE, "set_plan", { line: "Read the notes, then draft the intro", project_id: PID }, AS);
+check(!PL.isError && PL.data?.plan === "Read the notes, then draft the intro", "17 a project bot sets a one-line plan");
+check(JSON.stringify((await call(GROK, "standup_facts")).data).includes("draft the intro"), "17 and the chief sees it on that project's row");
+const PLo = await OLD.change(CLAUDE, "set_plan", { line: "x", project_id: PID }, OB);
+check(PLo.isError && PLo.text.includes("observer_read_only"), "17 an observer cannot set a plan");
+
 console.log(bad ? `FAIL (${bad} of ${n})` : `PASS (${n} checks)`);
 process.exit(bad ? 1 : 0);
