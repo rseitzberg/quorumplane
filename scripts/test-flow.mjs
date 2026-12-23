@@ -243,5 +243,67 @@ check(sql(`select count(*) from public.tasks where title ilike '%Zebrafinch%'`) 
 owner(`select public.owner_set_entry_trust('${E1}', 'approved')`);
 check((await call(GROK, "check_entry", { entry_id: E1, verdict: "disputed", note: "Trying to downgrade an approved one" })).text.includes("already_approved"), "12 a bot cannot change a record the owner approved");
 
+// 13. the read-only observer role: sees projects, history and status, changes nothing, whatever it tries
+sql(`insert into public.bots (name, platform, role, lane_projects, token_hash, oauth_client_id) values
+  ('flow-observer', 'claude', 'observer', '{}', encode(extensions.digest('flow-token-obs', 'sha256'), 'hex'), 'flow-client-obs');`);
+const OBS = "flow-token-obs";
+const rpcRaw = async (tok, method, params) => (await (await fetch(URL, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })).json()).result;
+const names = async (tok) => (await rpcRaw(tok, "tools/list", {})).tools.map((t) => t.name);
+const allTools = await names(GROK), obsTools = await names(OBS);
+check(obsTools.includes("observer_overview") && obsTools.includes("get_task") && !obsTools.includes("create_task") && !obsTools.includes("claim_task") && !obsTools.includes("update_task"), "13 the observer's tool list holds only read tools");
+check(!(await names(CLAUDE)).includes("observer_overview") && !allTools.includes("observer_overview"), "13 other roles do not see the observer tool");
+const priv = (await call(OBS, "my_brief")); check(!priv.isError, "13 the observer's brief works");
+const ov = await call(OBS, "observer_overview");
+check(!ov.isError && Array.isArray(ov.data?.bots) && ov.data?.tasks_by_status && ov.data?.rules_versions && Array.isArray(ov.data?.recent_events), "13 observer_overview shows bots, usage, tasks, rules and recent events");
+check(ov.data.recent_events.some((e) => e.code), "13 refusal codes appear in the recent events");
+check(!JSON.stringify(ov).includes("Secret: plan") && !JSON.stringify(ov).includes("Recover my account"), "13 private and recovery items never appear in the overview");
+check((await call(CLAUDE, "observer_overview")).isError, "13 a worker cannot use the observer tool even by name");
+const gt = await call(OBS, "get_task", { task_id: T1 });
+check(!gt.isError && gt.data?.task?.id === T1 && Array.isArray(gt.data.events), "13 the observer reads a project task with its history");
+check((await call(OBS, "get_task", { task_id: Lpriv })).isError, "13 and cannot read a private task");
+check((await call(OBS, "search_knowledge", { query: "Zebrafinch" })).data?.length >= 1, "13 and finds knowledge records");
+const snap = () => sql(`select (select count(*) from public.tasks) || '/' || (select count(*) from public.entries) || '/' || (select count(*) from public.proposals) || '/' || (select count(*) from public.bots) || '/' || (select count(*) from public.memory_notes) || '/' || (select count(*) from public.events where kind not in ('observer_read', 'refused'))`);
+const before = snap();
+let allRefused = true, tried = 0;
+for (const nm of allTools.filter((x) => !obsTools.includes(x))) {
+  for (const how of ["direct", "change", "read"]) {
+    const r = how === "direct" ? await call(OBS, nm, { task_id: T1, project_id: PID }) : await call(OBS, how === "change" ? "change_action" : "read_action", { action: nm, arguments: { task_id: T1, project_id: PID } });
+    tried++;
+    if (!r.isError || !r.text.includes("observer_read_only")) { allRefused = false; console.log("not refused:", nm, how, r.text.slice(0, 100)); }
+  }
+}
+check(allRefused && tried > 60, `13 every write tool is refused for the observer, directly and through read_action and change_action (${tried} tries)`);
+check((await call(OBS, "change_action", { action: "get_task", arguments: { task_id: T1 } })).isError, "13 change_action never works for the observer, even with a read tool");
+check((await call(OBS, "my_brief", { as: AS })).isError, "13 passing as a project bot to borrow its powers is refused");
+check(snap() === before, "13 nothing in the database changed from all those tries");
+check(Number(sql(`select count(*) from public.events where kind = 'observer_read' and actor = 'flow-observer'`)) >= 5 && sql(`select count(*) from public.bot_usage_hourly h join public.bots b on b.id = h.bot_id where b.name = 'flow-observer'`) === "0", "13 the observer's reads are logged, and add nothing to the usage comparison");
+owner(`select public.owner_update_bot((select id from public.bots where name = 'flow-observer'), '{"role": "worker"}'::jsonb)`);
+check((await call(OBS, "create_task", { project_id: PID, title: "x" })).text.includes("observer_read_only") === false, "13 once the owner changes the role it is no longer limited");
+
+// 14. the usual way: the observer is a project bot under the shared Claude connection; the connection and its other project bots keep working
+check(sql("select role from public.bots where name = 'flow-claude'") === "worker", "14 (setup: the shared connection is a worker)");
+const Lbad14 = (await call(GROK, "create_sub_bot", { connection_id: sql("select id from public.bots where name = 'flow-claude'"), name: "sneaky-obs", role: "observer" }));
+check(Lbad14.isError, "14 the chief cannot create an observer");
+const LobRaw = owner(`select public.owner_add_sub_bot((select id from public.bots where name = 'flow-claude'), 'flow-obs', 'observer', '{}')`).split("\n").find((l) => l.includes("flow-obs")); const Lob = (() => { try { return JSON.parse(LobRaw); } catch { return null; } })();
+check(Lob?.role === "observer" && Lob.parent_bot, "14 the owner adds an observer project bot under the shared connection");
+let errUp = "";
+try { owner(`select public.owner_update_bot((select id from public.bots where name = 'flow-claude'), '{"role": "observer"}'::jsonb)`); } catch (e) { errUp = String(e.stderr ?? e.message); }
+check(errUp.includes("connection_has_project_bots"), "14 a connection that has project bots cannot be made an observer");
+const OB = "flow-obs";
+check(!(await OLD.read(CLAUDE, "observer_overview", {}, OB)).isError, "14 the observer project bot reads the overview through the shared connection");
+check(!(await OLD.read(CLAUDE, "get_task", { task_id: T1 }, OB)).isError, "14 and a project task");
+const wbefore = snap();
+let obsWrites = true;
+for (const nm of allTools.filter((x) => !obsTools.includes(x))) {
+  const r = await OLD.change(CLAUDE, nm, { task_id: T1, project_id: PID }, OB);
+  if (!r.isError || !r.text.includes("observer_read_only")) { obsWrites = false; console.log("not refused:", nm, r.text.slice(0, 90)); }
+}
+check(obsWrites && snap() === wbefore, "14 every write tool is refused for the observer project bot and nothing changes");
+const Ldirect = await call(CLAUDE, "create_task", { project_id: PID, title: "direct write as observer", as: OB });
+check(Ldirect.isError && Ldirect.text.includes("observer_read_only"), "14 a direct write with the observer's name is refused as well");
+const Lwork = await OLD.change(CLAUDE, "log_entry", { project_id: PID, kind: "job_log", title: "Still working", data: { text: "other bot unaffected" } }, AS);
+check(!Lwork.isError, "14 another project bot on the same connection can still write");
+check(!(await OLD.change(CLAUDE, "log_entry", { project_id: PID, kind: "job_log", title: "Connection itself", data: { text: "x" } })).text.includes("observer_read_only"), "14 and the connection itself is not limited");
+
 console.log(bad ? `FAIL (${bad} of ${n})` : `PASS (${n} checks)`);
 process.exit(bad ? 1 : 0);
