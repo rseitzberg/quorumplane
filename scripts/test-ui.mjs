@@ -249,6 +249,33 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   const today = await p.locator("main").innerText();
   check(pre + "Today shows Decide and In review", today.includes("Decide") && today.includes("In review"));
   await shot(p, `${dname}-today`);
+  // ---- requests from bots ("Bots need you") ----
+  { const ob = `other-${dname}`;
+    const [r1, r2] = await rest("tasks", "POST", [
+      { title: `Needs you: Pricing page ${dname}`, details: `Which plan names should the page use? ${dname}`, kind: "needs_human", level: "personal", status: "inbox", owner: "robert", needs_human: true, asked_by: bn, source_task: rv.id, project_id: wk.id },
+      { title: `Needs you: Footer ${dname}`, details: `Is the footer address right? ${dname}`, kind: "needs_human", level: "personal", status: "inbox", owner: "robert", needs_human: true, asked_by: bn, source_task: null, project_id: wk.id },
+      { title: `Needs you: Colors ${dname}`, details: `May the page use the new colors? ${dname}`, kind: "needs_human", level: "personal", status: "inbox", owner: "robert", needs_human: true, asked_by: ob, source_task: null, project_id: null }]);
+    await p.reload(); await p.waitForTimeout(1200);
+    const nums = await p.evaluate(() => Object.fromEntries([...document.querySelectorAll("main .hd")].map((h) => [h.children[1].textContent.trim(), Number(h.querySelector(".n")?.textContent) || 0])));
+    const badge = await p.evaluate(() => Number(document.querySelector(".nav .bdg")?.textContent ?? 0));
+    check(pre + "Bots need you counts every request", nums["Bots need you"] === 3, JSON.stringify(nums));
+    const nf = await p.locator("[data-qfold]").count(), nv = await p.locator("main .rt[data-info^=q]").evaluateAll((e) => e.filter((x) => !x.closest("[hidden]")).length);
+    check(pre + "a bot with two requests folds, a single request is a plain row", nf === 1 && nv === 1, `folds ${nf}, plain rows ${nv}: ` + (await p.locator("main [data-info^=q]").evaluateAll((e) => e.map((x) => x.outerHTML.slice(0, 120) + " hidden=" + !!x.closest("[hidden]"))).then((a) => a.join(" || "))));
+    check(pre + "the menu count matches Decide, In review and Bots need you together", badge === (nums["Decide"] ?? 0) + (nums["In review"] ?? 0) + nums["Bots need you"], `badge ${badge} vs ${JSON.stringify(nums)}`);
+    check(pre + "bot requests do not also appear in Your tasks", !(await p.locator("main").innerText()).split("Your tasks")[1]?.includes(`Colors ${dname}`));
+    await p.locator("[data-qfold]").tap(); await p.waitForTimeout(300);
+    await p.locator("main .row2", { hasText: `Which plan names should the page use? ${dname}` }).locator(".rt").tap(); await p.waitForSelector(".sheet #sh_a");
+    check(pre + "a request shows what it holds up", (await p.locator(".sheet").innerText()).includes(`Draft pricing page ${dname}`));
+    check(pre + "Send answer stays off while the box is empty", await p.locator(".sheet [data-needs]").isDisabled());
+    await p.fill(".sheet #sh_a", "Use Basic and Pro"); await p.waitForTimeout(200);
+    check(pre + "Send answer turns on once something is typed", !(await p.locator(".sheet [data-needs]").isDisabled()));
+    await p.tap(".sheet [data-needs]"); await settle(p);
+    rows = await db("tasks", `id=eq.${r1.id}`); check(pre + "sending an answer completes the request", rows[0].status === "done", rows[0].status);
+    const an = await db("events", `task_id=eq.${rv.id}&kind=eq.note`); check(pre + "the answer is left as a note where the bot sees it", JSON.stringify(an).includes("Use Basic and Pro"), JSON.stringify(an).slice(0, 200));
+    await p.locator("main .row2", { hasText: `May the page use the new colors? ${dname}` }).locator(".rt").tap(); await p.waitForSelector(".sheet [data-act=t-done0]");
+    await p.tap(".sheet [data-act=t-done0]"); await settle(p);
+    rows = await db("tasks", `title=eq.Needs%20you:%20Colors%20${dname}`); check(pre + "Done, nothing to add completes a request without an answer", rows[0].status === "done", rows[0].status);
+    await rest(`tasks?needs_human=eq.true&kind=eq.needs_human&title=like.*${dname}`, "PATCH", { status: "dropped" }, "return=minimal"); }   // leave nothing of these behind for the next screen size
   await p.locator("main .row2", { hasText: `Buy the domain ${dname}` }).locator(".rt").tap(); await p.waitForSelector(".sheet [data-act=p-yes]");
   await p.fill(".sheet #sh_n", "Fine, buy it once");
   await p.tap(".sheet [data-act=p-yes]"); await settle(p);
