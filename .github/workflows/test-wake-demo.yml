@@ -1,0 +1,54 @@
+name: Wake test on the demo (stand-in address)
+
+# Checks, on the DEMO project only, what could not be tested locally: saving a wake address in Vault and removing it,
+# and the two-minute job. It uses a harmless made-up address and token (a real call to the Claude address is made with
+# a token that cannot work, so it answers "not allowed"). Prints only true/false and a status number, never table data.
+# It makes one stand-in bot and one test task on the demo, and cleans up what it can.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wake-demo:
+    runs-on: ubuntu-latest
+    environment: demo
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.7.0
+      - name: Link the demo project
+        run: ./scripts/retry.sh supabase link --project-ref "$PROJECT_REF"
+      - name: Save a stand-in wake address and queue a test task
+        run: |
+          set -euo pipefail
+          supabase db query --remote --yes -f scripts/test-wake-demo-setup.sql >/dev/null
+          echo "setup ran"
+      - name: Check that the address is in Vault and not readable by the app
+        run: |
+          set -euo pipefail
+          out=$(supabase db query --remote --yes -o json "select (select count(*) from public.bot_wake w join public.bots b on b.id = w.bot_id where b.name = 'wake-standin' and w.secret_id is not null) = 1 as saved, exists (select 1 from vault.secrets s join public.bot_wake w on w.secret_id = s.id) as in_vault, has_table_privilege('authenticated', 'public.bot_wake', 'select') = false as app_cannot_read, exists (select 1 from cron.job where jobname = 'wake-tick' and active) as job_scheduled")
+          echo "$out" | jq -c '.rows // .' | sed -E 's/[^a-z_:,{}\[\]truefals]//g' | head -c 400; echo
+          echo "$out" | jq -e '(.rows // .)[0] | .saved and .in_vault and .app_cannot_read and .job_scheduled' >/dev/null
+      - name: Wait for the two-minute job to try the wake
+        run: sleep 330
+      - name: Check the job ran and recorded an answer
+        run: |
+          set -euo pipefail
+          out=$(supabase db query --remote --yes -o json "select exists (select 1 from cron.job_run_details d join cron.job j on j.jobid = d.jobid where j.jobname = 'wake-tick' and d.status = 'succeeded' and d.start_time > now() - interval '8 minutes') as job_ran, (select w.last_status from public.bot_wake w join public.bots b on b.id = w.bot_id where b.name = 'wake-standin') as last_status, (select count(*) from public.wake_log l join public.bots b on b.id = l.bot_id where b.name = 'wake-standin') as tries")
+          echo "$out" | jq -c '(.rows // .)[0]'
+          echo "$out" | jq -e '(.rows // .)[0] | .job_ran and (.last_status != null) and (.tries >= 1)' >/dev/null
+      - name: Remove the address and put things back
+        if: always()
+        run: |
+          set -euo pipefail
+          supabase db query --remote --yes -f scripts/test-wake-demo-cleanup.sql >/dev/null
+          out=$(supabase db query --remote --yes -o json "select not exists (select 1 from public.bot_wake w join public.bots b on b.id = w.bot_id where b.name = 'wake-standin') as wake_removed, not exists (select 1 from vault.secrets s where s.name like 'wake:%' and not exists (select 1 from public.bot_wake w where w.secret_id = s.id)) as no_leftover_secret")
+          echo "$out" | jq -c '(.rows // .)[0]'
+          echo "$out" | jq -e '(.rows // .)[0] | .wake_removed and .no_leftover_secret' >/dev/null
