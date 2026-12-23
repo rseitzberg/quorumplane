@@ -36,7 +36,7 @@ export const subSwitch = (view, cur) => `<div class="subsw">${seg("sub", [["brow
 let psearch = "";
 export async function drawProjects(main, route) {
   const r = await sb.rpc("owner_projects_list", { p_limit: 300 });
-  if (r.error) return missing(r.error) ? false : (main.innerHTML = `<p class="mut"><b>Could not load projects.</b> ${esc(r.error.message)}</p>`, true);
+  if (r.error) return missing(r.error) ? false : (main.innerHTML = `<p class="mut"><b>Could not load projects.</b> ${esc(String(r.error.message ?? "").slice(0, 140))}. Reload the page; if it keeps happening, sign out and sign in again. (Signed in with the wrong login? Use the owner login.)</p>`, true);
   const all = r.data ?? [], mode = pref("pv", all.length > 8 ? "list" : "cards"), pq = (psearch ?? "").trim().toLowerCase(), list = pq ? all.filter((p) => p.name.toLowerCase().includes(pq)) : all;
   const chips = (p) => [p.open_tasks ? `<span class="chip">${p.open_tasks} open</span>` : "", p.in_review ? `<span class="chip a">${p.in_review} in review</span>` : "",
     p.blocked ? `<span class="chip r">${p.blocked} blocked</span>` : "", p.done_this_week ? `<span class="chip">${p.done_this_week} done this week</span>` : ""].join("");
@@ -165,7 +165,7 @@ export async function drawBots(main, route) {
   const probe = await sb.rpc("owner_bot_profile", { p_id: "00000000-0000-0000-0000-000000000000" });
   if (probe.error && missing(probe.error)) return false;
   const [br, held] = await Promise.all([sb.from("bots").select("id,name,display_name,parent_bot,platform,role,paused,last_seen,lane_projects").order("name"), sb.from("tasks").select("claimed_by").eq("status", "doing")]);
-  if (br.error) return (main.innerHTML = `<p class="mut"><b>Could not load bots.</b> ${esc(br.error.message)}</p>`, true);
+  if (br.error) return (main.innerHTML = `<p class="mut"><b>Could not load bots.</b> ${esc(String(br.error.message ?? "").slice(0, 140))}. Reload the page; if it keeps happening, sign out and sign in again. (Signed in with the wrong login? Use the owner login.)</p>`, true);
   const n = {}; (held.data ?? []).forEach((t) => (n[t.claimed_by] = (n[t.claimed_by] ?? 0) + 1));
   const range = pref("urange", "24h"), sort = pref("usort", "busiest");
   let U = {}; const ur = await sb.rpc("owner_bots_usage", { p_range: range });
@@ -344,7 +344,7 @@ export async function drawTasks(main) {
     sb.from("projects").select("id,name,private").order("name"),
     sb.from("tasks").select("project_id").eq("level", "project").not("status", "in", "(done,dropped,someday)").limit(1000)]);
   const botOpen = {}; for (const t of (bt?.data ?? [])) botOpen[t.project_id] = (botOpen[t.project_id] ?? 0) + 1;
-  if (tr.error) return missing(tr.error) ? false : (main.innerHTML = `<p class="mut">Sign in as the owner to manage your tasks.</p>`, true);
+  if (tr.error) return missing(tr.error) ? false : (main.innerHTML = `<p class="mut"><b>Could not load your tasks.</b> ${esc(String(tr.error.message ?? "").slice(0, 140))}. Reload the page; if it keeps happening, sign out and sign in again. (Signed in with the wrong login? Use the owner login.)</p>`, true);
   if (pr.error) return false;
   const projs = pr.data ?? [], all = tr.data ?? [];
   const monthAgo = Date.now() - 30 * 864e5, vis = all.filter((t) => t.status !== "done"), doneIn = (g) => all.filter((t) => t.status === "done" && inG(t, g) && !t.parent_id && t.completed_at && new Date(t.completed_at) > monthAgo).sort((x, y) => String(y.completed_at).localeCompare(String(x.completed_at)));
