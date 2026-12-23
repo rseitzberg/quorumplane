@@ -363,7 +363,7 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     schema: { type: "object", properties: { subject: { type: "string" }, item: { type: "string" }, task_id: uuid, note: { type: "string" } }, required: ["subject", "item", "task_id"] },
     args: (a) => ({ p_subject: a.subject, p_item: a.item, p_task: a.task_id, p_note: a.note ?? null }) },
   { name: "log_entry", rpc: "log_entry",
-    description: "File a record for the knowledge base (kind job_log: equipment, model, symptom, steps, readings, root_cause, fix, hours; also tags). Starts unchecked, in your lane. No customer, site or personal names. Max 10 a day.",
+    description: "File a record for the knowledge base (kind job_log: equipment, model, symptom, steps, readings, root_cause, fix, hours; kind template for a reusable template: see the system note template-<type>; also tags). Starts unchecked, in your lane. No customer, site or personal names. Max 10 a day.",
     schema: { type: "object", properties: { project_id: { type: "string" }, kind: { type: "string", description: "lowercase, e.g. job_log" },
       title: { type: "string" }, data: { type: "object" }, links: { type: "array", items: { type: "string" }, description: "ids of related entries" },
       tags: { type: "array", items: { type: "string" }, description: "up to 8 short lowercase labels (a-z, 0-9, _ or -), e.g. refrigeration" } },
