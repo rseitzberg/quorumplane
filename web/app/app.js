@@ -232,7 +232,7 @@ async function drawView() {
     const [pp, rv, me, io, br, pj, ua, cs] = await Promise.all([
       sb.from("proposals").select("id,bot,title,body,kind,preview_url,status,created_at").eq("status", "pending").order("created_at", { ascending: false }),
       sb.from("tasks").select("id,title,details,done_test,claimed_by,project_id,updated_at").eq("status", "review").order("updated_at"),
-      sb.from("tasks").select("id,title,details,status,place,minutes,energy,needs_human,source_task,due,project_id").eq("level", "personal").not("status", "in", "(done,dropped,someday)").lte("due", V.ymd(0)).order("due").limit(30),
+      sb.from("tasks").select("id,title,details,status,place,minutes,energy,needs_human,source_task,due,project_id").eq("level", "personal").not("status", "in", "(done,dropped,someday)").or(`due.lte.${V.ymd(0)},needs_human.eq.true`).order("due").limit(30),
       sb.rpc("is_owner"), sb.from("daily_briefs").select("day,bot,body").order("day", { ascending: false }).limit(1),
       sb.from("projects").select("id,name,private"), sb.rpc("owner_usage_alerts"), sb.rpc("owner_chief_status")]);
     const owner = DEMO || (!pp.error && io.data === true);
