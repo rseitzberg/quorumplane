@@ -24,9 +24,9 @@ begin
   create extension if not exists pg_cron;
   create extension if not exists pg_net;
   perform cron.schedule('review-sweep', '23 * * * *',
-    $job$select net.http_post(url := 'https://tjyhrwoqlwvnmgggckqd.supabase.co/functions/v1/mcp/sweep')$job$);
+    $job$select net.http_post(url := 'https://__REF__.supabase.co/functions/v1/mcp/sweep')$job$);
   perform cron.schedule('usage-tick', '*/5 * * * *',
-    $job$select net.http_post(url := 'https://tjyhrwoqlwvnmgggckqd.supabase.co/functions/v1/mcp/usage-tick')$job$);
+    $job$select net.http_post(url := 'https://__REF__.supabase.co/functions/v1/mcp/usage-tick')$job$);
 exception when others then
   raise notice 'review sweep not scheduled: %', sqlerrm;
 end $$;

@@ -20,6 +20,7 @@ jobs:
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+      SITE_URL: ${{ vars.SITE_URL }}
     steps:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
@@ -29,9 +30,14 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$PROJECT_REF" =~ ^[a-z0-9]{20}$ ]] || { echo "unexpected project ref"; exit 1; }
+          # Site address: this repository's own GitHub Pages address (rseitzberg.github.io and /quorumplane for the
+          # original repository, so nothing changes there). A different host can be set with the SITE_URL variable.
+          SITE="${SITE_URL:-https://${GITHUB_REPOSITORY_OWNER,,}.github.io}"
+          REPO="${GITHUB_REPOSITORY#*/}"
+          body=$(jq -n --arg site "$SITE" --arg path "/$REPO/oauth/consent-personal.html" \
+            '{disable_signup:true,password_min_length:12,site_url:$site,uri_allow_list:($site+"/**"),oauth_server_enabled:true,oauth_server_allow_dynamic_registration:true,oauth_server_authorization_path:$path}')
           code=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH "https://api.supabase.com/v1/projects/$PROJECT_REF/config/auth" \
-            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' \
-            -d '{"disable_signup":true,"password_min_length":12,"site_url":"https://rseitzberg.github.io","uri_allow_list":"https://rseitzberg.github.io/**","oauth_server_enabled":true,"oauth_server_allow_dynamic_registration":true,"oauth_server_authorization_path":"/quorumplane/oauth/consent-personal.html"}')
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' -d "$body")
           echo "Settings update answered HTTP $code"
           case "$code" in 2*) ;; *) exit 1;; esac
       - name: Show the settings now in force (on/off values only)
