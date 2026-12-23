@@ -294,7 +294,7 @@ main button.yes,main .bar2 button{min-height:44px}
 .standup>.mut:first-child{display:block;text-transform:uppercase;letter-spacing:.04em;font-size:.8rem}
 .sd-list{padding:0 .6rem .4rem}
 .sd-since{margin:.15rem .2rem .6rem;font-size:.85rem}
-.standup.t .bt{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;margin:.2rem 0;white-space:pre-wrap}
+.standup.t .bt{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin:.2rem 0;white-space:pre-wrap}
 .standup.open .bt{display:block}
 .sd-all,.sd-p{background:var(--card);border:1px solid var(--line);border-radius:12px;margin:.4rem 0}
 .sd-p{margin:.35rem 0}
