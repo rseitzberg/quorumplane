@@ -68,6 +68,7 @@ jobs:
         run: |
           node scripts/check-connect-text.mjs
           node scripts/check-rules-seed.mjs
+          node scripts/check-architecture.mjs
 
       - name: Run the whole start flow as a Claude-like and a Grok-like client
         run: node scripts/test-flow.mjs
