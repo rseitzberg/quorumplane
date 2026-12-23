@@ -21,7 +21,7 @@ const ICO = { today: "M5 5h14v15H5z M5 10h14 M9 3v4 M15 3v4", tasks: "M12 3a9 9 
   about: "M12 3a9 9 0 100 18 9 9 0 000-18z M12 11v6 M12 7.5h.01", knowledge: "M5 4h10a3 3 0 013 3v13H8a3 3 0 01-3-3z M8 8h6 M8 12h6",
   rules: "M6 3h12v18H6z M9 8h6 M9 12h6 M9 16h4", settings: "M12 8a4 4 0 100 8 4 4 0 000-8z M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M4.9 19.1L7 17 M17 7l2.1-2.1" };
 const icon = (n) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICO[n]}"/></svg>`;
-const NAV = DEMO ? [["Start here", ["about"]], ["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["tasks"]], ["Manage", ["projects", "approvals", "bots", "knowledge", "settings"]]]
+const NAV = DEMO ? [["Start here", ["about"]], ["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["tasks"]], ["Manage", ["projects", "approvals", "bots", "rules", "knowledge", "settings"]]]
   : [["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["tasks"]], ["Manage", ["projects", "approvals", "bots", "rules", "knowledge", "settings"]]];
 const label = (v) => v === "about" ? "About this demo" : v[0].toUpperCase() + v.slice(1);
 const left = (t) => { if (!t) return ""; const m = Math.round((new Date(t) - Date.now()) / 60000);

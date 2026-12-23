@@ -440,6 +440,11 @@ if (!OLD_DB) { const p = await open(devices["iPhone 13"]);   // an empty project
   check("an empty project shows three first-run steps", /Connect a bot/.test(fr) && /Add a task/.test(fr) && /Approve or finish/.test(fr), fr.slice(0, 120) + " MAIN:" + (await p.locator("main").innerText()).slice(0, 200).replace(/\n/g," ") + p.errors.join());
   if (fr) { await p.tap("#firstrun [data-connect]"); await p.waitForTimeout(500); check("the first step opens the connect texts", /Connect a project or bot/.test(await p.locator(".sheet, main").first().innerText().catch(() => "")) || (await p.locator("#connect").count()) > 0, "no connect view"); }
   await p.context().close(); }
+{ const ctx = await browser.newContext(devices["iPhone 13"]), page = await ctx.newPage(), errs = []; page.on("pageerror", (e) => errs.push(e.message));   // the demo's Rules screen shows sample rules
+  await page.goto(BASE.replace("/app/index.html", "/demo/index.html#rules")); await page.waitForTimeout(1500);
+  const rt = await page.locator("main").innerText();
+  check("the demo Rules screen shows sample rules, not an error", /Rules for every bot/.test(rt) && !/Could not load/.test(rt) && errs.length === 0, rt.slice(0, 150) + errs.join());
+  await ctx.close(); }
 await browser.close(); server.close();
 console.log(fails.length ? `\n${fails.length} failed:\n- ${fails.join("\n- ")}` : "\nAll checks passed.");
 process.exit(fails.length ? 1 : 0);

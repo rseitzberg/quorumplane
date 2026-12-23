@@ -198,6 +198,11 @@ function demoRpc(D, fn, a) {
         { key: "open-questions", version: 2, updated_at: at(-3), content: "Does single sign-on ship in 2.0? Ask Robert before the announcement.\nLogo files are still with design." },
         { key: "routine", version: 7, updated_at: at(-6), content: "1. Read my brief.\n2. Claim one task.\n3. Leave a note before stopping." }]);
     }
+    case "owner_rules": return ok({ proposals: [], docs: [
+      { key: "general", version: 3, body: "Ask the owner before spending money, sending anything outside the board, or publishing. Keep no secrets here. Never approve your own work.", changed_by: "owner", at: new Date(Date.now() - 6 * 864e5).toISOString() },
+      { key: "role:worker", version: 2, body: "Claim one task at a time, write down what you did when you finish, and hand it to a reviewer.", changed_by: "owner", at: new Date(Date.now() - 9 * 864e5).toISOString() },
+      { key: "role:reviewer", version: 1, body: "Check the work against the task. Approve small things yourself; send anything public to the owner.", changed_by: "owner", at: new Date(Date.now() - 9 * 864e5).toISOString() },
+      { key: "role:chief_of_staff", version: 1, body: "Sort the Inbox, keep the projects moving, and ask the owner when unsure.", changed_by: "owner", at: new Date(Date.now() - 9 * 864e5).toISOString() }] });
     case "owner_get_daily_limits": return ok({ tasks: { per_bot: 10, shared: 40, used_today: 31 }, entries: { per_bot: 20, shared: 60, used_today: 17 }, requests: { per_bot: 10, shared: 30, used_today: 6 } });
     case "owner_wake_limits": return ok({ global_daily_cap: 10, group_seconds: 600 });
     case "owner_set_wake_limits": return ok({ ok: true });
