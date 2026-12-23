@@ -83,7 +83,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
     const p = await open(device, "#projects");
     { const tx = await p.locator("main").innerText(); check(pre + "classic Projects screen draws on an old database", tx.toLowerCase().includes(`work - launch site ${dname}`), tx.slice(-400) + p.errors.join()); }
     await p.goto(BASE + "#bots"); await p.waitForTimeout(800); await p.reload(); await p.waitForTimeout(900);
-    check(pre + "classic Bots screen draws on an old database", (await p.locator("main table").count()) > 0, p.errors.join());
+    { const tx = await p.locator("main").innerText(); check(pre + "Bots screen draws on an old database", tx.length > 20 && !tx.includes("Could not") && p.errors.length === 0, tx.slice(0, 200) + p.errors.join()); }   // the redesigned Bots screen (or the classic table on a really old one)
     await p.goto(BASE + "#tasks"); await p.reload(); await p.waitForTimeout(900);
     check(pre + "classic Tasks screen draws on an old database", (await p.locator("main").innerText()).length > 20 && !(await p.locator("main").innerText()).includes("Could not"), p.errors.join());
     await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(900);
