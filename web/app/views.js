@@ -33,10 +33,11 @@ const seg = (name, opts, cur) => `<span class="seg" role="group">${opts.map(([v,
 export const subSwitch = (view, cur) => `<div class="subsw">${seg("sub", [["browse", "Browse"], ["manage", "Connections and settings"]], cur)}</div>`;
 
 // ---------- projects ----------
+let psearch = "";
 export async function drawProjects(main, route) {
   const r = await sb.rpc("owner_projects_list", { p_limit: 300 });
   if (r.error) return missing(r.error) ? false : (main.innerHTML = `<p class="mut"><b>Could not load projects.</b> ${esc(r.error.message)}</p>`, true);
-  const list = r.data ?? [], mode = pref("pv", "cards");
+  const all = r.data ?? [], mode = pref("pv", all.length > 8 ? "list" : "cards"), pq = (psearch ?? "").trim().toLowerCase(), list = pq ? all.filter((p) => p.name.toLowerCase().includes(pq)) : all;
   const chips = (p) => [p.open_tasks ? `<span class="chip">${p.open_tasks} open</span>` : "", p.in_review ? `<span class="chip a">${p.in_review} in review</span>` : "",
     p.blocked ? `<span class="chip r">${p.blocked} blocked</span>` : "", p.done_this_week ? `<span class="chip">${p.done_this_week} done this week</span>` : ""].join("");
   const bots = (p) => p.bots.length ? p.bots.map((b) => esc(b.display_name || b.name)).join(", ") : "Just you";
@@ -45,7 +46,10 @@ export async function drawProjects(main, route) {
     : `<button class="prow" data-open="${p.id}"><b>${esc(p.name)}</b>${p.private ? lock : ""}<span class="s">${p.open_tasks} open</span>${p.blocked ? `<span class="chip r">${p.blocked} blocked</span>` : ""}<span class="go2">›</span></button>`;
   const full = route?.id && route.full;
   main.innerHTML = full ? "" : `<div class="bar2">${seg("pv", [["cards", "Cards"], ["list", "List"]], mode)}<span class="sp"></span><button class="yes" data-connect>+ Connect</button></div>
+    ${all.length > 8 ? `<p><input id="psearch" type="search" placeholder="Find a project" aria-label="Find a project" value="${esc(psearch ?? "")}" autocomplete="off" style="width:100%"></p>` : ""}
     <div class="${mode === "cards" ? "pgrid" : "plist"}">${list.map(item).join("") || '<p class="mut">No projects yet. Use + Connect, or add one on the Tasks screen.</p>'}</div>`;
+  const ps = main.querySelector("#psearch");
+  if (ps) ps.oninput = () => { psearch = ps.value; const q = psearch.trim().toLowerCase(), rows = q ? all.filter((p) => p.name.toLowerCase().includes(q)) : all; main.querySelector(".pgrid, .plist").innerHTML = rows.map(item).join("") || '<p class="mut">No project matches.</p>'; };
   if (route?.id) {
     if (full) { main.innerHTML = `<div class="page" id="pp"></div>`; openProject(document.getElementById("pp"), route.id, route.tab, "page"); }
     else openProject(layer({ route: true }), route.id, route.tab, "sheet");
@@ -168,7 +172,10 @@ export async function drawBots(main, route) {
   const hasUsage = !ur.error && Array.isArray(ur.data);
   if (hasUsage) U = Object.fromEntries(ur.data.map((u) => [u.id, { requests: u.totals?.calls ?? 0, bytes_out: u.totals?.bytes_out, tasks_done: u.totals?.finished, warning: u.state ? { text: u.state.text, level: u.state.level } : null }]));
   let bots = br.data ?? [];
-  if (hasUsage) bots = bots.slice().sort((a, b) => sort === "warn" ? (U[b.id]?.warning ? 1 : 0) - (U[a.id]?.warning ? 1 : 0) || (U[b.id]?.requests ?? 0) - (U[a.id]?.requests ?? 0) : (U[b.id]?.requests ?? 0) - (U[a.id]?.requests ?? 0));
+  if (hasUsage) {
+    const req = (x) => U[x.id]?.requests ?? 0, nm = (x) => String(x.display_name || x.name);
+    bots = bots.slice().sort((a, b) => (sort === "warn" ? (U[b.id]?.warning ? 1 : 0) - (U[a.id]?.warning ? 1 : 0) : 0) || req(b) - req(a) || (a.parent_bot ? 1 : 0) - (b.parent_bot ? 1 : 0) || nm(a).localeCompare(nm(b), undefined, { numeric: true }));
+  }
   const top = Math.max(1, ...bots.map((b) => U[b.id]?.requests ?? 0));
   const mb = (x) => x == null ? "" : x >= 1048576 ? (x / 1048576).toFixed(1) + " MB" : Math.max(0, Math.round(x / 1024)) + " KB";
   const live = (b) => b.paused ? "red" : b.last_seen && Date.now() - new Date(b.last_seen) < 3600e3 ? "green" : "grey";
@@ -359,7 +366,7 @@ export async function drawTasks(main) {
   const sel = all.find((t) => t.id === selected);
   main.innerHTML = `<div class="bar2"><span class="sp"></span><label class="mut"><input type="checkbox" data-showdone ${showDone ? "checked" : ""}> Show done</label></div>
     <div class="tlist">${groups.map((g) => { const ts = tops(g), c = cnt(g), col = collapsed.has(gk(g));
-      return `<div class="grp" data-gid="${g.id ?? ""}" data-gkey="${gk(g)}"><button class="gh" data-fold="${gk(g)}" aria-expanded="${!col}"><span class="chev">${col ? "▸" : "▾"}</span><b>${esc(g.name)}</b>${g.private ? lock : ""}<span class="n">${c || ""}</span></button>${col ? "" : (g.key === "inbox" ? '<p class="mut gnote">New tasks land here. Your chief of staff can see them and sorts them into projects, and asks you when unsure.</p>' : g.key === "private" ? '<p class="mut gnote">No bot can see these.</p>' : "") + ts.map((t) => row(t, 0)).join("") || (botOpen[g.id] ? `<p class="mut empty">Nothing of yours here. ${botOpen[g.id]} bot task${botOpen[g.id] > 1 ? "s are" : " is"} open in this project: <button class="lnk" data-goto="projects/${g.id}/board">see the board</button>.</p>` : '<p class="mut empty">Nothing here. Add a task below, or drag one in.</p>')}</div>`; }).join("")}</div>
+      return `<div class="grp" data-gid="${g.id ?? ""}" data-gkey="${gk(g)}"><button class="gh" data-fold="${gk(g)}" aria-expanded="${!col}"><span class="chev">${col ? "▸" : "▾"}</span><b>${esc(g.name)}</b>${g.private ? lock : ""}<span class="n">${c || (!g.key && botOpen[g.id] ? `<span class="mut">${botOpen[g.id]} bot task${botOpen[g.id] > 1 ? "s" : ""}</span>` : "")}</span></button>${col || (!g.key && !ts.length && botOpen[g.id]) ? "" : (g.key === "inbox" ? '<p class="mut gnote">New tasks land here. Your chief of staff can see them and sorts them into projects, and asks you when unsure.</p>' : g.key === "private" ? '<p class="mut gnote">No bot can see these.</p>' : "") + ts.map((t) => row(t, 0)).join("") || (botOpen[g.id] ? `<p class="mut empty">Nothing of yours here. ${botOpen[g.id]} bot task${botOpen[g.id] > 1 ? "s are" : " is"} open in this project: <button class="lnk" data-goto="projects/${g.id}/board">see the board</button>.</p>` : '<p class="mut empty">Nothing here. Add a task below, or drag one in.</p>')}</div>`; }).join("")}</div>
     <div class="dock">${sel ? `<div class="tools"><button data-ind="in">⇥ Indent</button><button data-ind="out">⇤ Outdent</button><button data-moveto>Move to…</button><button data-up>Move up</button><button data-down>Move down</button><button data-priv>${sel.private ? "Make visible" : `${"🔒"} Make private`}</button></div>` : ""}
       <div class="quick"><input id="qadd" placeholder="New task" maxlength="200" aria-label="New task"><button class="lockb" data-lockq aria-pressed="${quickPrivate}" aria-label="Add as private (no bot can see it)" title="Private: no bot can see it">${lock}</button><button class="yes" data-add>Add</button></div></div>`;
   const rerender = () => C.draw();

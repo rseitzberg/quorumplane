@@ -189,7 +189,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
 
   // ---- projects: sheet, full page, direct links ----
   await p.goto(BASE + "#projects"); await p.reload(); await p.waitForTimeout(900);
-  await p.locator(".pcard", { hasText: `Work - Launch site ${dname}` }).tap(); await p.waitForSelector(".sheet[data-route] .phead");
+  await p.locator(".pcard, .prow", { hasText: `Work - Launch site ${dname}` }).tap(); await p.waitForSelector(".sheet[data-route] .phead");
   check(pre + "project opens as a sheet", (await p.locator(".sheet[data-route] .phead").innerText()).includes(`Work - Launch site ${dname}`) && p.url().includes("#projects/" + wk.id));
   await p.tap('.sheet [data-tab="breakdown"]'); await settle(p);
   check(pre + "breakdown tab lists the project's tasks", (await p.locator(".sheet .pbody").innerText()).includes(`Draft pricing page ${dname}`));
@@ -204,7 +204,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   await p.goto(BASE + `#projects/${wk.id}/full/activity`); await p.reload(); await p.waitForSelector("#pp .phead");
   check(pre + "direct link to a full page tab works", (await p.locator("#pp .phead").innerText()).includes(`Work - Launch site ${dname}`));
   await p.goto(BASE + `#projects/${wk.id}`); await p.reload(); await p.waitForSelector(".sheet[data-route] .phead");
-  check(pre + "direct link to the sheet works", (await p.locator(".pcard").count()) > 0);
+  check(pre + "direct link to the sheet works", (await p.locator(".pcard, .prow").count()) > 0);
   await p.tap(".sheet [data-close]"); await settle(p);
   check(pre + "closing the sheet returns to the list", (await p.locator(".sheet").count()) === 0 && p.url().endsWith("#projects"));
   // private project from settings and back
@@ -217,7 +217,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
 
   // ---- bots: profile, pause, resume ----
   await p.goto(BASE + "#bots"); await p.reload(); await p.waitForTimeout(900);
-  await p.locator(".pcard", { hasText: bn }).tap(); await p.waitForSelector(".sheet[data-route] .phead");
+  await p.locator(".pcard, .prow", { hasText: bn }).tap(); await p.waitForSelector(".sheet[data-route] .phead");
   await p.tap('.sheet [data-tab="settings"]'); await settle(p);
   await p.tap(".sheet [data-pause]"); await settle(p);
   rows = await db("bots", `name=eq.${bn}`); check(pre + "pause saves", rows[0].paused === true);
