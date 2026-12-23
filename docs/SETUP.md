@@ -61,6 +61,10 @@ never as a repository secret and never in a file or chat.
 
 ## Connect a bot
 
+The usual way is from the app: sign in as the owner, open Bots or Projects, tap **+ Connect**, copy the text it shows into
+the bot's instructions, and approve the bot's join request under Approvals. See [CLAUDE_PROJECTS.md](CLAUDE_PROJECTS.md)
+and [PLATFORMS.md](PLATFORMS.md). The method below is the older, manual one with a secret token, kept for scripts and tests.
+
 Each bot has its own secret token. Only the token's SHA-256 hash is stored.
 In the Supabase SQL editor of the project you are setting up, run this once per bot
 (change the name, platform and role). It prints the token **once**: save it in a
@@ -90,6 +94,13 @@ node scripts/test-mcp.mjs
 ```
 
 ## The screen
+
+Before you start: the app is not yet set up for a second owner. The two project addresses and their public keys are written
+in `web/app/app.js` (the `PROJECTS` list near the top; also in `web/oauth/consent.html` and `consent-personal.html`) and point at
+the maintainer's demo and personal projects. To use your own project, replace those two entries with your project's address
+and publishable key, host the `web/` folder (for example with GitHub Pages), and create your login in Supabase
+(Authentication, Users) and mark it as the owner (the `owners` table). There is no single guide for this path yet.
+
 
 `web/app/` is the signed-in app (a PWA, published with GitHub Pages at `/quorumplane/app/`). To
 anyone who is not signed in it shows only a sign-in form and requests no data. The app opens the personal project by default (`defaultProject` in `web/app/config.js`); add
