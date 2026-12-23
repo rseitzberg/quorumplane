@@ -1,0 +1,40 @@
+# Waking a Claude project from outside (test)
+
+Grok can be pinged by a webhook. A Claude project cannot receive one directly, but a Claude scheduled task can have an
+**API trigger**: a POST to the task's own fire URL starts a new run of that task. This repository has one manual
+workflow, **Wake a Claude project (test)**, that fires one such task once, so the idea can be tested before anything is built.
+
+Status: research preview on Anthropic's side. Source: [Automate work with scheduled tasks](https://code.claude.com/docs/en/routines)
+(API trigger, `/fire` endpoint, limits) and [Projects](https://code.claude.com/docs/en/claude-projects) (a task made from a
+project runs as threads in that project). Not confirmed: whether an API trigger works on a task made from inside a
+project, and whether a chat-type task (no repository) can have one. That is what the test finds out.
+
+## What the workflow does
+
+- Reads `CLAUDE_WAKE_URL` and `CLAUDE_WAKE_TOKEN` from the chosen environment's secrets. They are masked and never printed.
+- Refuses any URL that is not a Claude task fire URL, so the token cannot be sent anywhere else.
+- Sends one message, "There is waiting work in Quorumplane.", with the beta header `experimental-cc-routine-2026-04-01`.
+- Prints only the HTTP status and the answer's type, never the answer (it contains a session link).
+
+The message is wrapped by Anthropic as untrusted text. The task's own saved prompt must hold the real instruction
+(check `my_brief`, do what the rules say); the message only means "there is work". A fire is not an approval: the saved
+prompt cannot approve spending, sending or publishing.
+
+Limits (from the docs): 30 fires an hour per task, 100 an hour per account; fires draw on the subscription's usage like any run.
+
+## Design for the real thing (not built)
+
+1. **When to wake.** The server wakes a project bot only when it has waiting work: a task it can claim, an answer to
+   something it asked (`my_requests`), or a send-back. Never for read-only changes or its own actions.
+2. **Group changes.** Wakes are rate-shaped: after the first change, wait 10 minutes and send one wake for everything that
+   arrived. A change while a wake is already running adds nothing.
+3. **Limits.** At most 6 wakes per project per day (owner can change it), and never more than the platform's 30 an hour.
+   Paused bots, parked or closed projects and bots over their usage block are never woken.
+4. **Runaway stop.** If two wakes in a row end without the bot claiming or answering anything, wake that project at most
+   once a day until it does, and tell the owner. A wake counts as handled when the bot calls `my_brief`.
+5. **Where the URL and token live.** Not in the database and never in the repository. Per project, as secrets of the
+   rules server (set from a workflow like the chief's ping, approved by the owner); the database keeps only counters
+   (last wake, wakes today, empty wakes in a row).
+6. **Cost of a wake that finds nothing.** One cold Claude session: project instructions, the tool list and one
+   `my_brief` call, then it stops. The token cost is not documented and not measured yet; the test should read the
+   usage page before and after one wake to get a number. The limits above exist so empty wakes stay rare.
