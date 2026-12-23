@@ -280,5 +280,30 @@ check(Number(sql(`select count(*) from public.events where kind = 'observer_read
 owner(`select public.owner_update_bot((select id from public.bots where name = 'flow-observer'), '{"role": "worker"}'::jsonb)`);
 check((await call(OBS, "create_task", { project_id: PID, title: "x" })).text.includes("observer_read_only") === false, "13 once the owner changes the role it is no longer limited");
 
+// 14. the usual way: the observer is a project bot under the shared Claude connection; the connection and its other project bots keep working
+check(sql("select role from public.bots where name = 'flow-claude'") === "worker", "14 (setup: the shared connection is a worker)");
+const Lbad14 = (await call(GROK, "create_sub_bot", { connection_id: sql("select id from public.bots where name = 'flow-claude'"), name: "sneaky-obs", role: "observer" }));
+check(Lbad14.isError, "14 the chief cannot create an observer");
+const LobRaw = owner(`select public.owner_add_sub_bot((select id from public.bots where name = 'flow-claude'), 'flow-obs', 'observer', '{}')`).split("\n").find((l) => l.includes("flow-obs")); const Lob = (() => { try { return JSON.parse(LobRaw); } catch { return null; } })();
+check(Lob?.role === "observer" && Lob.parent_bot, "14 the owner adds an observer project bot under the shared connection");
+let errUp = "";
+try { owner(`select public.owner_update_bot((select id from public.bots where name = 'flow-claude'), '{"role": "observer"}'::jsonb)`); } catch (e) { errUp = String(e.stderr ?? e.message); }
+check(errUp.includes("connection_has_project_bots"), "14 a connection that has project bots cannot be made an observer");
+const OB = "flow-obs";
+check(!(await OLD.read(CLAUDE, "observer_overview", {}, OB)).isError, "14 the observer project bot reads the overview through the shared connection");
+check(!(await OLD.read(CLAUDE, "get_task", { task_id: T1 }, OB)).isError, "14 and a project task");
+const wbefore = snap();
+let obsWrites = true;
+for (const nm of allTools.filter((x) => !obsTools.includes(x))) {
+  const r = await OLD.change(CLAUDE, nm, { task_id: T1, project_id: PID }, OB);
+  if (!r.isError || !r.text.includes("observer_read_only")) { obsWrites = false; console.log("not refused:", nm, r.text.slice(0, 90)); }
+}
+check(obsWrites && snap() === wbefore, "14 every write tool is refused for the observer project bot and nothing changes");
+const Ldirect = await call(CLAUDE, "create_task", { project_id: PID, title: "direct write as observer", as: OB });
+check(Ldirect.isError && Ldirect.text.includes("observer_read_only"), "14 a direct write with the observer's name is refused as well");
+const Lwork = await OLD.change(CLAUDE, "log_entry", { project_id: PID, kind: "job_log", title: "Still working", data: { text: "other bot unaffected" } }, AS);
+check(!Lwork.isError, "14 another project bot on the same connection can still write");
+check(!(await OLD.change(CLAUDE, "log_entry", { project_id: PID, kind: "job_log", title: "Connection itself", data: { text: "x" } })).text.includes("observer_read_only"), "14 and the connection itself is not limited");
+
 console.log(bad ? `FAIL (${bad} of ${n})` : `PASS (${n} checks)`);
 process.exit(bad ? 1 : 0);

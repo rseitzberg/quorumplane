@@ -25,6 +25,32 @@ begin
   execute src;
 end $mig$;
 
+
+-- The observer is normally a project bot (a sub-bot) under a shared connection, so the connection keeps its own role and the other
+-- project bots keep working. Only the owner can create one or give the role; a connection that has project bots cannot become one.
+alter table public.bots drop constraint bots_sub_bot_shape;
+alter table public.bots add constraint bots_sub_bot_shape check (
+  parent_bot is null or (token_hash is null and oauth_client_id is null and role in ('worker', 'reviewer', 'scout', 'observer')));
+
+do $mig$
+declare src text;
+begin
+  select pg_get_functiondef('public._add_sub_bot(text, uuid, text, text, uuid[])'::regprocedure) into src;
+  src := replace(src, $q$if coalesce(p_role, 'worker') not in ('worker', 'reviewer', 'scout') then raise exception 'invalid_role'; end if;$q$,
+    $q$if coalesce(p_role, 'worker') not in ('worker', 'reviewer', 'scout') and not (p_actor = 'owner' and p_role = 'observer') then raise exception 'invalid_role'; end if;$q$);
+  src := replace(src, $q$par.parent_bot is not null or par.role = 'chief_of_staff' then$q$, $q$par.parent_bot is not null or par.role in ('chief_of_staff', 'observer') then$q$);
+  if src not like '%p_actor = ''owner'' and p_role = ''observer''%' or src not like '%''chief_of_staff'', ''observer''%' then raise exception '_add_sub_bot text not as expected'; end if;
+  execute src;
+
+  select pg_get_functiondef('public.owner_update_bot(uuid, jsonb)'::regprocedure) into src;
+  src := replace(src, $q$  if (p_changes ? 'daily_create_cap'$q$, $q$  if nrole = 'observer' and t.parent_bot is null and exists (select 1 from public.bots c where c.parent_bot = t.id) then
+    raise exception 'connection_has_project_bots';
+  end if;
+  if (p_changes ? 'daily_create_cap'$q$);
+  if src not like '%connection_has_project_bots%' then raise exception 'owner_update_bot text not as expected 2'; end if;
+  execute src;
+end $mig$;
+
 -- Everything an observer needs in one read: bots, usage, open usage alerts, tasks by status, waiting for the owner, rule versions
 -- and the latest events (kind, actor and task only, plus refusal codes). No private project, private task or recovery data.
 create function public.observer_overview(p_bot uuid) returns jsonb

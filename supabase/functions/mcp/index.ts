@@ -129,6 +129,7 @@ const WHY: Record<string, string> = {
   note_required: "a note of 5 to 1000 characters is required: how the done test was met, or what to fix",
   observer_read_only: "this role can only read: it changes nothing and cannot use change_action; ask the owner if it needs more",
   observer_rate_limited: "too many reads this hour; wait a while",
+  connection_has_project_bots: "this connection has project bots; add an observer as a project bot under it instead of changing the connection",
   not_observer: "only the observer role may use this",
   own_entry_refused: "you cannot check your own record; another bot has to",
   already_approved: "the owner already approved this record; it cannot be changed by a bot",
@@ -607,16 +608,17 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
       const conn = bot;
       bot = acting.bot;
       const bytesIn = JSON.stringify(p.arguments ?? {}).length;
-      // Observer: a read-only role. The connection's own role decides (so `as` cannot borrow a project bot's powers); only the
-      // read tools above work, change_action never does, and its reads are logged (tool name only) instead of counted as usage.
-      if (await roleOf(conn) === "observer") {
+      // Observer: a read-only role, normally a project bot under a shared connection (`as`) or a connection of its own. Either the
+      // connection or the bot acting as a project bot being an observer limits the call to the read tools above; change_action never
+      // works; reads are logged (tool name only) instead of counted as usage.
+      const connRole = await roleOf(conn);
+      if (connRole === "observer" || (bot !== conn && await roleOf(bot) === "observer")) {
         const wanted = p.name === "read_action" || p.name === "change_action" ? String(args.action ?? "") : String(p.name);
         const okTool = p.name === "list_actions" || p.name === "read_action" ? (p.name === "list_actions" || OBSERVER_TOOLS.has(wanted)) : (p.name !== "change_action" && OBSERVER_TOOLS.has(wanted));
-        if (!okTool) { await rpc("log_refusal", { p_bot: conn, p_tool: wanted, p_code: "observer_read_only" }); return refused(id, "observer_read_only"); }
-        if (args.as !== undefined || innerArgs.as !== undefined) return refused(id, "observer_read_only");
-        const lg = await rpc("observer_log", { p_bot: conn, p_tool: wanted });
+        if (!okTool) { await rpc("log_refusal", { p_bot: bot, p_tool: wanted, p_code: "observer_read_only" }); return refused(id, "observer_read_only"); }
+        if (connRole === "observer" && (args.as !== undefined || innerArgs.as !== undefined)) return refused(id, "observer_read_only");
+        const lg = await rpc("observer_log", { p_bot: bot, p_tool: wanted });
         if (lg.data !== true) return refused(id, "observer_rate_limited");
-        bot = conn;
         observerCall = true;
       }
       if (p.name !== "list_actions" && !observerCall) {
