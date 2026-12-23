@@ -199,6 +199,8 @@ function demoRpc(D, fn, a) {
         { key: "routine", version: 7, updated_at: at(-6), content: "1. Read my brief.\n2. Claim one task.\n3. Leave a note before stopping." }]);
     }
     case "owner_get_daily_limits": return ok({ tasks: { per_bot: 10, shared: 40, used_today: 31 }, entries: { per_bot: 20, shared: 60, used_today: 17 }, requests: { per_bot: 10, shared: 30, used_today: 6 } });
+    case "owner_wake_limits": return ok({ global_daily_cap: 10, group_seconds: 600 });
+    case "owner_set_wake_limits": return ok({ ok: true });
     case "owner_set_daily_limits": return ok({ saved: true });
     case "owner_wake_status": return ok(a.p_bot === "b-quill" ? { configured: true, enabled: true, daily_cap: 3, queued: false, last_wake_at: at(-3), last_status: 200, empty_in_a_row: 0, wakes_24h: 1 } : { configured: false });
     case "owner_projects_list": return ok(D.projects.map((p) => { const ts = D.tasks.filter((t) => t.project_id === p.id && t.level === "project");

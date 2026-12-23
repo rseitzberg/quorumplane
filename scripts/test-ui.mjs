@@ -419,6 +419,14 @@ for (const [file, host, name] of [["consent.html", "tjyhrwoqlwvnmgggckqd.supabas
   await page.fill("[data-dl=tasks_per_bot]", "12"); await page.tap("[data-dlsave]"); await page.waitForTimeout(300);
   check("valid numbers save", (await page.locator("[data-dlmsg]").innerText()).startsWith("Saved"), await page.locator("[data-dlmsg]").innerText());
   await ctx.close(); }
+if (!OLD_DB) { const p = await open(devices["iPhone 13"], "#settings"); await p.waitForTimeout(800);   // signed in: Daily limits read and save through the real functions
+  check("signed-in Settings shows Daily limits", (await p.locator("main").innerText()).toLowerCase().includes("daily limits") && (await p.locator("[data-dl=tasks_shared]").count()) === 1, p.errors.join());
+  await p.fill("[data-dlwake]", "11"); await p.fill("[data-dl=tasks_shared]", "41"); await p.fill("[data-dl=entries_per_bot]", "21"); await p.tap("[data-dlsave]"); await p.waitForTimeout(800);
+  check("Daily limits save", (await p.locator("[data-dlmsg]").innerText()).startsWith("Saved"), await p.locator("[data-dlmsg]").innerText());
+  await p.reload(); await p.waitForTimeout(1500);
+  check("saved limits are still there after a reload", (await p.locator("[data-dl=tasks_shared]").inputValue()) === "41" && (await p.locator("[data-dl=entries_per_bot]").inputValue()) === "21" && (await p.locator("[data-dlwake]").inputValue()) === "11", await p.locator("[data-dl=tasks_shared]").inputValue());
+  await p.fill("[data-dl=tasks_shared]", "40"); await p.fill("[data-dl=entries_per_bot]", "20"); await p.fill("[data-dlwake]", "10"); await p.tap("[data-dlsave]"); await p.waitForTimeout(500);
+  await p.context().close(); }
 await browser.close(); server.close();
 console.log(fails.length ? `\n${fails.length} failed:\n- ${fails.join("\n- ")}` : "\nAll checks passed.");
 process.exit(fails.length ? 1 : 0);
