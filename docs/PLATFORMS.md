@@ -4,15 +4,16 @@ How to connect each bot platform to the rules server. Each entry will record the
 date it was last checked.
 
 The rules server speaks MCP over HTTP (stateless JSON) and takes `Authorization: Bearer <token>`.
-Per-platform connection steps are untested until each is tried on the demo (runbook 2.x); do not
-treat the table as confirmed.
+Status, as of 2026-12-23: **Claude** and **Grok** are tested and in daily use (Claude connects through a custom connector, Grok
+is the chief of staff and sends the phone alerts). **ChatGPT** and **Gemini** are still untested here; their steps below come from
+the platforms' own documentation, not from a run. Do not treat an untested row as confirmed.
 
 | Platform | How it connects | Last checked |
 | --- | --- | --- |
 | Claude | Custom connector with the server URL, OAuth with dynamic client registration. **Tested: works end to end on the demo (2026-12-21).** Static header auth is beta for a limited set of organizations only | 2026-12-21 |
 | ChatGPT | chatgpt.com/plugins, plus, **Add custom MCP server**, enter the URL, choose OAuth. Supports DCR and Client ID Metadata Documents, streaming HTTP and SSE. Write tools ask for confirmation unless marked read-only. Plans: OpenAI's help page says custom MCP with write tools is for Business and Enterprise/Edu, and Pro gets read/fetch only; a third-party guide says developer mode is on Plus too (**disputed**). Free has no custom MCP. **Untested** | 2026-12-21 |
 | Gemini | gemini.google.com on a computer, Settings, Connected Apps, Add a custom app, enter the URL (DCR needed, else enter credentials). US only, 18+, personal Google account, English only, web app to set up and then also works on mobile. Forum reports of OAuth stopping after the callback exist. **Untested** | 2026-12-21 |
-| Grok | grok.com/connectors, New Connector, Custom, enter the URL. The page does not say which auth methods are supported. Server must be public. **Untested** | 2026-12-21 |
+| Grok | grok.com/connectors, New Connector, Custom, enter the URL. The page does not say which auth methods are supported. Server must be public. **Tested: connected as the chief of staff (demo 2026-12-21, personal 2026-12-22), alerts to the phone work** | 2026-12-22 |
 
 Sources: OpenAI developer mode guide, Google Gemini help (custom apps), Grok connectors docs.
 Our OAuth metadata lives under the Supabase auth address, so each platform's discovery needs a

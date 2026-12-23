@@ -95,12 +95,8 @@ node scripts/test-mcp.mjs
 
 ## The screen
 
-Before you start: the app is not yet set up for a second owner. The two project addresses and their public keys are written
-in one file, `web/projects.js` (the app, the demo and both consent pages read it), and point at the maintainer's demo and
-personal projects. To use your own project, replace those two entries with your project's address
-and publishable key, host the `web/` folder (for example with GitHub Pages), and create your login in Supabase
-(Authentication, Users) and mark it as the owner (the `owners` table). There is no single guide for this path yet.
-
+To run the owner's app against your own project, follow [OWN_COPY.md](OWN_COPY.md): it covers the project address file
+(`web/projects.js`), hosting the `web/` folder, creating your login and marking it as the owner.
 
 `web/app/` is the signed-in app (a PWA, published with GitHub Pages at `/quorumplane/app/`). To
 anyone who is not signed in it shows only a sign-in form and requests no data. The app opens the personal project by default (`defaultProject` in `web/app/config.js`); add
