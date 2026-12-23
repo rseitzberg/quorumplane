@@ -224,8 +224,8 @@ async function sheetAct(btn) {
 }
 async function drawView() {
   const main = $("main");
-  try { const nm = await sb.from("bots").select("name,display_name").not("display_name", "is", null); NAMES = Object.fromEntries((nm.data ?? []).map((b) => [b.name, b.display_name])); } catch { NAMES = {}; }
-  main.innerHTML = `<p class="mut">Loading…</p>`; main.onclick = null; main.onchange = null; main.oninput = null;
+  try { const nm = await Promise.race([sb.from("bots").select("name,display_name").not("display_name", "is", null), new Promise((_, no) => setTimeout(no, 3000))]); NAMES = Object.fromEntries((nm.data ?? []).map((b) => [b.name, b.display_name])); } catch { NAMES = {}; }
+  main.innerHTML = `<p class="mut" data-loading>Loading…</p>`; setTimeout(() => { const l = main.querySelector("[data-loading]"); if (l) l.textContent = "Still loading. Check your connection; this page will fill in when it answers."; }, 8000); main.onclick = null; main.onchange = null; main.oninput = null;
   const NEWV = { projects: V.drawProjects, bots: V.drawBots, tasks: V.drawTasks };
   if (NEWV[view] && sub[view] !== "manage" && await NEWV[view](main, route)) return;
   if (view === "today") {
@@ -258,7 +258,7 @@ async function drawView() {
     const rnotes = await loadNotes(rvs.map((t) => t.id));
     const brief = (br.data ?? [])[0];
     main.innerHTML = `${brief ? `<button class="t brief" data-brief aria-expanded="false"><span class="mut">DAILY BRIEF · ${esc(brief.day)} · ${who(brief.bot)}</span><span class="bt">${esc(brief.body)}</span><span class="more2">Read more ▾</span></button>` : ""}
-      ${owner ? "" : '<p class="mut">Sign in as the owner to see proposals.</p>'}
+      ${owner ? (!(pj.data ?? []).length && !dec.length && !rvs.length && !mine.length ? '<p class="mut">Nothing here yet. Open Bots and tap + Connect to add your first bot, or add a task on the Tasks screen.</p>' : !dec.length && !rvs.length ? '<p class="mut">Nothing needs you right now.</p>' : "") : io.data === false ? '<p class="mut">Sign in as the owner to see proposals.</p>' : '<p class="mut"><b>Could not load your approvals.</b> Reload the page; if it keeps happening, sign out and sign in again.</p>'}
       ${(() => { const c = cs.error ? null : cs.data; if (!c?.exists || !(c.silent || c.stopped)) return ""; const w = { proposals: dec.filter((x) => x.k === "p").length, review: rvs.length, joins: dec.filter((x) => x.k === "j").length }, n = w.review + w.proposals + w.joins;   // the same lists as the sections below, so the numbers always agree
         const why = c.stopped ? (c.paused ? "is paused" : "was stopped by the usage limit") : c.silent_hours == null ? "has not connected yet" : `has been silent for ${Math.round(c.silent_hours)} hours`;
         return `<div class="t warnbox" role="status"><b>⚠ Your chief of staff ${why}.</b><div class="mut">${n ? `${n} thing${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} for you (${w.proposals ?? 0} to decide, ${w.review ?? 0} in review, ${w.joins ?? 0} asking to join). Alerts that come through it may not reach you, so check here.` : "Alerts that come through it may not reach you."}</div></div>`; })()}
@@ -284,7 +284,7 @@ async function drawView() {
       sb.from("tasks").select("id,title,details,status,due,priority,project_id,repeat,private,completed_at,needs_human,place,minutes,energy")
         .eq("level", "personal").neq("status", "dropped").order("due", { ascending: true, nullsFirst: false }).limit(400),
       sb.from("projects").select("id,name,private").order("name")]);
-    if (tr.error || pr.error) return (main.innerHTML = `<p class="mut">Sign in as the owner to manage your tasks.</p>`);
+    if (tr.error || pr.error) return (main.innerHTML = `<p class="mut"><b>Could not load your tasks.</b> ${esc(String((tr.error ?? pr.error).message ?? "").slice(0, 140))}. Reload the page; if it keeps happening, sign out and sign in again. (Signed in with the wrong login? Use the owner login.)</p>`);
     const projs = pr.data ?? [], pname = (id) => projs.find((x) => x.id === id)?.name;
     const today = new Date().toLocaleDateString("en-CA"), day = (n) => new Date(Date.now() + n * 864e5).toLocaleDateString("en-CA");
     const all = tr.data ?? [], open = all.filter((t) => t.status !== "done");
@@ -454,7 +454,7 @@ async function drawView() {
       if (!rv.error && (rv.data ?? []).length) fwork = `<h2>Finished work to check (${rv.data.length})</h2>${rv.data.slice(0, 5).map(rcard).join("")}${rv.data.length > 5 ? `<details><summary class="mut">Show ${rv.data.length - 5} more</summary>${rv.data.slice(5).map(rcard).join("")}</details>` : ""}`;
       if (!dn.error && (dn.data ?? []).length) fdone = `<details class="t"><summary><b>Recently finished by bots (${dn.data.length})</b></summary><p class="mut">Closed too early? Reopen it and the task goes back to Next for a bot to pick up.</p>${dn.data.map((t) => `<div>${esc(t.title)} <small class="mut">${esc(pn2[t.project_id] ?? "")} · ${who(t.claimed_by)} · ${ago(t.updated_at)}</small> <button class="mut" data-rv="${t.id}" data-a="reopen">Reopen</button></div>`).join("")}</details>`;
     }
-    main.innerHTML = `${fin}<h2>To decide (${pend.length})</h2>${pend.map(card).join("") || '<p class="mut">Nothing waiting.</p>'}${fwork}${fdone}<h2>Decided</h2>${done.map(card).join("")}`;
+    main.innerHTML = `${fin}<h2>To decide (${pend.length})</h2>${pend.map(card).join("") || '<p class="mut">Nothing waiting.</p>'}${fwork}${fdone}${done.length ? `<h2>Decided</h2>${done.map(card).join("")}` : ""}`;
     main.onclick = async (e) => {
       const ja = e.target.dataset?.ja;
       if (ja) {
