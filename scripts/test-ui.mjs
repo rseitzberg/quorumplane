@@ -249,6 +249,20 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   const today = await p.locator("main").innerText();
   check(pre + "Today shows Decide and In review", today.includes("Decide") && today.includes("In review"));
   await shot(p, `${dname}-today`);
+  // ---- the way into Connections and settings, by tapping (the form to add a project bot by hand lives there) ----
+  for (const v of ["bots", "projects", "tasks"]) {
+    await p.goto(BASE + "#" + v); await p.reload(); await p.waitForTimeout(1200);
+    await p.locator(".mlink [data-sub=manage]").tap(); await p.waitForTimeout(900);
+    check(pre + `${v}: Connections and settings opens from the screen and offers the way back`, (await p.locator(".subsw [data-sub=browse]").count()) === 1);
+    if (v === "bots") {
+      check(pre + "Advanced: add a project bot by hand is reachable by tapping", (await p.locator("summary", { hasText: "Advanced: add a project bot by hand" }).count()) === 1);
+      await p.locator("summary", { hasText: "Advanced: add a project bot by hand" }).tap(); await p.waitForTimeout(300);
+      check(pre + "the form opens with its connection and name fields", (await p.locator("#sb_parent").isVisible()));
+    }
+    await p.locator(".subsw [data-sub=browse]").tap(); await p.waitForTimeout(900);
+    check(pre + `${v}: Browse brings the new screen back`, (await p.locator(".mlink [data-sub=manage]").count()) === 1);
+  }
+  await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1000);
   // ---- scratch pad: a bot's own notes on its page (or a plain "not available yet" on an older database) ----
   { await rest("memory_notes", "POST", { scope: "bot", bot_id: bot.id, key: `pad-${dname}`, content: `Remember the launch date ${dname}`, updated_by: bn });
     await p.goto(BASE + `#bots/${bot.id}/full/pad`); await p.reload(); await p.waitForTimeout(1500);
