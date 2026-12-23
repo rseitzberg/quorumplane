@@ -22,9 +22,11 @@ const ICO = { today: "M5 5h14v15H5z M5 10h14 M9 3v4 M15 3v4", tasks: "M12 3a9 9 
   projects: "M3 7h18v12H3z M3 7l2-3h5l2 3", bots: "M5 8h14v10H5z M12 4v4 M9 13h.01 M15 13h.01", dashboards: "M4 20V10 M10 20V4 M16 20v-7 M22 20H2", activity: "M3 12h4l3-8 4 16 3-8h4",
   about: "M12 3a9 9 0 100 18 9 9 0 000-18z M12 11v6 M12 7.5h.01", knowledge: "M5 4h10a3 3 0 013 3v13H8a3 3 0 01-3-3z M8 8h6 M8 12h6",
   rules: "M6 3h12v18H6z M9 8h6 M9 12h6 M9 16h4", settings: "M12 8a4 4 0 100 8 4 4 0 000-8z M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M4.9 19.1L7 17 M17 7l2.1-2.1" };
-const icon = (n) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICO[n]}"/></svg>`;
-const NAV = DEMO ? [["Start here", ["about"]], ["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["tasks", "lists"]], ["Manage", ["projects", "approvals", "bots", "rules", "knowledge", "settings"]]]
-  : [["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["tasks", "lists"]], ["Manage", ["projects", "approvals", "bots", "rules", "knowledge", "settings"]]];
+const ICO_EXTRA = { inbox: "M4 13l2-8h12l2 8 M4 13v6h16v-6 M4 13h5l1 2h4l1-2h5" };   // menu-only icons (not pages)
+const icon = (n) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICO[n] ?? ICO_EXTRA[n]}"/></svg>`;
+const NAV = DEMO ? [["Start here", ["about"]], ["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["inbox", "lists", "tasks"]], ["Manage", ["projects", "approvals", "bots", "rules", "knowledge", "settings"]]]
+  : [["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["inbox", "lists", "tasks"]], ["Manage", ["projects", "approvals", "bots", "rules", "knowledge", "settings"]]];
+let INBOX_N = 0, GO_INBOX = false;   // the Inbox line in the menu opens Tasks at the Inbox group
 let LIST_NAV = [];   // the few most recent open lists, shown under Lists in the menu
 let LISTS_OK = true;   // false when the connected database has no list functions yet (the app can be newer than the database)
 const label = (v) => v === "about" ? "About this demo" : v[0].toUpperCase() + v.slice(1);
@@ -35,9 +37,9 @@ const setMenu = (open) => { const wasOpen = document.body.classList.contains("me
 let BADGE = 0;
 function nav() {
   $("nav").innerHTML = NAV.map(([sec, vs]) => `<div class="sec">${sec}</div>` + vs.filter((v) => v !== "lists" || LISTS_OK).map((v) =>
-    `<button class="nav" data-v="${v}" ${v === view && !(v === "lists" && route?.id) ? 'aria-current="page"' : ""}>${icon(v)}<span>${label(v)}</span>${v === "approvals" && BADGE ? `<span class="bdg" aria-label="${BADGE} waiting">${BADGE}</span>` : ""}</button>` + (v === "lists" ? LIST_NAV.map((l) => `<button class="nav nav-sub" data-v="lists" data-lid="${esc(l.id)}" ${view === "lists" && route?.id === "list:" + l.id ? 'aria-current="page"' : ""}><span>${esc(l.name)}</span><span class="bdg" aria-label="${l.left} left">${l.left}</span></button>`).join("") : "")).join("")).join("");
+    `<button class="nav" data-v="${v === "inbox" ? "tasks" : v}" ${v === "inbox" ? 'data-inbox="1"' : ""} ${v === view && v !== "inbox" && !(v === "lists" && route?.id) ? 'aria-current="page"' : ""}>${icon(v)}<span>${label(v)}</span>${v === "approvals" && BADGE ? `<span class="bdg" aria-label="${BADGE} waiting">${BADGE}</span>` : ""}${v === "inbox" && INBOX_N ? `<span class="bdg" aria-label="${INBOX_N} in the Inbox">${INBOX_N}</span>` : ""}</button>` + (v === "lists" ? LIST_NAV.map((l) => `<button class="nav nav-sub" data-v="lists" data-lid="${esc(l.id)}" ${view === "lists" && route?.id === "list:" + l.id ? 'aria-current="page"' : ""}><span>${esc(l.name)}</span><span class="bdg" aria-label="${l.left} left">${l.left}</span></button>`).join("") : "")).join("")).join("");
   $("topT").textContent = label(view); $("pageH").textContent = label(view);
-  $("nav").onclick = (e) => { const b = e.target.closest("[data-v]"), v = b?.dataset.v; if (v) { setMenu(false); go(b.dataset.lid ? "lists/list:" + b.dataset.lid : v); } };
+  $("nav").onclick = (e) => { const b = e.target.closest("[data-v]"), v = b?.dataset.v; if (v) { setMenu(false); GO_INBOX = !!b.dataset.inbox; go(b.dataset.lid ? "lists/list:" + b.dataset.lid : v); } };
 }
 function shell() {
   $("menuB").onclick = () => setMenu(!document.body.classList.contains("menu-open"));
@@ -89,12 +91,15 @@ async function refreshBadge() {
     n(sb.from("tasks").select("id", { count: "exact", head: true }).eq("status", "review").eq("level", "project")),
     sb.rpc("owner_join_requests"),
     n(sb.from("tasks").select("id", { count: "exact", head: true }).eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)"))]);
+  const inb = await n(sb.from("tasks").select("id", { count: "exact", head: true }).eq("level", "personal").eq("status", "inbox").eq("private", false));
+  if (inb !== INBOX_N) { INBOX_N = inb; nav(); }
   const tot = p + r + q + (j.error ? 0 : (j.data ?? []).length);
   if (tot !== BADGE) { BADGE = tot; nav(); }
 }
 async function draw() {
   document.querySelectorAll(".sheet[data-route]").forEach((sh) => { const d = sh.previousElementSibling; if (d?.classList.contains("dim")) d.remove(); sh.remove(); });
   await drawView();
+  if (GO_INBOX && view === "tasks") { GO_INBOX = false; $("main").querySelector('[data-gkey="inbox"]')?.scrollIntoView({ block: "start" }); }
   if (!DEMO && (await isOwner())) refreshBadge();
   if (sub[view] === "manage" && ["projects", "bots", "tasks"].includes(view)) $("main").insertAdjacentHTML("afterbegin", V.subSwitch(view, "manage"));
   if (DEMO && view !== "settings") $("main").querySelectorAll("button:not([data-actmore],[data-back],[data-tab],[data-bot],[data-task],.rowb,.kcard,[data-info],[data-go],[data-brief],[data-open],[data-sub],[data-pv],[data-urange],[data-usort],[data-fold],[data-qfold],[data-donefold],[data-inboxmore],[data-select],[data-detail],[data-goto],[data-connect],.gh,.rt,.pcard,.prow,[data-lgo],[data-lhidden],[data-lt],[data-lon],[data-lq],[data-lcopy]),input,select,textarea").forEach((el) => { el.disabled = true; });
