@@ -250,6 +250,13 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   await p.tap(".sheet [data-act=r-yes]"); await settle(p);
   rows = await db("tasks", `id=eq.${rv.id}`); check(pre + "approve finished work on Approvals saves", rows[0].status === "done", rows[0].status);
   await rest("tasks?id=eq." + rv.id, "PATCH", { status: "review" }).catch(() => {});
+  await p.goto(BASE + "#tasks"); await p.reload(); await p.waitForTimeout(900);
+  await rest("tasks", "POST", Array.from({ length: 12 }, (_, i) => ({ title: `Inbox filler ${i} ${dname}`, level: "personal", status: "inbox", private: false, owner: "robert" })));
+  await p.reload(); await p.waitForTimeout(900);
+  const n0 = await p.locator(".grp[data-gkey=inbox] .tk").count();
+  check(pre + "the Inbox shows 10 and offers the rest", n0 === 10 && (await p.locator("[data-inboxmore]").count()) === 1, String(n0));
+  await p.tap("[data-inboxmore]"); await settle(p);
+  check(pre + "Show more reveals the whole Inbox", (await p.locator(".grp[data-gkey=inbox] .tk").count()) > 10);
   // a project asking to join: one tap creates the project and its bot
   const jn = `Join me ${dname}`;
   const [jr] = await rest("join_requests", "POST", { connection_id: bot.id, project_name: jn, norm_name: jn.toLowerCase(), bot_name: `join-me-${dname}`, purpose: "test", brief: "A brief" });
@@ -259,6 +266,10 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1200);
   await shot(p, `${dname}-today-decide`);
   const tt = await p.locator("main").innerText();
+  await rest("bots", "POST", { name: `chief-${dname}`, platform: "grok", role: "chief_of_staff", token_hash: `c-${dname}`, paused: dname === "ipad" }).catch(() => {});
+  await p.reload(); await p.waitForTimeout(1200);
+  { const tx = await p.locator("main").innerText(), b = tx.match(/(\d+) to decide, (\d+) in review, (\d+) asking to join/), sec = (k) => Number((tx.match(new RegExp(k + "\\s+(\\d+)")) ?? [])[1]);
+    check(pre + "the banner and the sections show the same numbers", !!b && Number(b[2]) === sec("In review") && Number(b[1]) + Number(b[3]) === sec("Decide"), `${b?.slice(1)} vs ${sec("In review")}/${sec("Decide")}`); }
   check(pre + "Today's Decide lists a project asking to join but not records", tt.includes(jn) && !tt.includes(rtitle), tt.slice(0, 300));
   check(pre + "the menu counts what waits on you", (await p.locator(".nav[data-v=approvals] .bdg").count()) > 0);
   await p.goto(BASE + "#approvals"); await p.reload(); await p.waitForTimeout(1200); await shot(p, `${dname}-approvals`);
