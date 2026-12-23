@@ -77,7 +77,7 @@ async function draw() {
   await drawView();
   if (!DEMO && (await isOwner())) refreshBadge();
   if (sub[view] === "manage" && ["projects", "bots", "tasks"].includes(view)) $("main").insertAdjacentHTML("afterbegin", V.subSwitch(view, "manage"));
-  if (DEMO && view !== "settings") $("main").querySelectorAll("button:not([data-info],[data-go],[data-brief],[data-open],[data-sub],[data-pv],[data-urange],[data-usort],[data-fold],[data-select],[data-detail],[data-goto],[data-connect],.gh,.rt,.pcard,.prow),input:not([data-showdone]),select:not(#qproj),textarea").forEach((el) => { el.disabled = true; });
+  if (DEMO && view !== "settings") $("main").querySelectorAll("button:not([data-info],[data-go],[data-brief],[data-open],[data-sub],[data-pv],[data-urange],[data-usort],[data-fold],[data-donefold],[data-inboxmore],[data-select],[data-detail],[data-goto],[data-connect],.gh,.rt,.pcard,.prow),input,select,textarea").forEach((el) => { el.disabled = true; });
 }
 // Three different situations used to share one line: a failed read, a signed-in account that is not the owner
 // (row security hides everything from it), and an owner whose screen is simply empty. Say which one it is.
