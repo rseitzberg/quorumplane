@@ -2,7 +2,7 @@
 
 A **template** is a reusable list: a store (H-E-B, Walmart), a trip (packing), any checklist. The owner keeps the items in the order they want, optionally in **sections** (aisles, rooms, anything) and optionally with a usual **quantity**. **Create list** opens the template; the owner ticks what they need this time (with quantities), adds anything else at the bottom, and saves. The list copies those items, in template order, so later edits to the template never change a list already made. Lists show under **Lists** in the Personal menu group.
 
-## What is stored (migration 20261223120000)
+## What is stored (migration 20261223140000)
 `list_templates`, `list_template_items` (section is a text on each item; sections run in order of appearance), `lists`, `list_items`. No direct table access for the app or for bots: owner functions (`owner_lists_overview`, `owner_save_template`, `owner_create_list`, `owner_check_list_items`, ...) and rules-server functions do the work. All owner data, no private details in the demo.
 
 ## Bots
