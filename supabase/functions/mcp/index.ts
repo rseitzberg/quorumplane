@@ -554,7 +554,6 @@ async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, b
   if (!out.ok) {
     const e = out.data as { message?: string };
     const code = e?.message ?? "error";
-    await rpc("log_refusal", { p_bot: bot, p_tool: tool.name, p_code: code }).catch(() => null);
     return refused(id, friendly(code));
   }
   if (tool.name === "propose_rule" && (out.data as Json)?.status === "pending") await notifyOwner({ kind: "approval", title: "A rule change was proposed" });
@@ -617,6 +616,8 @@ async function usageRecord(bot: string, tool: string, args: Json, res: unknown, 
     const refused = !!r?.isError, text = r?.content?.[0]?.text ?? "";
     const add = refused ? [0, 0, 0] : (ADDS[tool] ?? [0, 0, 0]);
     const { as: _as, ...rest } = args;
+    // every refusal, whichever check made it, is kept with its tool and code (never the arguments), so it can be explained later
+    if (refused) { const code = /^refused: ([a-z0-9_]{1,60})/.exec(text)?.[1] ?? "unknown"; await rpc("log_refusal", { p_bot: bot, p_tool: tool, p_code: code }).catch(() => null); }
     const out = await rpc("usage_record", { p_bot: bot, p_tool: tool, p_mode: tool === "list_actions" ? "read" : mode(tool), p_refused: refused, p_in: bytesIn, p_out: text.length,
       p_tasks: add[0], p_notes: add[1], p_entries: add[2], p_finished: !refused && tool === "set_status" && (args.to === "review" || args.to === "done") ? 1 : 0,
       p_claim: !refused && tool === "claim_task" ? 1 : 0, p_release: !refused && tool === "release_task" ? 1 : 0,
@@ -660,7 +661,7 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
       if (connRole === "observer" || (bot !== conn && await roleOf(bot) === "observer")) {
         const wanted = p.name === "read_action" || p.name === "change_action" ? String(args.action ?? "") : String(p.name);
         const okTool = p.name === "list_actions" || p.name === "read_action" ? (p.name === "list_actions" || OBSERVER_TOOLS.has(wanted)) : (p.name !== "change_action" && OBSERVER_TOOLS.has(wanted));
-        if (!okTool) { await rpc("log_refusal", { p_bot: bot, p_tool: wanted, p_code: "observer_read_only" }); return refused(id, "observer_read_only"); }
+        if (!okTool) return refused(id, "observer_read_only");
         if (connRole === "observer" && (args.as !== undefined || innerArgs.as !== undefined)) return refused(id, "observer_read_only");
         const lg = await rpc("observer_log", { p_bot: bot, p_tool: wanted });
         if (lg.data !== true) return refused(id, "observer_rate_limited");
