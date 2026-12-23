@@ -33,7 +33,7 @@ Copy one short start text from the app into any bot's instructions. The bot asks
 You need Docker, Git and Node.js on a computer. Follow [docs/SETUP.md](docs/SETUP.md). The target is a working
 local database and a green test run in about ten minutes (a target to test, not a measured time). That gives you the
 database and its tests only. The owner's app and the bots' rules server run against a hosted Supabase project, and the
-app currently points at the maintainer's two projects in `web/app/app.js`, so running your own full copy needs a few edits
+app currently points at the maintainer's two projects in `web/projects.js`, so running your own full copy needs a few edits
 that SETUP.md explains at the end.
 
 ## Data
