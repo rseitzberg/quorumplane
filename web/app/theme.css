@@ -289,3 +289,5 @@ main button.yes,main .bar2 button{min-height:44px}
 
 .mlink{margin:1rem .2rem 1.4rem;text-align:center}.mlink .link{min-height:44px;padding:0 .8rem;background:none;border:0;color:var(--mute);font:inherit;font-size:.9rem;text-decoration:underline}
 .pad{padding:0;margin:.4rem 0}.pad>summary{cursor:pointer;list-style:none;padding:.7rem .85rem;display:flex;flex-direction:column;gap:.1rem;min-height:44px}.pad>summary::-webkit-details-marker{display:none}.pad .pre{padding:0 .85rem .8rem;white-space:pre-wrap}
+
+.wform input{width:100%;box-sizing:border-box;font-size:16px;min-height:44px}.wform .fld{display:block;margin:.5rem 0}.sheet [data-wcopy]{min-height:44px}

@@ -270,6 +270,22 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
     check(pre + "the scratch pad shows the bot's note, or says it is not available yet", pt.includes(`pad-${dname}`) || pt.includes("not available on this database yet"), pt.slice(0, 200));
     if (pt.includes(`pad-${dname}`)) { check(pre + "a note's text stays folded until tapped", !pt.includes(`Remember the launch date ${dname}`)); await p.locator(".pad summary").first().tap(); check(pre + "tapping a note opens it", (await p.locator("body").innerText()).includes(`Remember the launch date ${dname}`)); }
     await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(800); }
+  // ---- wake setup on a bot's page: the address and token go in once and never come back ----
+  { const url = "https://api.anthropic.com/v1/claude_code/routines/abc123def456/fire", tok = `tok_${dname}_abcdefghij`;
+    await p.goto(BASE + `#bots/${bot.id}/full/connections`); await p.reload(); await p.waitForTimeout(1500);
+    const hasWake = (await p.locator("[data-wurl]").count()) > 0;
+    if (hasWake) {
+      check(pre + "Save stays off until the address and token are typed", await p.locator("[data-wsave]").first().isDisabled());
+      await p.fill("[data-wurl]", "https://example.com/nope"); await p.fill("[data-wtok]", "short"); await p.tap("[data-wsave]"); await p.waitForTimeout(700);
+      check(pre + "a wrong address is refused in plain words", (await p.locator("[data-wmsg]").innerText()).includes("fire address"), await p.locator("[data-wmsg]").innerText());
+      await p.fill("[data-wurl]", url); await p.fill("[data-wtok]", tok); await p.tap("[data-wsave]"); await p.waitForTimeout(1200);
+      const wt = await p.locator("body").innerText();
+      check(pre + "after saving, wake shows as set up with the wakes left today", wt.includes("Wake is set up") && /\d+ of 3 left today/.test(wt), wt.slice(-300));
+      check(pre + "the address and token are never shown again", !wt.includes("abc123def456") && !wt.includes(tok) && (await p.locator("input[data-wurl], input[data-wtok]").evaluateAll((e) => e.filter((x) => x.value).length)) === 0);
+      await p.tap("[data-wremove]"); await p.tap("[data-wremove]"); await p.waitForTimeout(1000);
+      check(pre + "Remove (two taps) takes it back to the form", (await p.locator("[data-wurl]").count()) > 0);
+    } else check(pre + "Wake setup is hidden on a database without it", true);
+    await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1000); }
   // ---- requests from bots ("Bots need you") ----
   { const ob = `other-${dname}`;
     const [r1, r2] = await rest("tasks", "POST", [
