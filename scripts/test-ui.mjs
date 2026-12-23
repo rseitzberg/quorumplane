@@ -44,6 +44,7 @@ async function open(device, hash = "") {
   await ctx.addInitScript(([k, v]) => localStorage.setItem(k, v), ["sb-grwryedteipeouqeiqho-auth-token", JSON.stringify(session)]);
   await ctx.route(`${HOST}/**`, async (route) => {
     const r = route.request(), url = new URL(r.url());
+    if (globalThis.__block) return void route.abort();   // simulated loss of signal (the requests go through this handler, so the browser's own offline switch cannot stop them)
     try { const resp = await route.fetch({ url: API + url.pathname + url.search, headers: { ...r.headers(), apikey: PK } }); await route.fulfill({ response: resp }); } catch { await route.abort(); }
   });
   const page = await ctx.newPage(); page.errors = [];
@@ -444,6 +445,38 @@ if (!OLD_DB) { const p = await open(devices["iPhone 13"]);   // an empty project
   await page.goto(BASE.replace("/app/index.html", "/demo/index.html#rules")); await page.waitForTimeout(1500);
   const rt = await page.locator("main").innerText();
   check("the demo Rules screen shows sample rules, not an error", /Rules for every bot/.test(rt) && !/Could not load/.test(rt) && errs.length === 0, rt.slice(0, 150) + errs.join());
+  await ctx.close(); }
+if (!OLD_DB) { const p = await open(devices["iPhone 13"], "#lists");   // lists: make a template, a list from it, tick items, and tick with no signal
+  await p.getByRole("button", { name: "+ New template" }).tap(); await p.waitForSelector("#l_tn");
+  await p.fill("#l_tn", "E2E Store");
+  for (const n of ["Bananas", "Milk", "Soap"]) { await p.fill("#l_ni", n); await p.press("#l_ni", "Enter"); await p.waitForTimeout(150); }
+  await p.tap("[data-lsv]"); await settle(p);
+  const tpl = await db("list_templates", "name=eq.E2E Store&select=id"), titems = tpl[0] ? await db("list_template_items", `template_id=eq.${tpl[0].id}&select=name,sort_order&order=sort_order`) : [];
+  check("a template is made in the editor with its items in order", titems.map((x) => x.name).join() === "Bananas,Milk,Soap", JSON.stringify(titems));
+  await p.locator(".l-row", { hasText: "E2E Store" }).getByRole("button", { name: "Create list" }).tap(); await p.waitForSelector("[data-lon]");
+  await p.locator("[data-lon]").nth(2).tap(); await p.locator("[data-lon]").nth(0).tap();
+  await p.fill("#l_x", "Birthday candles"); await p.press("#l_x", "Enter"); await p.waitForTimeout(200);
+  await p.tap("[data-lsave2]"); await p.waitForSelector("[data-lt]"); await settle(p);
+  const li = await db("list_items", "select=id,name,checked,sort_key&order=sort_key");
+  check("the list keeps the template order and puts the extra last", li.map((x) => x.name).join() === "Bananas,Soap,Birthday candles", JSON.stringify(li));
+  await p.locator("[data-lt]").first().tap(); await settle(p);
+  check("ticking an item saves it", (await db("list_items", "name=eq.Bananas&select=checked"))[0]?.checked === true);
+  globalThis.__block = true;
+  await p.locator("[data-lt]").first().tap(); await p.waitForTimeout(500);   // first unticked item is now Soap
+  const queued = await p.evaluate(() => JSON.parse(localStorage.getItem("qp_lq") ?? "[]").length);
+  check("with no signal a tick waits on the phone and the page says so", queued === 1 && /Offline/.test(await p.locator("main").innerText()) && (await db("list_items", "name=eq.Soap&select=checked"))[0]?.checked === false, `queued ${queued}`);
+  globalThis.__block = false; await p.evaluate(() => dispatchEvent(new Event("online"))); await p.waitForTimeout(2500);
+  check("the waiting tick is sent when the signal returns", (await db("list_items", "name=eq.Soap&select=checked"))[0]?.checked === true && await p.evaluate(() => JSON.parse(localStorage.getItem("qp_lq") ?? "[]").length) === 0);
+  check("no script errors on the Lists screens", p.errors.length === 0, p.errors.join(" | "));
+  await p.context().close(); }
+if (OLD_DB) { const p = await open(devices["iPhone 13"], "#lists");   // an older database has no list functions: no menu entry and no errors
+  await p.tap("#menuB"); await p.waitForTimeout(300);
+  check("on an older database the Lists menu entry is hidden and nothing errors", !/Lists/.test(await p.locator("#nav").innerText()) && p.errors.length === 0, p.errors.join(" | "));
+  await p.context().close(); }
+if (true) { const ctx = await browser.newContext(devices["iPhone 13"]), page = await ctx.newPage(), errs = []; page.on("pageerror", (e) => errs.push(e.message));   // the demo's Lists screen
+  await page.goto(BASE.replace("/app/index.html", "/demo/index.html#lists")); await page.waitForTimeout(1500);
+  const lt = await page.locator("main").innerText();
+  check("the demo Lists screen shows sample lists and a bot-made template", /open lists/i.test(lt) && /Made by Marlow/.test(lt) && errs.length === 0, lt.slice(0, 150) + errs.join());
   await ctx.close(); }
 await browser.close(); server.close();
 console.log(fails.length ? `\n${fails.length} failed:\n- ${fails.join("\n- ")}` : "\nAll checks passed.");

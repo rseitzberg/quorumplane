@@ -373,5 +373,16 @@ check(!reqd.isError && reqd.text.includes("E2E pasted chat") === false, "request
 check((await call(cos, "change_action", { action: "prove_capability", arguments: { subject: "e2e-cos", item: "web", task_id: "e2e00000-0000-4000-8000-000000000001" } })).text.includes("cannot_prove_own_capability"), "the chief cannot prove its own entry");
 
 
+// ---- list templates: a project bot adds a template, the chief of staff adds an item to an open list, a project bot cannot read lists
+const lt = await call(one, "add_list_template", { name: "E2E packing", project_id: P.replace(/'/g, ""), items: [{ name: "Charger" }, { name: "Toothbrush" }] });
+check(!lt.isError && lt.text.includes("template"), "a project bot adds a list template");
+check((await call(one, "my_list_templates")).text.includes("E2E packing"), "and sees it among its own templates");
+check((await call(two, "update_list_template", { template_id: JSON.parse(lt.text).data.template, name: "hijack" })).isError, "another bot cannot change it");
+check((await call(one, "open_lists")).isError, "a project bot cannot read the owner's lists");
+await sql(`insert into public.lists (id, name, use_quantities) values ('e2e00000-0000-4000-8000-0000000000f1', 'E2E trip', false) on conflict do nothing;`);
+const ai = await call(cos, "add_list_item", { list_id: "e2e00000-0000-4000-8000-0000000000f1", name: "Dog leash" });
+check(!ai.isError && (await call(cos, "open_lists")).text.includes("Dog leash"), "the chief of staff adds an item to an open list and reads it back");
+await sql(`delete from public.lists where id = 'e2e00000-0000-4000-8000-0000000000f1'; delete from public.list_templates where name = 'E2E packing';`);
+
 console.log(bad === 0 ? `PASS (${n} checks)` : `FAIL (${bad} of ${n})`);
 process.exit(bad === 0 ? 0 : 1);

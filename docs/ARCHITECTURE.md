@@ -67,3 +67,6 @@ close or drop them instead.
 - **Waking Claude projects** (080000): see `docs/WAKE_TEST.md`. The fire address and token live only in Supabase Vault; `bot_wake` and `wake_log` hold counts and status, never the address. Limits: 3 wakes per bot and 10 in all per day, adjustable.
 - **Project notes for the chief** (090000): `my_brief` for the chief of staff lists project notes waiting for review (`notes_to_review`: id, project, key, who, since; no content).
 - **Daily limits in the app** (100000): `owner_get_daily_limits` and `owner_set_daily_limits`. Per-bot numbers (tasks 10, entries 20, requests 10) and per-connection numbers (40, 60, 30); changing the per-bot task number moves only bots still on the old default.
+
+## Lists and list templates
+Owner-only lists made from reusable templates (stores, packing, any checklist), with bot-made templates and a chief-of-staff tool to add items. Tables, functions, bot rules and the no-signal design are in docs/LISTS.md.

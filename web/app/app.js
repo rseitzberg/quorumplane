@@ -16,13 +16,14 @@ const ago = (t) => { if (!t) return "never"; const m = Math.round((Date.now() - 
 const COLS = ["inbox", "next", "doing", "review", "done"];
 let view = DEMO ? "about" : "today", editing = null, lastDone = null;
 
-const ICO = { today: "M5 5h14v15H5z M5 10h14 M9 3v4 M15 3v4", tasks: "M12 3a9 9 0 100 18 9 9 0 000-18z M8 12l3 3 5-6", approvals: "M5 13l4 4L19 7",
+const ICO = { today: "M5 5h14v15H5z M5 10h14 M9 3v4 M15 3v4", tasks: "M12 3a9 9 0 100 18 9 9 0 000-18z M8 12l3 3 5-6", lists: "M9 6h11 M9 12h11 M9 18h11 M4 6h.01 M4 12h.01 M4 18h.01", approvals: "M5 13l4 4L19 7",
   projects: "M3 7h18v12H3z M3 7l2-3h5l2 3", bots: "M5 8h14v10H5z M12 4v4 M9 13h.01 M15 13h.01", dashboards: "M4 20V10 M10 20V4 M16 20v-7 M22 20H2", activity: "M3 12h4l3-8 4 16 3-8h4",
   about: "M12 3a9 9 0 100 18 9 9 0 000-18z M12 11v6 M12 7.5h.01", knowledge: "M5 4h10a3 3 0 013 3v13H8a3 3 0 01-3-3z M8 8h6 M8 12h6",
   rules: "M6 3h12v18H6z M9 8h6 M9 12h6 M9 16h4", settings: "M12 8a4 4 0 100 8 4 4 0 000-8z M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M4.9 19.1L7 17 M17 7l2.1-2.1" };
 const icon = (n) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICO[n]}"/></svg>`;
-const NAV = DEMO ? [["Start here", ["about"]], ["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["tasks"]], ["Manage", ["projects", "approvals", "bots", "rules", "knowledge", "settings"]]]
-  : [["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["tasks"]], ["Manage", ["projects", "approvals", "bots", "rules", "knowledge", "settings"]]];
+const NAV = DEMO ? [["Start here", ["about"]], ["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["tasks", "lists"]], ["Manage", ["projects", "approvals", "bots", "rules", "knowledge", "settings"]]]
+  : [["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["tasks", "lists"]], ["Manage", ["projects", "approvals", "bots", "rules", "knowledge", "settings"]]];
+let LISTS_OK = true;   // false when the connected database has no list functions yet (the app can be newer than the database)
 const label = (v) => v === "about" ? "About this demo" : v[0].toUpperCase() + v.slice(1);
 const left = (t) => { if (!t) return ""; const m = Math.round((new Date(t) - Date.now()) / 60000);
   return m < 0 ? "expired" : m < 60 ? `${m} min left` : m < 1440 ? `${Math.round(m / 60)} h left` : `${Math.round(m / 1440)} d left`; };
@@ -30,7 +31,7 @@ const setMenu = (open) => { document.body.classList.toggle("menu-open", open); $
 
 let BADGE = 0;
 function nav() {
-  $("nav").innerHTML = NAV.map(([sec, vs]) => `<div class="sec">${sec}</div>` + vs.map((v) =>
+  $("nav").innerHTML = NAV.map(([sec, vs]) => `<div class="sec">${sec}</div>` + vs.filter((v) => v !== "lists" || LISTS_OK).map((v) =>
     `<button class="nav" data-v="${v}" ${v === view ? 'aria-current="page"' : ""}>${icon(v)}<span>${label(v)}</span>${v === "approvals" && BADGE ? `<span class="bdg" aria-label="${BADGE} waiting">${BADGE}</span>` : ""}</button>`).join("")).join("");
   $("topT").textContent = label(view); $("pageH").textContent = label(view);
   $("nav").onclick = (e) => { const v = e.target.closest("[data-v]")?.dataset.v; if (v) { setMenu(false); go(v); } };
@@ -78,7 +79,7 @@ async function draw() {
   await drawView();
   if (!DEMO && (await isOwner())) refreshBadge();
   if (sub[view] === "manage" && ["projects", "bots", "tasks"].includes(view)) $("main").insertAdjacentHTML("afterbegin", V.subSwitch(view, "manage"));
-  if (DEMO && view !== "settings") $("main").querySelectorAll("button:not([data-info],[data-go],[data-brief],[data-open],[data-sub],[data-pv],[data-urange],[data-usort],[data-fold],[data-qfold],[data-donefold],[data-inboxmore],[data-select],[data-detail],[data-goto],[data-connect],.gh,.rt,.pcard,.prow),input,select,textarea").forEach((el) => { el.disabled = true; });
+  if (DEMO && view !== "settings") $("main").querySelectorAll("button:not([data-info],[data-go],[data-brief],[data-open],[data-sub],[data-pv],[data-urange],[data-usort],[data-fold],[data-qfold],[data-donefold],[data-inboxmore],[data-select],[data-detail],[data-goto],[data-connect],[data-lgo],[data-lhidden],[data-lt],[data-lon],[data-lq],[data-lcopy],.gh,.rt,.pcard,.prow),input,select,textarea").forEach((el) => { el.disabled = true; });
 }
 // Three different situations used to share one line: a failed read, a signed-in account that is not the owner
 // (row security hides everything from it), and an owner whose screen is simply empty. Say which one it is.
@@ -93,12 +94,14 @@ let NAMES = {};   // bot id-name -> display name (empty on a database without di
 const who = (n) => esc(NAMES[n] || n || "");
 // Redesigned screens live in views.js. Address: #projects, #projects/<id> (sheet over the list), #projects/<id>/full/<tab> (full page).
 const V = await import("./views.js");
+const L = await import("./lists.js");
 let route = null; const sub = {};
 function parseHash() {
   const p = decodeURIComponent(location.hash.slice(1)).split("/");
   if (p[0] && p[0] in ICO) { view = p[0]; const full = p[2] === "full"; route = p[1] ? { id: p[1], full, tab: (full ? p[3] : p[2]) || null } : null; }
 }
 function go(h) { history.pushState(null, "", "#" + h); parseHash(); nav(); draw(); }
+L.init({ sb, esc, DEMO, go, draw: () => draw() });
 V.init({ sb, esc, who, ago, DEMO, noteHtml, go, draw: () => draw(), manage: (v) => { sub[v] = "manage"; go(v); }, routeTab: (t) => { if (route) route.tab = t; },
   drawCapabilities: (el) => drawCapabilities(el) });
 addEventListener("popstate", () => { parseHash(); nav(); draw(); });
@@ -248,8 +251,9 @@ async function drawView() {
   const main = $("main");
   try { const nm = await Promise.race([sb.from("bots").select("name,display_name").not("display_name", "is", null), new Promise((_, no) => setTimeout(no, 3000))]); NAMES = Object.fromEntries((nm.data ?? []).map((b) => [b.name, b.display_name])); } catch { NAMES = {}; }
   main.innerHTML = `<p class="mut" data-loading>Loading…</p>`; setTimeout(() => { const l = main.querySelector("[data-loading]"); if (l) l.textContent = "Still loading. Check your connection; this page will fill in when it answers."; }, 8000); main.onclick = null; main.onchange = null; main.oninput = null;
-  const NEWV = { projects: V.drawProjects, bots: V.drawBots, tasks: V.drawTasks };
+  const NEWV = { projects: V.drawProjects, bots: V.drawBots, tasks: V.drawTasks, lists: L.drawLists };
   if (NEWV[view] && sub[view] !== "manage" && await NEWV[view](main, route)) return;
+  if (view === "lists") return void (main.innerHTML = `<p class="mut">Lists are not available in this database yet.</p>`);
   if (view === "today") {
     const [pp, rv, me, io, br, pj, ua, cs] = await Promise.all([
       sb.from("proposals").select("id,bot,title,body,kind,preview_url,status,created_at").eq("status", "pending").order("created_at", { ascending: false }),
@@ -701,7 +705,8 @@ async function auth() {
   const session = await auth();
   if (!DEMO && !session) return;   // signed out: the sign-in form is all there is, and no data is requested
   if (!DEMO) await syncLook();
-  parseHash(); nav(); draw();
+  if (!DEMO) { const r = await sb.rpc("owner_lists_overview", { p_hidden: false }); LISTS_OK = !(r.error && (r.error.code === "PGRST202" || /could not find the function|schema cache/i.test(r.error.message ?? ""))); }
+  parseHash(); if (!LISTS_OK && view === "lists") { view = "today"; history.replaceState(null, "", "#today"); } nav(); draw();
   // Installed copies can keep an old app.js. The publish step stamps each build; on opening, and each time the app
   // comes back to the front, compare with the published build and offer a refresh.
   const BUILD = "__BUILD__";
