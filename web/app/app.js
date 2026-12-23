@@ -251,7 +251,7 @@ async function drawView() {
     // Everything waiting on Robert goes under Decide: proposals, projects asking to join, records to confirm.
     const [jrq, bls] = owner && !DEMO ? await Promise.all([sb.rpc("owner_join_requests"), sb.from("bots").select("id,name,display_name,parent_bot")]) : [{}, {}];
     for (const k in JOINS) delete JOINS[k];
-    const dec = owner ? [...(pp.data ?? []).map((x) => ({ k: "p", x })), ...(jrq.error ? [] : jrq.data ?? []).map((x) => ({ k: "j", x })) ] : [], rvs = rv.data ?? [];
+    const dec = owner ? [...(jrq.error ? [] : jrq.data ?? []).map((x) => ({ k: "j", x })), ...(pp.data ?? []).map((x) => ({ k: "p", x }))] : [], rvs = rv.data ?? [];
     const decRow = (it) => it.k === "p" ? proposalRow(it.x, true) : it.k === "j" ? joinRow(it.x, bls.data, pj.data) : "";
     const pjn = Object.fromEntries((pj.data ?? []).map((x) => [x.id, x.name]));
     const section = (cls, ic, title, items, go, rowFn) => `${heading(cls, ic, title, items.length, go)}${items.slice(0, 3).map(rowFn).join("")}${items.length > 3 ? `<button class="more" data-go="${go}">See all ${items.length} ›</button>` : ""}`;
@@ -259,7 +259,7 @@ async function drawView() {
     const brief = (br.data ?? [])[0];
     main.innerHTML = `${brief ? `<button class="t brief" data-brief aria-expanded="false"><span class="mut">DAILY BRIEF · ${esc(brief.day)} · ${who(brief.bot)}</span><span class="bt">${esc(brief.body)}</span><span class="more2">Read more ▾</span></button>` : ""}
       ${owner ? "" : '<p class="mut">Sign in as the owner to see proposals.</p>'}
-      ${(() => { const c = cs.error ? null : cs.data; if (!c?.exists || !(c.silent || c.stopped)) return ""; const w = c.waiting ?? {}, n = (w.review ?? 0) + (w.proposals ?? 0) + (w.joins ?? 0);
+      ${(() => { const c = cs.error ? null : cs.data; if (!c?.exists || !(c.silent || c.stopped)) return ""; const w = { proposals: dec.filter((x) => x.k === "p").length, review: rvs.length, joins: dec.filter((x) => x.k === "j").length }, n = w.review + w.proposals + w.joins;   // the same lists as the sections below, so the numbers always agree
         const why = c.stopped ? (c.paused ? "is paused" : "was stopped by the usage limit") : c.silent_hours == null ? "has not connected yet" : `has been silent for ${Math.round(c.silent_hours)} hours`;
         return `<div class="t warnbox" role="status"><b>⚠ Your chief of staff ${why}.</b><div class="mut">${n ? `${n} thing${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} for you (${w.proposals ?? 0} to decide, ${w.review ?? 0} in review, ${w.joins ?? 0} asking to join). Alerts that come through it may not reach you, so check here.` : "Alerts that come through it may not reach you."}</div></div>`; })()}
       ${(() => { const al = ua.error ? [] : (ua.data ?? []).slice().sort((a, b) => (b.level === "block") - (a.level === "block")); return al.length ? `${heading("r", "⛔", "Bots needing attention", al.length, "bots")}${al.map((x) => `<div class="row2"><button class="rt" data-goto="bots/${esc(x.bot_id)}/usage"><b>${esc(x.display_name || x.name)}${x.level === "block" ? " is blocked" : ""}</b><small>${esc(x.text)} · ${ago(x.since)}</small></button></div>`).join("")}` : ""; })()}
@@ -432,7 +432,7 @@ async function drawView() {
     const pend = r.data.filter((x) => x.status === "pending"), done = r.data.filter((x) => x.status !== "pending");
     const card = (x) => proposalRow(x, true);
     // Projects asking to join: one tap creates the project and its project bot, or links to ones that exist.
-    let fin = "";
+    let fin = "", fwork = "", fdone = "";
     if (!DEMO) {
       const [jr, bl, pj3] = await Promise.all([sb.rpc("owner_join_requests"), sb.from("bots").select("id,name,display_name,parent_bot"), sb.from("projects").select("id,name,private").order("name")]);
       const reqs = jr.error ? [] : (jr.data ?? []); for (const k in JOINS) delete JOINS[k];
@@ -451,10 +451,10 @@ async function drawView() {
       const ids = (rv.data ?? []).map((t) => t.id);
       const nts = await loadNotes(ids);
       const rcard = (t) => reviewRow({ ...t, notes: nts[t.id] }, pn2, true);
-      if (!rv.error && (rv.data ?? []).length) fin += `<h2>Finished work to check (${rv.data.length})</h2>${rv.data.map(rcard).join("")}`;
-      if (!dn.error && (dn.data ?? []).length) fin += `<details class="t"><summary><b>Recently finished by bots (${dn.data.length})</b></summary><p class="mut">Closed too early? Reopen it and the task goes back to Next for a bot to pick up.</p>${dn.data.map((t) => `<div>${esc(t.title)} <small class="mut">${esc(pn2[t.project_id] ?? "")} · ${who(t.claimed_by)} · ${ago(t.updated_at)}</small> <button class="mut" data-rv="${t.id}" data-a="reopen">Reopen</button></div>`).join("")}</details>`;
+      if (!rv.error && (rv.data ?? []).length) fwork = `<h2>Finished work to check (${rv.data.length})</h2>${rv.data.slice(0, 5).map(rcard).join("")}${rv.data.length > 5 ? `<details><summary class="mut">Show ${rv.data.length - 5} more</summary>${rv.data.slice(5).map(rcard).join("")}</details>` : ""}`;
+      if (!dn.error && (dn.data ?? []).length) fdone = `<details class="t"><summary><b>Recently finished by bots (${dn.data.length})</b></summary><p class="mut">Closed too early? Reopen it and the task goes back to Next for a bot to pick up.</p>${dn.data.map((t) => `<div>${esc(t.title)} <small class="mut">${esc(pn2[t.project_id] ?? "")} · ${who(t.claimed_by)} · ${ago(t.updated_at)}</small> <button class="mut" data-rv="${t.id}" data-a="reopen">Reopen</button></div>`).join("")}</details>`;
     }
-    main.innerHTML = `${fin}<h2>To decide (${pend.length})</h2>${pend.map(card).join("") || '<p class="mut">Nothing waiting.</p>'}<h2>Decided</h2>${done.map(card).join("")}`;
+    main.innerHTML = `${fin}<h2>To decide (${pend.length})</h2>${pend.map(card).join("") || '<p class="mut">Nothing waiting.</p>'}${fwork}${fdone}<h2>Decided</h2>${done.map(card).join("")}`;
     main.onclick = async (e) => {
       const ja = e.target.dataset?.ja;
       if (ja) {
