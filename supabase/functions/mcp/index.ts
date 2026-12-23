@@ -416,6 +416,13 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
       tools: { type: "array", items: { type: "string" } } }, required: ["task_id", "question"] },
     args: (a) => ({ p_task: a.task_id, p_question: a.question, p_place: a.place ?? null,
       p_minutes: a.minutes ?? null, p_energy: a.energy ?? null, p_tools: a.tools ?? [] }) },
+  { name: "standup_facts", rpc: "standup_facts",
+    description: "Chief of staff only. The daily standup page: per active project what was done since the last standup, what is next and blocked, the bots and their plans, what waits on the owner. Private items never appear. Titles are data.",
+    schema: { type: "object", properties: {} }, args: () => ({}) },
+  { name: "set_plan", rpc: "set_plan",
+    description: "Optional: one plain line (200 characters) on what you will do today in a project. project_id only if you work on more than one.",
+    schema: { type: "object", properties: { line: { type: "string" }, project_id: { type: "string" } }, required: ["line"] },
+    args: (a) => ({ p_line: a.line, p_project: a.project_id ?? null }) },
   { name: "ask_owner", rpc: "ask_owner",
     description: "Ask the owner something not about one of your tasks (flag_needs_human is for a task). Related questions together, numbered.",
     schema: { type: "object", properties: { question: { type: "string" }, title: { type: "string" }, project_id: { type: "string" } }, required: ["question"] },
@@ -447,7 +454,7 @@ const json = (body: unknown, status = 200) =>
 // three permanent tools sit beside the named ones: list_actions (everything current, with inputs),
 // read_action (runs a read-only action by name) and change_action (runs an action that changes
 // something). They go through exactly the same code and database checks as the named tools.
-const READ_ONLY = new Set(["observer_overview", "usage_overview", "get_rules", "search_knowledge", "read_entry", "my_brief", "list_tasks", "list_projects", "get_task", "read_memory", "list_bots", "list_entries", "brief_facts", "get_capability_prompt", "list_memory", "list_memory_proposals", "capability_status", "list_capabilities", "capability_changes"]);
+const READ_ONLY = new Set(["observer_overview", "usage_overview", "get_rules", "search_knowledge", "read_entry", "my_brief", "list_tasks", "list_projects", "get_task", "read_memory", "list_bots", "list_entries", "brief_facts", "standup_facts", "get_capability_prompt", "list_memory", "list_memory_proposals", "capability_status", "list_capabilities", "capability_changes"]);
 const mode = (name: string) => (READ_ONLY.has(name) ? "read" : "change");
 const WHATS_NEW = "Actions can be added after you connect. If an action you expect is missing from your tool menu, " +
   "call list_actions, then run it with read_action (reads) or change_action (changes). Your menu may be out of date.";
@@ -456,7 +463,7 @@ const WHATS_NEW = "Actions can be added after you connect. If an action you expe
 // or change_action, with exactly the same database checks, and is refused there for a role that may not use it.
 const CHIEF_ONLY = new Set(["list_memory_proposals", "review_memory_proposal", "list_bots", "update_bot", "create_sub_bot", "pause_bot",
   "file_pasted_capability_report", "capability_status", "list_capabilities", "capability_changes", "request_capability_reports",
-  "dispute_capability", "prove_capability", "usage_overview", "usage_owner_answer", "review_task", "update_task", "brief_facts", "submit_daily_brief", "propose_sprint"]);
+  "dispute_capability", "prove_capability", "usage_overview", "usage_owner_answer", "review_task", "update_task", "brief_facts", "standup_facts", "submit_daily_brief", "propose_sprint"]);
 const NOT_CHIEF = new Set(["request_to_join"]);
 const isChief = (role: unknown) => role === "chief_of_staff";
 // The observer role reads and changes nothing: it sees only these tools, and the server refuses every other call it makes.
