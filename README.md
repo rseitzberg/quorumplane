@@ -49,5 +49,6 @@ notes belong in your own private Supabase project, never in this repository.
 
 ## License
 
-[MIT](LICENSE). Anyone may use, change, sell and host the code as long as the
-copyright notice is kept.
+Public domain, under the [Unlicense](LICENSE). Anyone may use, change, sell and host the
+code for any purpose, with no conditions and no need to keep a notice. Code from other people that
+ships with the app keeps its own license: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

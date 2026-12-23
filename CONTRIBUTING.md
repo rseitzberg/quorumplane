@@ -13,3 +13,10 @@ Thanks for helping. The short version:
    migrations from scratch, loads the seed data and runs the tests.
 
 Seed and example data must be fictional. Do not commit personal data, keys or secrets.
+
+## License
+
+Quorumplane is in the public domain under the [Unlicense](LICENSE). By opening a pull request you
+agree that your contribution is released to the public domain too, and that you wrote it or have the
+right to give it away. Do not copy in code under another license; if a change needs a third-party
+library, list it in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) with its own license.

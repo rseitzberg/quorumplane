@@ -451,7 +451,7 @@ async function drawView() {
       <div class="t"><b>The few rules that matter</b><div>Bots propose and you approve. Anything that spends money, sends a message as you, or publishes needs your yes. One bot is the chief of staff and coordinates the others. Every action is written to an append-only activity log.</div></div>
       <div class="t"><b>Private items stay private</b><div>In the real app you can mark any task or project private. A private item is hidden from every bot, including the chief of staff, and from anyone who is not signed in. The check lives in the database, not in the screens. The demo has no database connection at all, so nothing here can leak; its one private item (Weekly review, under Private on the Tasks screen) is made up and only there to show the lock.</div></div>
       <div class="t"><b>View only</b><div>Buttons are switched off here. The real app is sign-in only. Colors and light or dark mode can be changed in Settings, and that works.</div></div>
-      <p>Open source (MIT): <a href="https://github.com/rseitzberg/quorumplane" rel="noopener noreferrer">github.com/rseitzberg/quorumplane</a></p>`;
+      <p>Open source, public domain (Unlicense): <a href="https://github.com/rseitzberg/quorumplane" rel="noopener noreferrer">github.com/rseitzberg/quorumplane</a></p>`;
   } else if (view === "knowledge") {
     const ents = (cols) => sb.from("entries").select(cols).order("created_at", { ascending: false }).limit(100);
     let [er, pr] = await Promise.all([ents("id,project_id,kind,title,data,trust,bot,created_at,tags,checked_by,check_note"),
