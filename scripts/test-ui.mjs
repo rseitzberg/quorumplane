@@ -247,6 +247,13 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   rows = await db("bots", `name=eq.${bn}`); check(pre + "resume saves", rows[0].paused === false);
   await p.goto(BASE + `#bots/${bot.id}/usage`); await p.reload(); await p.waitForSelector("#pp .pbody");
   check(pre + "usage tab draws", !(await p.locator("#pp .pbody").innerText()).includes("not available"), await p.locator("#pp .pbody").innerText());
+  // every way into the full view shows the whole tab strip (a bot and a project)
+  for (const [kind, id] of [["bots", bot.id], ["projects", wk.id]]) for (const tail of ["", "/full", "/full/overview", "/logs", "/full/knowledge", "/overview"]) {
+    await p.goto(BASE + `#${kind}/${id}${tail}`); await p.reload(); await p.waitForTimeout(1200);
+    const inPage = (await p.locator("#pp .ptabs button").count()) >= 7, sheet = (await p.locator(".sheet .ptabs").count()) > 0;
+    check(pre + `${kind} link …${tail || "(none)"}: preview has no tab strip, full page has every tab`, tail === "" || tail === "/overview" ? !sheet : (inPage && !sheet), `${await p.locator("#pp .ptabs button").count()} tabs in page, sheet strip ${sheet}`); }
+  await p.goto(BASE + `#bots/${bot.id}/full/overview`); await p.reload(); await p.waitForSelector("#pp .phead");
+  check(pre + "the tab strip fades at the edge, not a dark smudge", await p.evaluate(() => { const c = getComputedStyle(document.querySelector("#pp .ptabs")); return /gradient/.test(c.maskImage || c.webkitMaskImage || "") && !/radial/.test(c.backgroundImage); }));
   await shot(p, `${dname}-bot-usage`);
 
   // ---- today and approvals ----

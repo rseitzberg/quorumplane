@@ -301,5 +301,5 @@ main button.yes,main .bar2 button{min-height:44px}
 #firstrun .step{display:flex;gap:.7rem;margin:.7rem 0 0;align-items:flex-start}#firstrun .tick{flex:none;width:28px;height:28px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-weight:700;font-size:.85rem}#firstrun .tick.on{background:var(--go);border-color:var(--go);color:#fff}
 
 /* a shadow at the edge of a sideways-scrolling strip shows there is more to swipe to */
-.kb,.ptabs{background:linear-gradient(to right,var(--bg) 30%,transparent) 0 0/36px 100% no-repeat local,linear-gradient(to left,var(--bg) 30%,transparent) 100% 0/36px 100% no-repeat local,radial-gradient(farthest-side at 0 50%,rgba(0,0,0,.22),transparent) 0 0/12px 100% no-repeat scroll,radial-gradient(farthest-side at 100% 50%,rgba(0,0,0,.22),transparent) 100% 0/12px 100% no-repeat scroll}
+.kb,.ptabs{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent);padding-right:30px}
 .foot #who{white-space:normal;overflow-wrap:anywhere}

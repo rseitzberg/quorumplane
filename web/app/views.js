@@ -53,12 +53,12 @@ export async function drawProjects(main, route) {
   const r = await sb.rpc("owner_projects_list", { p_limit: 300 });
   if (r.error) return missing(r.error) ? false : (main.innerHTML = `<p class="mut"><b>Could not load projects.</b> ${esc(String(r.error.message ?? "").slice(0, 140))}. Reload the page; if it keeps happening, sign out and sign in again. (Signed in with the wrong login? Use the owner login.)</p>`, true);
   const all = r.data ?? [], mode = pref("pv", all.length > 8 ? "list" : "cards"), pq = (psearch ?? "").trim().toLowerCase(), list = pq ? all.filter((p) => p.name.toLowerCase().includes(pq)) : all;
-  const chips = (p) => [p.open_tasks ? `<span class="chip">${p.open_tasks} open</span>` : "", p.in_review ? `<span class="chip a">${p.in_review} in review</span>` : "",
+  const chips = (p) => [p.open_tasks ? `<span class="chip">${p.open_tasks} ${p.open_tasks === 1 ? "task" : "tasks"} open</span>` : "", p.in_review ? `<span class="chip a">${p.in_review} in review</span>` : "",
     p.blocked ? `<span class="chip r">${p.blocked} blocked</span>` : "", p.done_this_week ? `<span class="chip">${p.done_this_week} done this week</span>` : ""].join("");
   const bots = (p) => p.bots.length ? p.bots.map((b) => esc(b.display_name || b.name)).join(", ") : "Just you";
   const item = (p) => mode === "cards"
     ? `<button class="pcard" data-open="${p.id}"><span class="t1"><b>${esc(p.name)}</b>${p.private ? lock : ""}<span class="pill">${esc(p.state)}</span></span><span class="s">${esc(p.area ?? "")}${p.area ? " · " : ""}${bots(p)}</span><span class="chips">${chips(p) || '<span class="s">Nothing open</span>'}</span></button>`
-    : `<button class="prow" data-open="${p.id}"><b>${esc(p.name)}</b>${p.private ? lock : ""}<span class="s">${p.open_tasks} open</span>${p.blocked ? `<span class="chip r">${p.blocked} blocked</span>` : ""}<span class="go2">›</span></button>`;
+    : `<button class="prow" data-open="${p.id}"><b>${esc(p.name)}</b>${p.private ? lock : ""}<span class="s">${p.open_tasks} ${p.open_tasks === 1 ? "task" : "tasks"} open</span>${p.blocked ? `<span class="chip r">${p.blocked} blocked</span>` : ""}<span class="go2">›</span></button>`;
   const full = route?.id && (route.full || (route.tab && route.tab !== "overview"));   // the sheet is a preview of the overview; any other tab is the full profile
   main.innerHTML = full ? "" : `<div class="bar2">${seg("pv", [["cards", "Cards"], ["list", "List"]], mode)}<span class="sp"></span><button class="yes" data-connect>+ Connect</button></div>
     ${all.length > 8 ? `<p><input id="psearch" type="search" placeholder="Find a project" aria-label="Find a project" value="${esc(psearch ?? "")}" autocomplete="off" style="width:100%"></p>` : ""}

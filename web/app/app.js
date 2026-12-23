@@ -342,7 +342,7 @@ async function drawView() {
     const rest = open.filter((t) => !shown.has(t.id)); if (rest.length) groups.splice(3, 0, ["Upcoming and dated", rest.sort(byPri)]);
     const PRI = ["", "low", "medium", "high"], REP = ["", "daily", "weekdays", "weekly", "monthly", "yearly"];
     const opt = (v, cur, label) => `<option value="${esc(v)}" ${String(cur ?? "") === String(v) ? "selected" : ""}>${esc(label ?? v)}</option>`;
-    const meta = (t) => [t.due ? (t.due < today ? `overdue ${t.due}` : t.due === today ? "today" : t.due) : "", pname(t.project_id) ?? "", t.priority ? `${PRI[t.priority]} priority` : "",
+    const meta = (t) => [t.due ? (t.due < today ? `overdue ${dshort(t.due)}` : t.due === today ? "today" : dshort(t.due)) : "", pname(t.project_id) ?? "", t.priority ? `${PRI[t.priority]} priority` : "",
       t.repeat ? `repeats ${t.repeat}` : "", t.private ? "private" : "", t.needs_human ? "asked by a bot" : ""].filter(Boolean).map(esc).join(" · ");
     const edit = (t) => `<div class="t"><input id="e_title" value="${esc(t.title)}"><textarea id="e_details" rows="2" placeholder="Notes">${esc(t.details ?? "")}</textarea>
       <label>Due <input id="e_due" type="date" value="${t.due ?? ""}"></label>
