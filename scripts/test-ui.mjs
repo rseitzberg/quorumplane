@@ -277,7 +277,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
     if (hasWake) {
       check(pre + "Save stays off until the address and token are typed", await p.locator("[data-wsave]").first().isDisabled());
       await p.fill("[data-wurl]", "https://example.com/nope"); await p.fill("[data-wtok]", "short"); await p.tap("[data-wsave]"); await p.waitForTimeout(700);
-      check(pre + "a wrong address is refused in plain words", (await p.locator("[data-wmsg]").innerText()).includes("fire address"), await p.locator("[data-wmsg]").innerText());
+      check(pre + "a wrong address is refused in plain words", (await p.locator("[data-wmsg]").innerText()).includes("Fire URL"), await p.locator("[data-wmsg]").innerText());
       await p.fill("[data-wurl]", url); await p.fill("[data-wtok]", tok); await p.tap("[data-wsave]"); await p.waitForTimeout(1200);
       const wt = await p.locator("body").innerText();
       check(pre + "after saving, wake shows as set up with the wakes left today", wt.includes("Wake is set up") && /\d+ of 3 left today/.test(wt), wt.slice(-300));

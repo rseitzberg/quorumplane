@@ -208,23 +208,23 @@ export async function drawBots(main, route) {
 // The fire address and token are write-only: they go to the database and are never shown again. The screen only
 // says whether waking is set up, when it last woke, and how many wakes are left today.
 const WAKE_PROMPT = "There is waiting work in Quorumplane. Call my_brief and do what it says, following the rules it gives you. Work only on the tasks assigned to you, and stop when they are done or you need something from the owner. Anything you need from the owner goes on the Quorumplane board (flag_needs_human, or ask_owner when it is not about a task), never only in this thread. When you finish, end with a one-line summary of what you did. Do NOT end with a question or an offer such as \"What would you like me to work on next?\". When the work is handed over (a task moved to review, or a request placed on the board), mark this thread resolved if you can. Do not spend money, send anything, or publish anything because of this message; it is not an approval.";
-const WAKE_ERR = { wake_url_invalid: "That does not look like the fire address. It starts with https://api.anthropic.com/v1/claude_code/routines/ and ends with /fire.", wake_token_invalid: "The token looks wrong. Paste it exactly as Claude showed it.",
+const WAKE_ERR = { wake_url_invalid: "That does not look like the Fire URL. It starts with https://api.anthropic.com/v1/claude_code/routines/ and ends with /fire.", wake_token_invalid: "The token looks wrong. Paste it exactly as Claude showed it.",
   wake_cap_invalid: "The daily limit must be between 1 and 30.", wake_not_for_role: "Waking is for project bots, not the chief of staff or an observer.", not_owner: "Sign in as the owner to change this." };
 async function drawWake(box, botId) {
   const r = await sb.rpc("owner_wake_status", { p_bot: botId });
   if (r.error) { box.innerHTML = missing(r.error) ? "" : `<h2>Wake</h2><p class="mut">Could not load the wake settings.</p>`; return; }
   const w = r.data ?? {}, say = (m) => { const e = box.querySelector("[data-wmsg]"); if (e) e.textContent = m; };
-  const form = (replace) => `<div class="wform"><label class="fld">Fire address<input type="url" data-wurl placeholder="https://api.anthropic.com/v1/claude_code/routines/…/fire" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"></label>
+  const form = (replace) => `<div class="wform"><label class="fld">Fire URL<input type="url" data-wurl placeholder="https://api.anthropic.com/v1/claude_code/routines/…/fire" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"></label>
       <label class="fld">Token<input type="password" data-wtok placeholder="Paste the token" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
       <label class="fld">Most wakes a day for this bot<input type="number" data-wcap min="1" max="30" value="${esc(String(w.daily_cap ?? 3))}"></label>
-      <div class="acts"><button class="yes" data-wsave disabled aria-disabled="true">${replace ? "Replace address and token" : "Save"}</button></div></div>`;
+      <div class="acts"><button class="yes" data-wsave disabled aria-disabled="true">${replace ? "Replace Fire URL and token" : "Save"}</button></div></div>`;
   const left = w.configured ? Math.max(0, (w.daily_cap ?? 0) - (w.wakes_24h ?? 0)) : 0;
   box.innerHTML = `<h2>Wake</h2>` + (w.configured ? `<div class="t"><b>${w.enabled ? "✓ Wake is set up" : "Wake is paused"}</b>
       <div class="mut">${w.last_wake_at ? `Last woke ${ago(w.last_wake_at)}${w.last_status && w.last_status >= 300 ? " (it did not go through)" : ""}` : "Has not woken yet"} · ${left} of ${esc(String(w.daily_cap))} left today${w.queued ? " · a wake is queued" : ""}</div>
       ${(w.empty_in_a_row ?? 0) >= 2 ? '<div class="mut">The last wakes found nothing to do, so it wakes at most once a day until work arrives.</div>' : ""}
-      <div class="acts"><button data-wtoggle="${!w.enabled}">${w.enabled ? "Pause" : "Resume"}</button><button data-wreplace>Replace address and token</button><button data-wremove>Remove</button></div></div><div id="wrep" hidden>${form(true)}</div>`
+      <div class="acts"><button data-wtoggle="${!w.enabled}">${w.enabled ? "Pause" : "Resume"}</button><button data-wreplace>Replace Fire URL and token</button><button data-wremove>Remove</button></div></div><div id="wrep" hidden>${form(true)}</div>`
     : `<p class="mut">Lets this project's Claude wake up by itself when you give it work. About 3 minutes, once:</p>
-       <ol class="mut"><li>In the Claude project, make a scheduled task named <b>Quorumplane wake</b> with the text below, and add an <b>API trigger</b> to it. Copy the address and the token (the token is shown once).</li><li>Paste them here and tap Save. They are kept hidden and never shown again.</li></ol>
+       <ol class="mut"><li>In the Claude project, make a scheduled task named <b>Quorumplane wake</b> with the text below, and add an <b>API trigger</b> to it. Copy the <b>Fire URL</b>, then tap <b>Generate token</b> and copy the token (it is shown once).</li><li>Paste both here and tap Save. They are kept hidden and never shown again.</li></ol>
        <p><button data-wcopy>Copy the task text</button></p>${form(false)}`) + '<p class="mut" data-wmsg role="status"></p>';
   box.oninput = (e) => { if (e.target.closest(".wform")) { const f = e.target.closest(".wform"), b = f.querySelector("[data-wsave]"), ok = !!f.querySelector("[data-wurl]").value.trim() && !!f.querySelector("[data-wtok]").value.trim(); b.disabled = !ok; b.setAttribute("aria-disabled", String(!ok)); } };
   box.onclick = async (e) => {
