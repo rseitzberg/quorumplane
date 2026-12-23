@@ -338,6 +338,12 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   await p.context().close();
 }
 
+{ const ctx = await browser.newContext(), page = await ctx.newPage(), errs = []; page.on("pageerror", (e) => errs.push(e.message));   // the public demo draws from sample data, not the database: a broken demo must not merge
+  await page.goto(BASE.replace("/app/index.html", "/demo/index.html#today")); await page.waitForTimeout(1500);
+  const dt = await page.locator("main").innerText();
+  check("the public demo draws Today from its sample data", dt.includes("Decide") && !dt.startsWith("Loading") && errs.length === 0, errs.join() + dt.slice(0, 80));
+  await page.goto(BASE.replace("/app/index.html", "/demo/index.html#tasks")); await page.waitForTimeout(1200);
+  check("the public demo draws Tasks", (await page.locator(".tk").count()) > 0 && errs.length === 0, errs.join()); await ctx.close(); }
 await browser.close(); server.close();
 console.log(fails.length ? `\n${fails.length} failed:\n- ${fails.join("\n- ")}` : "\nAll checks passed.");
 process.exit(fails.length ? 1 : 0);
