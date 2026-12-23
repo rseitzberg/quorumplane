@@ -11,11 +11,11 @@ insert into public.bots (id, name, platform, role, lane_projects, oauth_client_i
   ('cccccccc-0000-4000-8000-0000000000c2', 'lm-chief', 'grok', 'chief_of_staff', '{}', 'lm-c'),
   ('cccccccc-0000-4000-8000-0000000000c3', 'lm-outsider', 'claude', 'worker', '{}', 'lm-o');
 select is((select daily_create_cap from public.bots where name = 'lm-chief'), 40, 'a new chief of staff starts with 40 new tasks a day');
-select is((select daily_create_cap from public.bots where name = 'lm-worker'), 10, 'workers start with 10');
+select is((select daily_create_cap from public.bots where name = 'lm-worker'), 3, 'workers keep 3');
 do $$ begin for i in 1..12 loop perform public.create_task('cccccccc-0000-4000-8000-0000000000c2', '99999999-0000-4000-8000-0000000000c1', 'chief task ' || i); end loop; end $$;
 select is((select count(*) from public.tasks where owner = 'lm-chief')::int, 12, 'the chief can add many tasks in a day');
-do $$ begin for i in 1..10 loop perform public.create_task('cccccccc-0000-4000-8000-0000000000c1', '99999999-0000-4000-8000-0000000000c1', 'worker task ' || i); end loop; end $$;
-select throws_ok($$select public.create_task('cccccccc-0000-4000-8000-0000000000c1', '99999999-0000-4000-8000-0000000000c1', 'one too many')$$, 'P0001', 'daily_cap_reached', 'a worker is still stopped at 10');
+do $$ begin for i in 1..3 loop perform public.create_task('cccccccc-0000-4000-8000-0000000000c1', '99999999-0000-4000-8000-0000000000c1', 'worker task ' || i); end loop; end $$;
+select throws_ok($$select public.create_task('cccccccc-0000-4000-8000-0000000000c1', '99999999-0000-4000-8000-0000000000c1', 'one too many')$$, 'P0001', 'daily_cap_reached', 'a worker is still stopped at 3');
 -- create and assign in one step
 select is((public.create_task('cccccccc-0000-4000-8000-0000000000c2', '99999999-0000-4000-8000-0000000000c1', 'Ready task', 'details', 'lm-worker', 'The page is published', 'next'))->>'status', 'next', 'the chief can create a task that is ready and assigned');
 select is((select owner || '/' || assigned_to || '/' || done_test from public.tasks where title = 'Ready task'), 'lm-worker/lm-worker/The page is published', 'with its owner, assignee and done test');
