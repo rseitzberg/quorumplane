@@ -302,3 +302,12 @@ main button.yes,main .bar2 button{min-height:44px}
 .sd-all>summary::-webkit-details-marker,.sd-p>summary::-webkit-details-marker{display:none}
 .sd-n{color:var(--mut);font-size:.88rem}.sd-b{color:var(--bad);font-weight:600}
 .sd-d{padding:0 .85rem .7rem}.sd-d h4{margin:.6rem 0 .2rem;font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}.sd-li{padding:.15rem 0}
+/* repeating tasks: choices in the task sheet, and the Undo message at the bottom */
+.chips{display:flex;flex-wrap:wrap;gap:.4rem;margin:.35rem 0}
+.sheet .chip,.sheet .dow{min-height:44px;border-radius:22px;padding:0 1rem;background:var(--card);border:1px solid var(--line);color:var(--ink);font-weight:600}
+.sheet .dow{min-width:44px;padding:0;border-radius:50%}
+.sheet .chip[aria-pressed=true],.sheet .dow[aria-pressed=true]{background:var(--go);border-color:var(--go);color:#fff}
+.rrow{display:flex;gap:.5rem;align-items:center;margin:.4rem 0}.rrow input{width:5rem}
+#repnext{background:var(--chip);border-radius:10px;padding:.55rem .75rem;margin:.4rem 0}
+.toast{position:fixed;left:.75rem;right:.75rem;bottom:calc(.75rem + env(safe-area-inset-bottom));z-index:60;display:flex;gap:1rem;align-items:center;justify-content:space-between;background:#12161c;color:#fff;border-radius:14px;padding:.85rem 1rem;box-shadow:0 6px 24px rgba(0,0,0,.3)}
+.toast button{min-height:44px;min-width:44px;background:none;border:0;color:#9db7ff;font-weight:700;font-size:1rem}
