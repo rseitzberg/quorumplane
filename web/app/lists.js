@@ -157,20 +157,31 @@ async function drawEdit(main, tid) {
   const paint = () => {
     const runs = []; t.items.forEach((it, ix) => { const s = t.use_sections ? it.section || "" : ""; const last = runs[runs.length - 1]; if (last && last.s === s) last.ix.push(ix); else runs.push({ s, ix: [ix] }); });
     const row = (ix) => { const it = t.items[ix]; const ext = (t.use_quantities ? `<input class="l-q" type="number" min="1" max="999" inputmode="numeric" data-lqty="${ix}" value="${it.qty ?? ""}" placeholder="Qty" aria-label="Usual quantity" style="font-size:16px">` : "") + (t.use_sections ? `<input class="l-sc" data-lsec="${ix}" value="${esc(it.section ?? "")}" placeholder="Section" list="l_secs" aria-label="Section" style="font-size:16px">` : "");
-      return `<div class="l-row l-ed"><span class="l-mv"><button data-lup="${ix}" aria-label="Move up">▲</button><button data-ldn="${ix}" aria-label="Move down">▼</button></span>
-      <input class="l-in" data-lname="${ix}" value="${esc(it.name)}" aria-label="Item name" style="font-size:16px"><button class="l-sm" data-lx="${ix}" aria-label="Remove item">×</button>${ext ? `<div class="l-ext">${ext}</div>` : ""}</div>`; };
+      return `<div class="l-row l-ed" data-ix="${ix}"><span class="l-grip" aria-hidden="true" title="Drag to move">⋮⋮</span>
+      <input class="l-in" data-lname="${ix}" value="${esc(it.name)}" aria-label="Item name" style="font-size:16px"><button class="l-sm" data-lx="${ix}" aria-label="Remove item">×</button><div class="l-ext">${ext}<span class="l-mv"><button data-lup="${ix}" aria-label="Move up">▲</button><button data-ldn="${ix}" aria-label="Move down">▼</button></span></div></div>`; };
     const secs = [...new Set(t.items.map((i) => i.section).filter(Boolean))];
     main.innerHTML = `${backBtn("", "Lists")}<h2 class="l-h">${tid === "new" ? "New template" : "Edit template"}</h2>${by(t.created_by)}${t.created_by !== "owner" ? `<p class="mut l-pad">Made by a bot. Your edits replace its version; it can still edit its own.</p>` : ""}
       <label class="fld">Name (a store, a trip, any checklist) <input id="l_tn" value="${esc(t.name)}" style="font-size:16px"></label>
       <div class="l-sw"><label><input type="checkbox" data-luq ${t.use_quantities ? "checked" : ""}> Quantities</label><label><input type="checkbox" data-lus ${t.use_sections ? "checked" : ""}> Sections (aisles, rooms, anything)</label></div>
-      <p class="mut l-pad">Put items in the order you want them. Use ▲ ▼ to move.</p><datalist id="l_secs">${secs.map((s) => `<option value="${esc(s)}">`).join("")}</datalist>
-      ${runs.map((r, k) => `${r.s || t.use_sections ? `<div class="l-sec">${esc(r.s || "No section")}${t.use_sections && r.s ? ` <span class="l-mv"><button data-lsup="${k}" aria-label="Move section up">▲</button><button data-lsdn="${k}" aria-label="Move section down">▼</button></span>` : ""}</div>` : ""}${r.ix.map(row).join("")}`).join("")}
+      <p class="mut l-pad">Put items in the order you want them: drag the dots, or use ▲ ▼.</p><datalist id="l_secs">${secs.map((s) => `<option value="${esc(s)}">`).join("")}</datalist>
+      <div id="l_runs">${runs.map((r, k) => `<div class="l-run" data-run="${k}">${t.use_sections ? `<div class="l-sec"><span class="l-grip l-sgrip" aria-hidden="true" title="Drag to move the section">⋮⋮</span><input class="l-srn" data-lsrn="${k}" value="${esc(r.s)}" placeholder="No section" aria-label="Section name" style="font-size:16px"><span class="l-mv"><button data-lsup="${k}" aria-label="Move section up">▲</button><button data-lsdn="${k}" aria-label="Move section down">▼</button></span></div>` : ""}<div class="l-items" data-sec="${esc(r.s)}">${r.ix.map(row).join("")}</div></div>`).join("")}</div>
+      <button class="l-sm" data-lpaste>Paste a list (one item per line)</button><div id="l_paste"></div>
       <form class="l-add" data-lnew><input id="l_ni" placeholder="Add an item" autocomplete="off" style="font-size:16px"><button>Add</button></form>
       <div class="l-bar"><button class="l-pri l-wide" data-lsv>Save template</button></div>
       ${tid !== "new" ? `<div class="l-acts"><button data-lhide>${t.hidden ? "Show template" : "Hide template"}</button><button data-ldelt>Delete template</button></div>` : ""}`;
+    makeSortable();
+  };
+  const makeSortable = () => {
+    const S = globalThis.Sortable; if (!S) return;   // the vendored script failed to load: the buttons still work
+    const opt = { animation: 150, ghostClass: "l-ghost", forceFallback: false, scroll: true, scrollSensitivity: 90, scrollSpeed: 14 };
+    const after = () => setTimeout(() => { sync(); const rows = [...main.querySelectorAll("#l_runs .l-items")]; const next = [];
+      for (const box of rows) for (const r of box.querySelectorAll(":scope > .l-row")) { const it = t.items[Number(r.dataset.ix)]; if (t.use_sections) it.section = box.closest(".l-run").querySelector(".l-srn")?.value.trim() || null; next.push(it); }
+      t.items = next; paint(); }, 0);
+    main.querySelectorAll("#l_runs .l-items").forEach((el) => new S(el, { ...opt, group: "lt-items", handle: ".l-grip", draggable: ".l-row", onEnd: after }));
+    if (t.use_sections && main.querySelector("#l_runs")) new S(main.querySelector("#l_runs"), { ...opt, handle: ".l-sgrip", draggable: ".l-run", onEnd: after });
   };
   paint();
-  const sync = () => { const v = main.querySelector("#l_tn"); if (v) t.name = v.value; main.querySelectorAll("[data-lname]").forEach((e) => { t.items[Number(e.dataset.lname)].name = e.value; }); main.querySelectorAll("[data-lqty]").forEach((e) => { t.items[Number(e.dataset.lqty)].qty = e.value ? Number(e.value) : null; }); main.querySelectorAll("[data-lsec]").forEach((e) => { t.items[Number(e.dataset.lsec)].section = e.value.trim() || null; }); };
+  const sync = () => { const v = main.querySelector("#l_tn"); if (v) t.name = v.value; main.querySelectorAll("[data-lname]").forEach((e) => { t.items[Number(e.dataset.lname)].name = e.value; }); main.querySelectorAll("[data-lqty]").forEach((e) => { t.items[Number(e.dataset.lqty)].qty = e.value ? Number(e.value) : null; }); main.querySelectorAll("[data-lsrn]").forEach((e) => { const k = Number(e.dataset.lsrn), run = e.closest(".l-run"); const nm = e.value.trim() || null; run.querySelectorAll(".l-row").forEach((r) => { t.items[Number(r.dataset.ix)].section = nm; }); }); main.querySelectorAll("[data-lsec]").forEach((e) => { t.items[Number(e.dataset.lsec)].section = e.value.trim() || null; }); };
   const swap = (a, b) => { if (b < 0 || b >= t.items.length) return; [t.items[a], t.items[b]] = [t.items[b], t.items[a]]; };
   const runsIx = () => { const runs = []; t.items.forEach((it, ix) => { const s = it.section || ""; const last = runs[runs.length - 1]; if (last && last.s === s) last.ix.push(ix); else runs.push({ s, ix: [ix] }); }); return runs; };
   const moveRun = (k, d) => { const runs = runsIx(), j = k + d; if (j < 0 || j >= runs.length) return; const order = runs.map((r, i) => i); [order[k], order[j]] = [order[j], order[k]]; t.items = order.flatMap((i) => runs[i].ix.map((ix) => t.items[ix])); };
@@ -186,6 +197,15 @@ async function drawEdit(main, tid) {
     if ((v = q("data-lsdn")) !== null) { moveRun(v, 1); return void paint(); }
     if (T.closest("[data-lhide]")) { if (DEMO) return; const { error } = await sb.rpc("owner_set_template_hidden", { p_id: tid, p_hidden: !t.hidden }); return void (error ? fail(error) : C.go("lists")); }
     if (T.closest("[data-ldelt]")) { if (DEMO || !confirm("Delete this template? Lists already made from it stay.")) return; const { error } = await sb.rpc("owner_delete_template", { p_id: tid }); return void (error ? fail(error) : C.go("lists")); }
+    if (T.closest("[data-lpaste]")) { const box = main.querySelector("#l_paste"); box.innerHTML = `<textarea id="l_pt" rows="8" placeholder="One item per line.\nA line ending in a colon starts a section:\nProduce:\nBananas\nSpinach x2" style="width:100%;font-size:16px"></textarea><div class="l-acts"><button data-lpadd class="l-pri">Add these</button></div>`; box.querySelector("textarea").focus(); return; }
+    if (T.closest("[data-lpadd]")) { const lines = main.querySelector("#l_pt").value.split(/\r?\n/).map((x) => x.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim()).filter(Boolean); if (!lines.length) return;
+      let sec = t.use_sections ? t.items[t.items.length - 1]?.section ?? null : null; const heads = lines.some((x) => /:$/.test(x));
+      if (heads && !t.use_sections) t.use_sections = true;
+      if (t.use_sections && heads && !t.items.length) sec = null;
+      for (const ln of lines) { if (/:$/.test(ln) && t.use_sections) { sec = ln.slice(0, -1).trim().slice(0, 80) || null; continue; }
+        const m = t.use_quantities ? ln.match(/^(.*?)\s+x\s*(\d{1,3})$/i) : null;
+        t.items.push({ name: (m ? m[1] : ln).slice(0, 160), section: t.use_sections ? sec : null, qty: m ? Number(m[2]) : null }); }
+      return void paint(); }
     if (T.closest("[data-lsv]")) {
       if (DEMO) return; if (!t.name.trim()) return void alert("Give the template a name.");
       const items = t.items.filter((i) => i.name.trim()).map((i) => ({ name: i.name.trim(), section: t.use_sections ? i.section : null, qty: t.use_quantities ? i.qty : null }));

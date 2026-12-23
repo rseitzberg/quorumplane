@@ -514,6 +514,15 @@ if (!OLD_DB) { const p = await open(devices["iPhone 13"], "#lists");   // lists:
   check("with no signal a tick waits on the phone and the page says so", queued === 1 && /Offline/.test(await p.locator("main").innerText()) && (await db("list_items", "name=eq.Soap&select=checked"))[0]?.checked === false, `queued ${queued}`);
   globalThis.__block = false; await p.evaluate(() => dispatchEvent(new Event("online"))); await p.waitForTimeout(2500);
   check("the waiting tick is sent when the signal returns", (await db("list_items", "name=eq.Soap&select=checked"))[0]?.checked === true && await p.evaluate(() => JSON.parse(localStorage.getItem("qp_lq") ?? "[]").length) === 0);
+  await p.goto(BASE + "#lists"); await p.waitForTimeout(1500);   // the editor: drag an item to the top, paste several items, save
+  await p.locator(".l-row", { hasText: "E2E Store" }).getByRole("button", { name: "Edit" }).tap(); await p.waitForSelector(".l-ed");
+  await touchDrag(p, p.locator('[data-ix="2"] .l-grip'), '[data-ix="0"]', 0.2);
+  const order1 = await p.locator("[data-lname]").evaluateAll((els) => els.map((e) => e.value));
+  check("dragging the dots moves an item to the top", order1.join() === "Soap,Bananas,Milk", order1.join());
+  await p.getByRole("button", { name: /Paste a list/ }).tap(); await p.fill("#l_pt", "- Eggs x2\n2) Butter\n"); await p.tap("[data-lpadd]"); await p.waitForTimeout(300);
+  await p.tap("[data-lsv]"); await settle(p);
+  const t2 = await db("list_template_items", `template_id=eq.${tpl[0].id}&select=name,qty&order=sort_order`);
+  check("pasted lines become items (bullets and numbers removed, xN is a quantity) and the new order is saved", t2.map((x) => x.name).join() === "Soap,Bananas,Milk,Eggs,Butter" && t2[3].qty === 2, JSON.stringify(t2));
   check("no script errors on the Lists screens", p.errors.length === 0, p.errors.join(" | "));
   await p.context().close(); }
 if (OLD_DB) { const p = await open(devices["iPhone 13"], "#lists");   // an older database has no list functions: no menu entry and no errors
