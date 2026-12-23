@@ -288,3 +288,8 @@ main button.yes,main .bar2 button{min-height:44px}
 .grp2{margin:.3rem 0}main .bar{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;text-align:left;gap:.5rem;width:100%;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.55rem .7rem;min-height:52px;font:inherit;color:inherit;cursor:pointer}.bar .ask{display:block;color:var(--mute);font-size:.8rem}.bar .chev{color:var(--mute);font-size:.8rem}.grp2 .sub{margin:.25rem 0 .4rem .6rem;border-left:3px solid var(--line);padding-left:.5rem}.sheet button:disabled{opacity:.45;cursor:not-allowed}
 
 .pad{padding:0;margin:.4rem 0}.pad>summary{cursor:pointer;list-style:none;padding:.7rem .85rem;display:flex;flex-direction:column;gap:.1rem;min-height:44px}.pad>summary::-webkit-details-marker{display:none}.pad .pre{padding:0 .85rem .8rem;white-space:pre-wrap}
+
+/* daily limits */
+.lim{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.7rem .8rem;margin:.5rem 0}.lim h3{margin:0 0 .1rem;font-size:1rem}.lim .u{color:var(--mute);font-size:.85rem;margin:0 0 .5rem}
+.two2{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}.two2 label{display:block;font-size:.8rem;color:var(--mute)}.two2 input{width:100%;box-sizing:border-box;font-size:16px;min-height:44px;margin-top:.2rem}
+.meter{height:8px;border-radius:99px;background:var(--chip);overflow:hidden;margin:.2rem 0 .3rem}.meter i{display:block;height:100%;background:var(--go)}.meter i.hi{background:var(--warn,#9a6a00)}

@@ -399,7 +399,7 @@ async function drawView() {
         <h2>Preview</h2><div class="t"><b>Pay the sample invoice</b><small>Asked by a demo bot</small><p><button data-a="1">Approve</button> <button data-a="0">Reject</button> <span class="pill">Go pill</span></p></div>
         <p class="mut" id="smsg">${window.__ownerSynced ? "Saved on this device and on your other devices." : "Saved on this device. Sign in as the owner to have it follow you to other devices."}</p>`;
     };
-    draws(); if (!DEMO) drawLimits(main);
+    draws(); drawDailyLimits(main); if (!DEMO) drawLimits(main);
     main.onclick = (e) => { const d = e.target.closest("button")?.dataset ?? {};
       if (d.mode) T.set({ mode: d.mode }); else if (d.scheme) T.set({ scheme: d.scheme }); else if (d.reset) T.set({ scheme: "inkblue" }); else return; draws(); drawLimits(main); };
     main.oninput = (e) => { const c = e.target.dataset?.c; if (!c || !hexOk(e.target.value)) return;
@@ -749,6 +749,34 @@ async function drawQuiet(main) {
   const box = document.createElement("div");
   box.innerHTML = `<h2>Quiet projects (${r.data.length})</h2>${r.data.map((q) => `<div class="t"><b>${esc(q.name)}</b><small>${q.days_quiet} days without movement · ${q.open_tasks} unfinished task${q.open_tasks === 1 ? "" : "s"} · ${esc(q.state)}</small></div>`).join("")}`;
   main.appendChild(box);
+}
+
+// How much the bots may add in a day: new tasks, knowledge entries and requests to Robert, each per bot and shared by
+// all the bots on one connection. Hidden on a database that does not have the limits functions yet.
+async function drawDailyLimits(main) {
+  const r = await sb.rpc("owner_get_daily_limits");
+  if (r.error || !r.data?.tasks) return;
+  const box = document.createElement("div"); main.appendChild(box);
+  const ROWS = [["tasks", "New tasks", "Tasks a bot creates for any project."], ["entries", "Knowledge entries", "Facts, decisions and lessons bots file."], ["requests", "Requests to you", "Questions and approvals that reach Today."]];
+  const row = ([k, t, sub]) => { const d = r.data[k], used = d.used_today ?? 0, pct = Math.min(100, Math.round(100 * used / Math.max(1, d.shared)));
+    return `<div class="lim"><h3>${t}</h3><p class="u">${sub}</p><div class="meter" role="img" aria-label="${used} of ${d.shared} used today"><i class="${pct >= 75 ? "hi" : ""}" style="width:${pct}%"></i></div>
+      <p class="u" style="margin:0 0 .5rem">Today: <b>${used} of ${d.shared}</b> used by all bots on this connection</p>
+      <div class="two2"><label>Each bot, per day<input type="number" inputmode="numeric" min="1" max="200" data-dl="${k}_per_bot" value="${d.per_bot}"></label><label>All bots on one connection, per day<input type="number" inputmode="numeric" min="1" max="500" data-dl="${k}_shared" value="${d.shared}"></label></div></div>`; };
+  box.innerHTML = `<h2>Daily limits</h2><p class="mut">How much your bots may add in a day. A bot that reaches its limit is told to try again tomorrow. Your chief of staff has its own higher number on the Bots page.</p>${ROWS.map(row).join("")}
+    <div class="acts"><button class="yes" data-dlsave>Save limits</button></div><p class="mut" data-dlmsg role="status" style="font-size:.85rem">Changes apply right away. Nothing already added is removed.</p>`;
+  box.onclick = async (e) => {
+    if (!e.target.closest("[data-dlsave]")) return;
+    const v = (n) => Number(box.querySelector(`[data-dl=${n}]`).value);
+    const a = { p_tasks_per_bot: v("tasks_per_bot"), p_tasks_shared: v("tasks_shared"), p_entries_per_bot: v("entries_per_bot"), p_entries_shared: v("entries_shared"), p_requests_per_bot: v("requests_per_bot"), p_requests_shared: v("requests_shared") };
+    const msg = box.querySelector("[data-dlmsg]");
+    for (const [k, n] of [["tasks", "New tasks"], ["entries", "Knowledge entries"], ["requests", "Requests to you"]]) {
+      const per = a[`p_${k}_per_bot`], sh = a[`p_${k}_shared`];
+      if (!(per >= 1 && per <= 200) || !(sh >= 1 && sh <= 500)) return void (msg.textContent = `${n}: use 1 to 200 for each bot and 1 to 500 for all bots.`);
+      if (per > sh) return void (msg.textContent = `${n}: one bot cannot be allowed more than all the bots together.`);
+    }
+    const w = await sb.rpc("owner_set_daily_limits", a);
+    msg.textContent = w.error ? "Not saved. " + (w.error.message === "not_owner" ? "Sign in as the owner." : "Check the numbers and try again.") : "Saved. The new limits apply right away.";
+  };
 }
 
 // The two numbers Robert can change: when a project counts as quiet, and the weekly cap on open projects.

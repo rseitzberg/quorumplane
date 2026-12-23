@@ -378,6 +378,15 @@ for (const [file, host, name] of [["consent.html", "tjyhrwoqlwvnmgggckqd.supabas
 { const ctx = await browser.newContext(), page = await ctx.newPage(), errs = []; page.on("pageerror", (e) => errs.push(e.message));
   await page.goto(BASE.replace("/app/index.html", "/oauth/consent.html?authorization_id=test&project=constructor")); await page.waitForTimeout(800);
   check("a made-up ?project= falls back to the default instead of failing", errs.length === 0, errs.join()); await ctx.close(); }
+{ const ctx = await browser.newContext(devices["iPhone 13"]), page = await ctx.newPage(), errs = []; page.on("pageerror", (e) => errs.push(e.message));   // Daily limits (sample numbers in the demo)
+  await page.goto(BASE.replace("/app/index.html", "/demo/index.html#settings")); await page.waitForTimeout(1500);
+  const st = (await page.locator("main").innerText()).toLowerCase();
+  check("Settings shows the three daily limits with today's use", st.includes("daily limits") && st.includes("new tasks") && st.includes("knowledge entries") && st.includes("requests to you") && st.includes("31 of 40"), st.slice(0, 200) + errs.join());
+  await page.fill("[data-dl=tasks_per_bot]", "50"); await page.tap("[data-dlsave]"); await page.waitForTimeout(300);
+  check("one bot cannot be given more than all bots together", (await page.locator("[data-dlmsg]").innerText()).includes("more than all the bots"), await page.locator("[data-dlmsg]").innerText());
+  await page.fill("[data-dl=tasks_per_bot]", "12"); await page.tap("[data-dlsave]"); await page.waitForTimeout(300);
+  check("valid numbers save", (await page.locator("[data-dlmsg]").innerText()).startsWith("Saved"), await page.locator("[data-dlmsg]").innerText());
+  await ctx.close(); }
 await browser.close(); server.close();
 console.log(fails.length ? `\n${fails.length} failed:\n- ${fails.join("\n- ")}` : "\nAll checks passed.");
 process.exit(fails.length ? 1 : 0);
