@@ -410,6 +410,13 @@ for (const [file, host, name] of [["consent.html", "tjyhrwoqlwvnmgggckqd.supabas
 { const ctx = await browser.newContext(), page = await ctx.newPage(), errs = []; page.on("pageerror", (e) => errs.push(e.message));
   await page.goto(BASE.replace("/app/index.html", "/oauth/consent.html?authorization_id=test&project=constructor")); await page.waitForTimeout(800);
   check("a made-up ?project= falls back to the default instead of failing", errs.length === 0, errs.join()); await ctx.close(); }
+if (!OLD_DB) { const p = await open(devices["iPhone 13"]);   // an empty project shows the three first-run steps with ticks
+  await p.context().route(/\/rest\/v1\/(projects|bots|tasks|proposals|rpc\/owner_join_requests)(\?|$)/, (r) => (["GET", "HEAD"].includes(r.request().method()) || /rpc/.test(r.request().url())) ? r.fulfill({ status: 200, contentType: "application/json", headers: { "content-range": "*/0" }, body: "[]" }) : r.fallback());
+  await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1500);
+  const fr = await p.locator("#firstrun").count() ? await p.locator("#firstrun").innerText() : "";
+  check("an empty project shows three first-run steps", /Connect a bot/.test(fr) && /Add a task/.test(fr) && /Approve or finish/.test(fr), fr.slice(0, 120) + " MAIN:" + (await p.locator("main").innerText()).slice(0, 200).replace(/\n/g," ") + p.errors.join());
+  if (fr) { await p.tap("#firstrun [data-connect]"); await p.waitForTimeout(500); check("the first step opens the connect texts", /Connect a project or bot/.test(await p.locator(".sheet, main").first().innerText().catch(() => "")) || (await p.locator("#connect").count()) > 0, "no connect view"); }
+  await p.context().close(); }
 await browser.close(); server.close();
 console.log(fails.length ? `\n${fails.length} failed:\n- ${fails.join("\n- ")}` : "\nAll checks passed.");
 process.exit(fails.length ? 1 : 0);
