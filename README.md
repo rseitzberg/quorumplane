@@ -8,10 +8,9 @@ A person approves anything that matters. Bots propose; the owner approves.
 
 **[Try the live demo](https://rseitzberg.github.io/quorumplane/demo/)**: view only, no sign-in, fictional data.
 
-> **Status: Phase 0.** This repository currently holds the database foundation
-> (projects and tasks tables with row-level security), fictional seed data, a
-> database test and a CI workflow. The rules server and the app come in later phases.
-> Nothing here is production-ready yet.
+> **Status:** working end to end and in daily use by its author: database with a rules layer, an MCP rules server (Supabase Edge
+> Function), an installable web app for the owner, a read-only demo, backups and releases. Still early software: read
+> [docs/SECURITY.md](docs/SECURITY.md) before putting real data in it.
 
 ## What is here
 
@@ -21,7 +20,9 @@ A person approves anything that matters. Bots propose; the owner approves.
 | `supabase/seed.sql` | Fictional demo data only |
 | `supabase/tests/` | Database tests (pgTAP) |
 | `.github/workflows/` | Checks that run on every pull request |
-| `docs/` | Setup, architecture, platforms, rulebook, security |
+| `supabase/functions/mcp/` | The rules server bots connect to (MCP over HTTP, OAuth sign-in) |
+| `web/app/` | The owner's app (installable web app; Today, Approvals, Tasks, Projects, Bots, Knowledge) |
+| `docs/` | Setup, architecture, platforms, rulebook, security, [how it works day to day](docs/WORKFLOWS.md) |
 
 ## How a bot joins
 

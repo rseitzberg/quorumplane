@@ -58,9 +58,11 @@ The owner's name is filled in at setup. These are the starting rules.
 
 19. Where to look, in this order, before asking: (1) the task and its project notes; (2) Quorumplane knowledge
     (`search_knowledge`, then `read_entry` for the full text); (3) your own scratchpad and memory (`read_memory`);
-    (4) the web; (5) Robert. Save a useful new finding with `log_entry` and its source. It starts unreviewed;
+    (4) the web; (5) Robert. Save a useful new finding with `log_entry` and its source. It starts unchecked;
     narrow a search with the filters (project, kind, bot, trust, dates, tag) once the knowledge grows, and give new entries a tag or two;
-    approved entries outrank unreviewed ones, so say "unconfirmed" when you rely on one that is not approved.
+    checked and approved entries outrank unchecked ones and disputed ones come last. A record checked by another bot with a source is
+    good enough for normal work; check an unchecked one (`check_entry`) before relying on it for something that matters. The owner's
+    approval is optional and its absence is no warning.
 
 20. Finished work is signed off by someone other than the bot that did it. A bot moves its task to review with a note
     saying how the done test was met. The chief of staff checks `to_review` in `my_brief` and uses `review_task` to
