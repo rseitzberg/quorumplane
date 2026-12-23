@@ -526,7 +526,7 @@ async function drawView() {
     const conn2 = await connectCard();
     main.innerHTML = `${conn2}<div class="tscroll"><table><tr><th>Bot</th><th>Role</th><th>Holding</th><th>Lane</th><th></th></tr>${r.data.map((b) =>
       `<tr><td><span class="dot ${b.paused ? "red" : b.last_seen && Date.now() - new Date(b.last_seen) < 3600e3 ? "green" : "grey"}" title="${b.paused ? "paused" : "last seen " + ago(b.last_seen)}"></span>${esc(b.display_name || b.name)}${canName ? ` <button class="mut" data-rename="${b.id}" data-cur="${esc(b.display_name || "")}" aria-label="Rename ${esc(b.display_name || b.name)}">Rename</button>` : ""}<div class="mut">${esc(b.platform)}${b.platform_source === "self_reported" ? " (self-reported)" : ""} · ${b.paused ? "paused" : b.last_seen ? ago(b.last_seen) : b.created_at ? `connected ${ago(b.created_at)}, never used` : "never used"}${b.parent_bot ? ` · project bot of ${esc((r.data.find((x) => x.id === b.parent_bot)?.display_name) || (r.data.find((x) => x.id === b.parent_bot)?.name) || "a connection")}` : ""}</div><small class="mut">id: ${esc(b.name)}${b.connection_name ? ` · registered as &ldquo;${esc(b.connection_name)}&rdquo;` : ""}</small></td>
-       <td><select data-role="${b.id}">${["worker", "reviewer", "scout", "chief_of_staff"].map((x) => `<option ${x === b.role ? "selected" : ""}>${x}</option>`).join("")}</select></td>
+       <td><select data-role="${b.id}">${["worker", "reviewer", "scout", ...(b.parent_bot ? ["observer"] : []), "chief_of_staff"].map((x) => `<option ${x === b.role ? "selected" : ""}>${x}</option>`).join("")}</select></td>
        <td>${n[b.name] ?? 0} / ${b.doing_cap}</td>
        <td>${(() => { const boxes = (pj.data ?? []).map((p) => `<label style="display:block"><input type="checkbox" data-lane="${b.id}" value="${p.id}" ${b.lane_projects.includes(p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("") || "<span class=mut>no projects</span>";
           if ((pj.data ?? []).length <= 4) return boxes;
@@ -540,7 +540,7 @@ async function drawView() {
         <p><label>Connection <select id="sb_parent">${r.data.filter((b) => !b.parent_bot && b.role !== "chief_of_staff").map((b) => `<option value="${b.id}">${esc(b.display_name || b.name)}</option>`).join("")}</select></label></p>
         <p><label>Name <input id="sb_name" maxlength="40" placeholder="e.g. hvac-notebook" autocapitalize="none"></label></p>
         <p><label>Project <select id="sb_proj"><option value="">(none yet)</option>${(pj.data ?? []).map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select></label></p>
-        <p><label>Role <select id="sb_role"><option>worker</option><option>reviewer</option><option>scout</option></select></label></p>
+        <p><label>Role <select id="sb_role"><option>worker</option><option>reviewer</option><option>scout</option><option value="observer">observer (reads, never changes)</option></select></label></p>
         <button id="sb_add">Add</button> <span class="mut" id="sb_msg"></span></details>` : ""}`;
     wireConnect();
     const save = async (id, changes) => { const { error } = await sb.rpc("owner_update_bot", { p_target: id, p_changes: changes }); if (error) alert(error.message); else draw(); };
@@ -563,7 +563,7 @@ async function drawView() {
   } else if (view === "rules") {
     const r = await sb.rpc("owner_rules");
     if (r.error) return stateMsg(main, r, "rules", "");
-    const LAB = { general: "Rules for every bot", "role:worker": "Workers", "role:reviewer": "Reviewers", "role:scout": "Scouts", "role:chief_of_staff": "Chief of staff" };
+    const LAB = { general: "Rules for every bot", "role:worker": "Workers", "role:reviewer": "Reviewers", "role:scout": "Scouts", "role:observer": "Observers", "role:chief_of_staff": "Chief of staff" };
     const lab = (k, proj) => LAB[k] ?? "Brief: " + (proj ?? k);
     const { docs, proposals } = r.data;
     const pj4 = await sb.from("projects").select("id,name").order("name");
