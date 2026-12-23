@@ -93,7 +93,7 @@ const wTools = await menu(CLAUDE), cTools = await menu(GROK);
 const wNames = wTools.map((t) => t.name), cNames = cTools.map((t) => t.name);
 check(wNames.includes("claim_task") && wNames.includes("request_to_join") && !wNames.includes("list_bots") && !wNames.includes("review_task"), "7 a worker's menu has its tools and not the chief's");
 check(cNames.includes("list_bots") && cNames.includes("review_task") && !cNames.includes("request_to_join"), "7 the chief's menu has the chief's tools and not request_to_join");
-check(JSON.stringify(wTools).length < 16000, "7 a worker's menu is small (" + JSON.stringify(wTools).length + " bytes)");
+check(JSON.stringify(wTools).length < 17000, "7 a worker's menu is small (" + JSON.stringify(wTools).length + " bytes)");
 const hiddenOk = await OLD.read(GROK, "list_bots", {});
 check(!hiddenOk.isError, "7 a chief-only tool missing from the old list still runs through read_action for the chief");
 const hiddenNo = await OLD.read(CLAUDE, "list_bots", {});
@@ -322,6 +322,18 @@ check(!N1.isError && sql(`select count(*) from public.events where task_id = '${
 sql(`update public.bots set daily_create_cap = 10 where name = '${AS}'`);
 const rules15 = await OLD.read(CLAUDE, "get_rules", {}, AS);
 check(rules15.text.includes("Suggest closing:") && rules15.text.includes("flag_needs_human on the task you work on"), "15 the rules tell bots the three habits");
+
+// 16. requests to the owner: who asked, a request that is not about a task, and the answer reaching the bot
+const Q1 = await OLD.change(CLAUDE, "ask_owner", { question: "1. Which weekly hours limit?", title: "Weekly hours", project_id: PID }, AS);
+const Q2 = await OLD.change(CLAUDE, "ask_owner", { question: "2. And a start date?", project_id: PID }, AS);
+check(!Q1.isError && Q2.data?.merged === true && Q1.data?.task === Q2.data?.task, "16 a bot asks about something that is not a task, and related questions join");
+check(sql(`select asked_by from public.tasks where id = '${Q1.data?.task}'`) === AS, "16 the server records the project bot that asked");
+const F16 = await OLD.change(CLAUDE, "flag_needs_human", { task_id: T1, question: "x", asked_by: "flow-grok" }, AS);
+check(sql(`select asked_by from public.tasks where id = '${F16.data?.task}'`) === AS, "16 a bot cannot name someone else as the asker");
+owner(`select public.owner_complete_task('${Q1.data?.task}', '20 hours from Monday')`);
+const B16 = await OLD.read(CLAUDE, "my_brief", {}, AS);
+check(B16.text.includes("my_requests") && B16.text.includes("Answer: 20 hours from Monday"), "16 the answer shows up in the bot's next brief");
+check(sql("select count(*) from public.proposals where status = 'approved'") === "0", "16 an answer approves nothing");
 
 console.log(bad ? `FAIL (${bad} of ${n})` : `PASS (${n} checks)`);
 process.exit(bad ? 1 : 0);
