@@ -34,7 +34,7 @@ let BADGE = 0;
 function nav() {
   $("nav").innerHTML = NAV.map(([sec, vs]) => `<div class="sec">${sec}</div>` + vs.map((v) =>
     `<button class="nav" data-v="${v}" ${v === view ? 'aria-current="page"' : ""}>${icon(v)}<span>${label(v)}</span>${v === "approvals" && BADGE ? `<span class="bdg" aria-label="${BADGE} waiting">${BADGE}</span>` : ""}</button>`).join("")).join("");
-  $("topT").textContent = label(view);
+  $("topT").textContent = label(view); $("pageH").textContent = label(view);
   $("nav").onclick = (e) => { const v = e.target.closest("[data-v]")?.dataset.v; if (v) { setMenu(false); go(v); } };
 }
 function shell() {
