@@ -46,6 +46,7 @@ function shell() {
   document.addEventListener("click", async (e) => {
     const t = e.target, info = t.closest("[data-info]"), goEl = t.closest("[data-go]"), act = t.closest("[data-act]");
     if (t.closest("[data-close]") || t.classList.contains("dim")) return closeTop();
+    const qm = t.closest("[data-qmore]"); if (qm) { qm.previousElementSibling.hidden = false; qm.remove(); return; }
     const qf = t.closest("[data-qfold]"); if (qf) { const open = qf.getAttribute("aria-expanded") !== "true"; qf.setAttribute("aria-expanded", String(open)); qf.querySelector(".chev").textContent = open ? "▾" : "▸"; qf.nextElementSibling.hidden = !open; return; }
     if (act) return void sheetAct(act);
     if (info) return openSheet(info.dataset.info);
@@ -80,7 +81,7 @@ async function draw() {
   await drawView();
   if (!DEMO && (await isOwner())) refreshBadge();
   if (sub[view] === "manage" && ["projects", "bots", "tasks"].includes(view)) $("main").insertAdjacentHTML("afterbegin", V.subSwitch(view, "manage"));
-  if (DEMO && view !== "settings") $("main").querySelectorAll("button:not([data-info],[data-go],[data-brief],[data-open],[data-sub],[data-pv],[data-urange],[data-usort],[data-fold],[data-qfold],[data-donefold],[data-inboxmore],[data-select],[data-detail],[data-goto],[data-connect],.gh,.rt,.pcard,.prow),input,select,textarea").forEach((el) => { el.disabled = true; });
+  if (DEMO && view !== "settings") $("main").querySelectorAll("button:not([data-info],[data-go],[data-brief],[data-open],[data-sub],[data-pv],[data-urange],[data-usort],[data-fold],[data-qfold],[data-qmore],[data-donefold],[data-inboxmore],[data-select],[data-detail],[data-goto],[data-connect],.gh,.rt,.pcard,.prow),input,select,textarea").forEach((el) => { el.disabled = true; });
 }
 // Three different situations used to share one line: a failed read, a signed-in account that is not the owner
 // (row security hides everything from it), and an owner whose screen is simply empty. Say which one it is.
@@ -180,6 +181,26 @@ function reviewRow(t, pjn, compact = true) {
 }
 const FLAG = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>';
 // "Bots need you": what bots have asked of the owner. One request from a bot is a plain row; two or more fold under the bot's name.
+// The daily standup on Today: counts written by the system, then the chief of staff's lines, then a folded
+// "By project" list. The counts and the list come from the database's owner_standup, never from the brief text.
+function standupHtml(su, brief) {
+  const dt = (d) => d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }), tm = (d) => d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const since = new Date(su.since), now = new Date(), yest = new Date(now.getTime() - 864e5), same = (a, b) => a.toDateString() === b.toDateString();
+  const sinceTxt = `Since ${same(since, now) ? "today " + tm(since) : same(since, yest) ? "yesterday " + tm(since) : dt(since) + ", " + tm(since)}${su.capped ? " (capped at a week)" : ""}`;
+  const c = su.counts ?? {}, parts = [[c.done, "done"], [c.next, "next"], [c.blocked, "blocked"]].filter(([n]) => n > 0).map(([n, w]) => `${n} ${w}`);
+  const today = brief && brief.day === su.day, projects = su.projects ?? [];
+  const list = (h, ts) => ts?.length ? `<h4>${h}</h4>${ts.map((x) => `<div class="sd-li">${esc(x)}</div>`).join("")}` : "";
+  const prj = (r) => `<details class="sd-p"><summary><b>${esc(r.project)}</b><span class="sd-n">${r.done} done · ${r.next} next${r.blocked ? ` · <span class="sd-b">${r.blocked} blocked</span>` : ""}</span>${r.bots?.length ? `<span class="sd-n">${r.bots.map(esc).join(", ")}</span>` : ""}</summary>
+    <div class="sd-d">${list("Done", r.done_titles)}${list("Next", r.next_titles)}${list("Blocked", r.blocked_titles)}${r.plans?.length ? `<h4>Plans today</h4>${r.plans.map((x) => `<div class="sd-li"><b>${esc(x.bot)}:</b> ${esc(x.line)}</div>`).join("")}` : ""}</div></details>`;
+  const cardBody = today ? String(brief.body ?? "").split("\n").filter((l) => !/^\s*[-*•]?\s*\**\s*needs you\b/i.test(l)).join("\n").replace(/\n{3,}/g, "\n\n").trim() : "";   // Decide, Bots need you and In review show that live; Grok keeps the line in the message to the phone
+  const head = `<span class="mut">STANDUP · ${esc(dt(new Date(su.day + "T12:00:00")).toUpperCase())}${today ? " · " + esc(who(brief.bot)) : ""}</span><span class="sd-c">${parts.length ? parts.join(" · ") : "Nothing has moved since the last standup."}</span>`;
+  const card = today ? `<button class="t brief standup" data-brief aria-expanded="false">${head}<span class="bt">${esc(cardBody)}</span><span class="more2">Read more ▾</span></button><p class="mut sd-since">${esc(sinceTxt)}</p>`
+    : parts.length ? `<div class="t brief standup">${head}<span class="mut">Your chief of staff has not filed today's standup yet.</span></div><p class="mut sd-since">${esc(sinceTxt)}</p>` : "";
+  const quiet = su.quiet_left_out ?? 0;
+  const by = projects.length || quiet ? `<details class="sd-all"><summary><b>By project</b><span class="sd-n">${projects.length} active${quiet ? ` · ${quiet} quiet left out` : ""}</span></summary><div class="sd-list">${projects.map(prj).join("")}</div></details>` : "";
+  return card + by;
+}
+
 function botReqs(reqs, srcT, pjn) {
   if (!reqs.length) return "";
   const first = (t) => String(t.details || t.title || "").split("\n")[0].trim() || String(t.title).replace(/^Needs you: /, "");
@@ -192,7 +213,8 @@ function botReqs(reqs, srcT, pjn) {
     return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(first(t))}</b><small>${t.asked_by ? who(t.asked_by) + " · " : ""}${holds}</small></button>${infoBtn(key)}</div>`;
   };
   const groups = {}; for (const t of reqs) (groups[t.asked_by ?? ""] ??= []).push(t);
-  const body = Object.entries(groups).map(([bot, ts]) => ts.length === 1 ? row(ts[0]) : `<div class="grp2"><button class="bar" data-qfold aria-expanded="false"><span style="flex:1"><b>${bot ? who(bot) : "A bot"}</b><small class="ask">needs ${ts.length} things from you</small></span><span class="chev" aria-hidden="true">▸</span></button><div class="sub" hidden>${ts.map(row).join("")}</div></div>`).join("");
+  const items = Object.entries(groups).map(([bot, ts]) => ts.length === 1 ? row(ts[0]) : `<div class="grp2"><button class="bar" data-qfold aria-expanded="false"><span style="flex:1"><b>${bot ? who(bot) : "A bot"}</b><small class="ask">needs ${ts.length} things from you</small></span><span class="chev" aria-hidden="true">▸</span></button><div class="sub" hidden>${ts.map(row).join("")}</div></div>`);
+  const body = items.slice(0, 3).join("") + (items.length > 3 ? `<div hidden>${items.slice(3).join("")}</div><button class="more" data-qmore>See all ${reqs.length} ›</button>` : "");
   return heading("r", FLAG, "Bots need you", reqs.length, "approvals") + body;
 }
 function taskRow(t, pjn) {
@@ -284,7 +306,9 @@ async function drawView() {
     const section = (cls, ic, title, items, go, rowFn) => `${heading(cls, ic, title, items.length, go)}${items.slice(0, 3).map(rowFn).join("")}${items.length > 3 ? `<button class="more" data-go="${go}">See all ${items.length} ›</button>` : ""}`;
     const rnotes = await loadNotes(rvs.map((t) => t.id));
     const brief = (br.data ?? [])[0];
-    main.innerHTML = `${brief ? `<button class="t brief" data-brief aria-expanded="false"><span class="mut">DAILY BRIEF · ${esc(brief.day)} · ${who(brief.bot)}</span><span class="bt">${esc(brief.body)}</span><span class="more2">Read more ▾</span></button>` : ""}
+    let sur; try { sur = await sb.rpc("owner_standup"); } catch { sur = { error: true }; }
+    const su = sur.error || !sur.data?.projects ? null : sur.data;   // a database without the standup keeps the plain brief card
+    main.innerHTML = `${su ? standupHtml(su, brief) : ""}${!su && brief ? `<button class="t brief" data-brief aria-expanded="false"><span class="mut">DAILY BRIEF · ${esc(brief.day)} · ${who(brief.bot)}</span><span class="bt">${esc(brief.body)}</span><span class="more2">Read more ▾</span></button>` : ""}
       ${owner ? (!(pj.data ?? []).length && !dec.length && !rvs.length && !mine.length && !reqs.length ? '<p class="mut">Nothing here yet. Open Bots and tap + Connect to add your first bot, or add a task on the Tasks screen.</p>' : !dec.length && !rvs.length && !reqs.length ? '<p class="mut">Nothing needs you right now.</p>' : "") : io.data === false ? '<p class="mut">Sign in as the owner to see proposals.</p>' : '<p class="mut"><b>Could not load your approvals.</b> Reload the page; if it keeps happening, sign out and sign in again.</p>'}
       ${(() => { const c = cs.error ? null : cs.data; if (!c?.exists || !(c.silent || c.stopped)) return ""; const w = { proposals: dec.filter((x) => x.k === "p").length, review: rvs.length, joins: dec.filter((x) => x.k === "j").length }, n = w.review + w.proposals + w.joins;   // the same lists as the sections below, so the numbers always agree
         const why = c.stopped ? (c.paused ? "is paused" : "was stopped by the usage limit") : c.silent_hours == null ? "has not connected yet" : `has been silent for ${Math.round(c.silent_hours)} hours`;

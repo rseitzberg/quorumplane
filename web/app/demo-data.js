@@ -192,6 +192,23 @@ function demoRpc(D, fn, a) {
   const evFor = (pred) => D.events.filter(pred).slice().reverse().map((e) => ({ id: e.id, at: e.at, actor: e.actor, kind: e.kind, task_id: null, task_title: e.payload?.title ?? null, payload: e.payload }));
   const page = (evs, before) => { const l = evs.filter((e) => before == null || e.id < before).slice(0, 30); return ok({ events: l, next_before: l.length === 30 ? l[l.length - 1].id : null }); };
   switch (fn) {
+    case "owner_standup": {   // the same page the database builds, from the demo's sample data
+      const since = new Date(Date.now() - 50 * 3600 * 1000), tn = (t) => String(t.title).slice(0, 120);
+      const rows = D.projects.filter((p) => ["open", "focus"].includes(p.state)).map((p) => {
+        const ts = D.tasks.filter((t) => t.project_id === p.id && t.level === "project" && !t.private);
+        const dn = ts.filter((t) => t.status === "done" && t.completed_at && new Date(t.completed_at) >= since), by = (s) => ts.filter((t) => t.status === s);
+        return { project: p.name, project_id: p.id, state: p.state, done: dn.length, next: by("next").length, doing: by("doing").length, blocked: by("blocked").length,
+          done_titles: dn.slice(0, 5).map(tn), next_titles: by("next").slice(0, 5).map(tn), blocked_titles: by("blocked").slice(0, 5).map(tn),
+          bots: botsOf(p.id).filter((b) => ["worker", "reviewer", "scout"].includes(b.role)).map((b) => b.name), plans: [] };
+      });
+      const act = rows.filter((r) => r.done || r.doing || r.blocked).sort((a, b) => b.blocked - a.blocked || b.done - a.done);
+      if (act[0]) act[0].plans = [{ bot: act[0].bots[0] ?? "Quill", line: "Finish the launch email and send it for review." }];
+      const asks = D.tasks.filter((t) => t.level === "personal" && t.needs_human && open(t));
+      return ok({ since: since.toISOString(), day: dayStr(0), capped: false, counts: { done: act.reduce((n, r) => n + r.done, 0), next: act.reduce((n, r) => n + r.next, 0), blocked: act.reduce((n, r) => n + r.blocked, 0) },
+        projects: act, quiet_left_out: rows.length - act.length, needs_owner: { total: asks.length, by_bot: [] },
+        yours: { done: D.tasks.filter((t) => t.level === "personal" && t.status === "done" && t.completed_at && new Date(t.completed_at) >= since).slice(0, 5).map((t) => ({ title: tn(t), private: false })),
+                 due: D.tasks.filter((t) => t.level === "personal" && open(t) && t.due && t.due <= dayStr(0)).slice(0, 5).map((t) => ({ title: tn(t), due: t.due, private: false })) } });
+    }
     case "owner_projects_list": return ok(D.projects.map((p) => { const ts = D.tasks.filter((t) => t.project_id === p.id && t.level === "project");
       return { id: p.id, name: p.name, area: p.name.split(" - ")[0], state: p.state, private: false, last_touched: at(0), created_at: at(-30), open_tasks: ts.filter(open).length, in_review: ts.filter((t) => t.status === "review").length,
         blocked: ts.filter((t) => t.status === "blocked").length, done_this_week: ts.filter((t) => t.status === "done" && new Date(t.completed_at) > Date.now() - 7 * DAY).length,
