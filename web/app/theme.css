@@ -295,3 +295,6 @@ main button.yes,main .bar2 button{min-height:44px}
 .two2{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}.two2 label{display:block;font-size:.8rem;color:var(--mute)}.two2 input{width:100%;box-sizing:border-box;font-size:16px;min-height:44px;margin-top:.2rem}
 .meter{height:8px;border-radius:99px;background:var(--chip);overflow:hidden;margin:.2rem 0 .3rem}.meter i{display:block;height:100%;background:var(--go)}.meter i.hi{background:var(--warn,#9a6a00)}
 .wform input{width:100%;box-sizing:border-box;font-size:16px;min-height:44px}.wform .fld{display:block;margin:.5rem 0}.sheet [data-wcopy]{min-height:44px}
+
+/* first-run steps */
+#firstrun .step{display:flex;gap:.7rem;margin:.7rem 0 0;align-items:flex-start}#firstrun .tick{flex:none;width:28px;height:28px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-weight:700;font-size:.85rem}#firstrun .tick.on{background:var(--go);border-color:var(--go);color:#fff}

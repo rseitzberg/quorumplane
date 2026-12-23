@@ -5,7 +5,7 @@ begin
   select user_id into uid from public.owners limit 1;
   if uid is null then raise exception 'no owner on this project'; end if;
   perform set_config('request.jwt.claims', jsonb_build_object('sub', uid, 'role', 'authenticated')::text, true);
-  insert into public.bots (name, platform, role) values ('wake-standin', 'test', 'worker') on conflict (name) do nothing;
+  insert into public.bots (name, platform, role) values ('wake-standin', 'test', 'worker') on conflict (name) do update set paused = false;
   select id into bid from public.bots where name = 'wake-standin';
   perform public.owner_set_wake(bid, 'https://api.anthropic.com/v1/claude_code/routines/standin0test/fire', 'standin-not-a-real-token-0000', 3);
   -- no waiting period for this test; the cleanup puts the usual 600 seconds back
