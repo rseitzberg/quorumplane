@@ -58,3 +58,12 @@ database text in `{data, notice}` so bots treat it as untrusted content. Deploy 
 
 Tasks with history cannot be deleted (the event log is append-only and references them);
 close or drop them instead.
+
+## Added in v0.9.0
+
+- **Daily standup** (migration 050000): `standup_windows`, `bot_plans`, `daily_briefs.created_at/since`. The chief of staff reads `standup_facts` (what changed since the last brief, capped at 7 days); the owner reads `owner_standup`; a bot records what it plans next with `set_plan`. The daily message that pings the phone stays off until Robert switches it on.
+- **Repeating tasks** (060000): `tasks.repeat_rule` (day, week, month or year, with an interval and weekdays), `repeat_mode` (`schedule` or `after_done`). `owner_complete_task` creates the next one and reports `next_due`, `skipped`, `version`; `owner_skip_task`, `owner_stop_repeat`, `owner_undo_complete` (refused once the next one was edited). Personal tasks only.
+- **Scratch pad** (070000): `owner_bot_notes(bot)` lets the owner read a bot's own notes (never anything with "recover" in its key).
+- **Waking Claude projects** (080000): see `docs/WAKE_TEST.md`. The fire address and token live only in Supabase Vault; `bot_wake` and `wake_log` hold counts and status, never the address. Limits: 3 wakes per bot and 10 in all per day, adjustable.
+- **Project notes for the chief** (090000): `my_brief` for the chief of staff lists project notes waiting for review (`notes_to_review`: id, project, key, who, since; no content).
+- **Daily limits in the app** (100000): `owner_get_daily_limits` and `owner_set_daily_limits`. Per-bot numbers (tasks 10, entries 20, requests 10) and per-connection numbers (40, 60, 30); changing the per-bot task number moves only bots still on the old default.

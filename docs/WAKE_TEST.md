@@ -39,7 +39,7 @@ Limits (from the docs): 30 fires an hour per task, 100 an hour per account; fire
    `my_brief` call, then it stops. The token cost is not documented and not measured yet; the test should read the
    usage page before and after one wake to get a number. The limits above exist so empty wakes stay rare.
 
-## As built (branch claude/wake-projects)
+## As built (v0.9.0)
 
 The wake test passed on 2026-12-23: an API trigger on a scheduled task owned by a project opened a new thread in that
 project, and its bot claimed the waiting task. The design above is now built, with these differences:
@@ -54,5 +54,7 @@ project, and its bot claimed the waiting task. The design above is now built, wi
   (`owner_set_wake_limits`). After two wakes in a row in which the bot wrote nothing, at most one wake a day until it does.
 - **Sending.** A database job calls the rules server every 2 minutes (`/wake-tick`); it sends the fixed text "There is waiting work in
   Quorumplane." to the stored fire address (checked to be Anthropic's), and records only the HTTP status and counts (`wake_log`).
-- **Not built yet.** The screen for pasting the URL and token (redesign thread), an owner alert when a project wakes twice with nothing
+- **Setup screen.** On a bot's Connections tab: paste the address and token once, set the daily number, switch on or off, remove. The Daily limits screen in Settings shows the totals.
+- **Tested on the demo (2026-12-23).** A manual workflow (`test-wake-demo.yml`) saved a made-up address in Vault, saw the two-minute job try it (the real Claude address answered 401 for the fake token, as expected), and removed it with Vault left empty. A real wake of a real project was tested earlier (the passed test above).
+- **Not built yet.** An owner alert when a project wakes twice with nothing
   to do, and app-managed schedules (these should reuse the same caps).
