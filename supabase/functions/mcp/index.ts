@@ -416,6 +416,10 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
       tools: { type: "array", items: { type: "string" } } }, required: ["task_id", "question"] },
     args: (a) => ({ p_task: a.task_id, p_question: a.question, p_place: a.place ?? null,
       p_minutes: a.minutes ?? null, p_energy: a.energy ?? null, p_tools: a.tools ?? [] }) },
+  { name: "ask_owner", rpc: "ask_owner",
+    description: "Ask the owner something not about one of your tasks (flag_needs_human is for a task). Related questions together, numbered.",
+    schema: { type: "object", properties: { question: { type: "string" }, title: { type: "string" }, project_id: { type: "string" } }, required: ["question"] },
+    args: (a) => ({ p_question: a.question, p_title: a.title ?? null, p_project: a.project_id ?? null }) },
 ];
 
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
