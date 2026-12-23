@@ -15,9 +15,9 @@ const lock = `<span class="lock" title="Private" role="img" aria-label="Private"
 // a two-state lock button: open lock = not private (the default), closed lock = private; CSS shows the right one from aria-checked
 const lockToggle = (on, attr, label) => `<button class="lk" role="switch" aria-checked="${!!on}" aria-label="${label}" ${attr}><span class="lk-o">${OPEN}</span><span class="lk-c">${LOCKED}</span></button>`;
 const STATUS = { inbox: "Inbox", next: "Next", doing: "Doing", review: "Review", blocked: "Blocked", waiting: "Waiting", someday: "Someday", done: "Done" };
-const NICE = { owner_task_added: "added a task", owner_task_edited: "edited a task", note: "left a note", claimed: "claimed", done: "finished", released: "released", created: "created", proposal: "proposed" };
+const NICE = { owner_task_added: "added a task", owner_task_edited: "edited a task", note: "left a note on", claim: "picked up", claimed: "picked up", release: "gave back", released: "gave back", status: "changed the status of", done: "finished", created: "added a task", create_task: "added a task", entry: "filed a record", proposal: "proposed", daily_brief: "wrote the daily brief", flag_needs_human: "asked the owner about", ask_owner: "asked the owner", heartbeat: "checked in", review: "sent for review" };
 const rn = (r) => String(r ?? "").replace(/_/g, " ");
-const nice = (k) => NICE[k] ?? String(k ?? "").replace(/^owner_/, "").replace(/_/g, " ");
+export const nice = (k) => NICE[k] ?? String(k ?? "").replace(/^owner_/, "").replace(/_/g, " ");
 // The owner's own calendar day (not UTC), as YYYY-MM-DD; n days from today.
 export const ymd = (n = 0) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 // "Today", "Tomorrow", a weekday within the week, otherwise "Dec 28". Overdue gets words and color.
@@ -27,6 +27,12 @@ export function fmtDue(d) {
   const lab = n === 0 ? "Today" : n === 1 ? "Tomorrow" : n > 1 && n < 7 ? dt.toLocaleDateString("en-US", { weekday: "short" }) : dt.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(dt.getFullYear() !== t0.getFullYear() ? { year: "numeric" } : {}) });
   return n < 0 ? `<span class="od">Overdue · ${esc(lab)}</span>` : esc(lab);
 }
+// A finished task is never "overdue": its date is left out.
+const dueOf = (t) => (t.status === "done" ? "" : fmtDue(t.due));
+// Note names and record kinds are stored like file names (style-notes, bot_checked); the screens show plain words.
+const words = (k) => { const w = String(k ?? "").replace(/[-_]+/g, " ").trim(); return w.charAt(0).toUpperCase() + w.slice(1); };
+const kindWord = (k) => (k === "sop" ? "SOP" : words(k));
+const TRUSTW = { unreviewed: "Not yet checked", bot_checked: "Checked by a bot", disputed: "Disputed", approved: "Approved" };
 const err = (e) => alert(e?.message === "status_path_refused" ? "That task has already moved on." : e?.message === "connection_has_project_bots" ? "A connection that has project bots cannot be an observer. Set the role on a project bot instead." : (e?.message ?? String(e)));
 
 // A layer is a sheet over the current screen (bottom sheet on a phone, side panel on a wide screen).
@@ -47,13 +53,13 @@ export async function drawProjects(main, route) {
   const r = await sb.rpc("owner_projects_list", { p_limit: 300 });
   if (r.error) return missing(r.error) ? false : (main.innerHTML = `<p class="mut"><b>Could not load projects.</b> ${esc(String(r.error.message ?? "").slice(0, 140))}. Reload the page; if it keeps happening, sign out and sign in again. (Signed in with the wrong login? Use the owner login.)</p>`, true);
   const all = r.data ?? [], mode = pref("pv", all.length > 8 ? "list" : "cards"), pq = (psearch ?? "").trim().toLowerCase(), list = pq ? all.filter((p) => p.name.toLowerCase().includes(pq)) : all;
-  const chips = (p) => [p.open_tasks ? `<span class="chip">${p.open_tasks} open</span>` : "", p.in_review ? `<span class="chip a">${p.in_review} in review</span>` : "",
+  const chips = (p) => [p.open_tasks ? `<span class="chip">${p.open_tasks} ${p.open_tasks === 1 ? "task" : "tasks"} open</span>` : "", p.in_review ? `<span class="chip a">${p.in_review} in review</span>` : "",
     p.blocked ? `<span class="chip r">${p.blocked} blocked</span>` : "", p.done_this_week ? `<span class="chip">${p.done_this_week} done this week</span>` : ""].join("");
   const bots = (p) => p.bots.length ? p.bots.map((b) => esc(b.display_name || b.name)).join(", ") : "Just you";
   const item = (p) => mode === "cards"
     ? `<button class="pcard" data-open="${p.id}"><span class="t1"><b>${esc(p.name)}</b>${p.private ? lock : ""}<span class="pill">${esc(p.state)}</span></span><span class="s">${esc(p.area ?? "")}${p.area ? " · " : ""}${bots(p)}</span><span class="chips">${chips(p) || '<span class="s">Nothing open</span>'}</span></button>`
-    : `<button class="prow" data-open="${p.id}"><b>${esc(p.name)}</b>${p.private ? lock : ""}<span class="s">${p.open_tasks} open</span>${p.blocked ? `<span class="chip r">${p.blocked} blocked</span>` : ""}<span class="go2">›</span></button>`;
-  const full = route?.id && route.full;
+    : `<button class="prow" data-open="${p.id}"><b>${esc(p.name)}</b>${p.private ? lock : ""}<span class="s">${p.open_tasks} ${p.open_tasks === 1 ? "task" : "tasks"} open</span>${p.blocked ? `<span class="chip r">${p.blocked} blocked</span>` : ""}<span class="go2">›</span></button>`;
+  const full = route?.id && (route.full || (route.tab && route.tab !== "overview"));   // the sheet is a preview of the overview; any other tab is the full profile
   main.innerHTML = full ? "" : `<div class="bar2">${seg("pv", [["cards", "Cards"], ["list", "List"]], mode)}<span class="sp"></span><button class="yes" data-connect>+ Connect</button></div>
     ${all.length > 8 ? `<p><input id="psearch" type="search" placeholder="Find a project" aria-label="Find a project" value="${esc(psearch ?? "")}" autocomplete="off" style="width:100%"></p>` : ""}
     <div class="${mode === "cards" ? "pgrid" : "plist"}">${list.map(item).join("") || '<p class="mut">No projects yet. Use + Connect, or add one on the Tasks screen.</p>'}</div>`;
@@ -72,11 +78,11 @@ async function openProject(el, id, tab0, mode) {
   const ov = await sb.rpc("owner_project_overview", { p_id: id });
   if (ov.error) { el.innerHTML = `<p class="mut"><b>Could not open this project.</b> ${esc(ov.error.message === "project_not_found" ? "It no longer exists." : ov.error.message)}</p>`; return; }
   const o = ov.data, p = o.project;
-  const TABS = [["overview", "Overview"], ["breakdown", "Breakdown"], ["board", "Board"], ["activity", "Activity"], ["bots", "Bots"], ["knowledge", "Knowledge"], ["settings", "⚙"]];
-  let tab = TABS.some(([k]) => k === tab0) ? tab0 : "overview";
+  const TABS = [["overview", "Overview"], ["breakdown", "Breakdown"], ["board", "Board"], ["activity", "Activity"], ["bots", "Bots"], ["knowledge", "Knowledge"], ["settings", "Settings"]];
+  let tab = mode !== "sheet" && TABS.some(([k]) => k === tab0) ? tab0 : "overview";
   el.innerHTML = `<div class="phead">${mode === "page" ? '<button class="x" data-back aria-label="Back to projects">‹</button>' : ""}<h3>${esc(p.name)}${p.private ? lock : ""}</h3><span class="pill">${esc(p.state)}</span><span class="sp"></span>
     ${mode === "sheet" ? '<button class="x" data-expand aria-label="Open as full page" title="Open as full page">⤢</button><button class="x" data-close aria-label="Close">×</button>' : ""}</div>
-    <div class="ptabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="false">${l}</button>`).join("")}</div><div class="pbody"></div>`;
+    ${mode === "sheet" ? `<div class="acts"><button class="yes" data-expand>Open full profile ›</button></div>` : `<div class="ptabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="false">${l}</button>`).join("")}</div>`}<div class="pbody"></div>`;
   const body = el.querySelector(".pbody");
   async function paint() {
     el.querySelectorAll("[data-tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
@@ -89,7 +95,7 @@ async function openProject(el, id, tab0, mode) {
     overview: async (b) => {
       const cnt = o.counts ?? {}, n = (k) => cnt[k] ?? 0;
       b.innerHTML = `${o.active_sprint ? `<div class="t"><span class="mut">SPRINT GOAL</span><div>${esc(o.active_sprint.goal)}</div></div>` : ""}
-        <div class="stats">${["inbox", "next", "doing", "review", "blocked", "done"].map((k) => `<button class="stat ${k === "blocked" && n(k) ? "r" : k === "review" && n(k) ? "a" : ""}" data-tab="board"><b>${n(k)}</b>${STATUS[k]}</button>`).join("")}</div>
+        <div class="stats">${["inbox", "next", "doing", "review", "blocked", "later", "done"].map((k) => { const c = k === "later" ? n("waiting") + n("someday") : n(k); return `<button class="stat ${k === "blocked" && c ? "r" : k === "review" && c ? "a" : ""}" data-tab="board"><b>${c}</b>${k === "later" ? "Later" : STATUS[k]}</button>`; }).join("")}</div>
         <h2>Working on it</h2>${o.bots.length ? o.bots.map((x) => `<button class="rowb" data-bot="${x.id}"><b>${esc(x.display_name || x.name)}</b><span class="s">${esc(x.platform ?? "")} · ${esc(rn(x.role))}${x.paused ? " · paused" : ""} · seen ${ago(x.last_seen)}</span></button>`).join("") : '<p class="mut">Just you. No bot works on this project.</p>'}
         ${o.sections.length ? `<h2>Sections</h2>${o.sections.map((s) => `<button class="rowb" data-tab="breakdown"><b>${esc(s.name)}</b><span class="s">${s.open} open</span></button>`).join("")}` : ""}
         <h2>Knowledge</h2><button class="rowb" data-tab="knowledge"><b>${o.knowledge.entries} records, ${o.knowledge.notes} notes</b><span class="s">Last activity ${ago(o.last_event_at)}</span></button>
@@ -99,7 +105,7 @@ async function openProject(el, id, tab0, mode) {
       const ts = await taskRows("open"); if (!ts) return;
       const by = new Map(ts.map((t) => [t.id, { ...t, kids: [] }])), tops = [];
       for (const t of by.values()) (t.parent_id && by.get(t.parent_id) ? by.get(t.parent_id).kids : tops).push(t);
-      const row = (t, lvl) => `<div class="brow" style="padding-left:${lvl * 22}px"><span class="st s-${esc(t.status)}">${esc(STATUS[t.status] ?? t.status)}</span><button class="rt" data-task="${t.id}"><b>${esc(t.title)}</b><small>${t.assigned_to || t.claimed_by ? who(t.claimed_by || t.assigned_to) : ""}${t.due ? ` · ${fmtDue(t.due)}` : ""}</small></button>${t.hidden ? lock : ""}</div>${t.kids.map((k) => row(k, lvl + 1)).join("")}`;
+      const row = (t, lvl) => `<div class="brow" style="padding-left:${lvl * 22}px"><span class="st s-${esc(t.status)}">${esc(STATUS[t.status] ?? t.status)}</span><button class="rt" data-task="${t.id}"><b>${esc(t.title)}</b><small>${t.assigned_to || t.claimed_by ? who(t.claimed_by || t.assigned_to) : ""}${dueOf(t) ? ` · ${dueOf(t)}` : ""}</small></button>${t.hidden ? lock : ""}</div>${t.kids.map((k) => row(k, lvl + 1)).join("")}`;
       const grp = (name, items) => `<details class="sec2" open><summary><b>${esc(name)}</b> <span class="n">${items.length}</span></summary>${items.map((t) => row(t, 0)).join("") || '<p class="mut">Empty.</p>'}</details>`;
       b.innerHTML = o.sections.map((s) => grp(s.name, tops.filter((t) => t.section_id === s.id))).join("") + grp(o.sections.length ? "No section" : "All open tasks", tops.filter((t) => !t.section_id)) || '<p class="mut">No open tasks.</p>';
     },
@@ -110,7 +116,7 @@ async function openProject(el, id, tab0, mode) {
       const wk = Date.now() - 14 * 864e5;
       b.innerHTML = `<div class="kb">${COL.map(([k, l]) => { const items = ts.filter((t) => colOf(t) === k && !(k === "done" && (!t.completed_at || new Date(t.completed_at) < wk)));
         if (!items.length && !["next", "doing", "review"].includes(k)) return "";
-        return `<div class="kcol"><h4>${l} <span class="n">${items.length}</span></h4>${items.map((t) => `<button class="kcard" data-task="${t.id}"><b>${esc(t.title)}</b>${t.hidden ? lock : ""}<small>${t.claimed_by ? who(t.claimed_by) : ""}${t.due ? ` · ${fmtDue(t.due)}` : ""}</small></button>`).join("") || '<p class="s">Nothing</p>'}</div>`; }).join("")}</div>`;
+        return `<div class="kcol"><h4>${l} <span class="n">${items.length}</span></h4>${items.map((t) => `<button class="kcard" data-task="${t.id}"><b>${esc(t.title)}</b>${t.hidden ? lock : ""}<small>${t.claimed_by ? who(t.claimed_by) : ""}${dueOf(t) ? ` · ${dueOf(t)}` : ""}</small></button>`).join("") || '<p class="s">Nothing</p>'}</div>`; }).join("")}</div>`;
     },
     activity: async (b) => feed(b, (before) => sb.rpc("owner_project_activity", { p_id: id, p_before: before, p_limit: 30 })),
     bots: async (b) => { b.innerHTML = (o.bots.map((x) => `<button class="rowb" data-bot="${x.id}"><b>${esc(x.display_name || x.name)}</b><span class="s">${esc(x.platform ?? "")} · ${esc(rn(x.role))}${x.paused ? " · paused" : ""} · seen ${ago(x.last_seen)}</span></button>`).join("")) || '<p class="mut">No bot works on this project. Add it to a bot\'s lane in that bot\'s settings.</p>'; },
@@ -129,7 +135,7 @@ async function openProject(el, id, tab0, mode) {
   };
   el.onclick = async (e) => {
     const t = e.target, q = (s) => t.closest(s);
-    if (q("[data-tab]")) { tab = q("[data-tab]").dataset.tab; return void paint(); }
+    if (q("[data-tab]")) { const tb = q("[data-tab]").dataset.tab; if (mode === "sheet") return void C.go(hashFor("projects", id, true, tb)); tab = tb; return void paint(); }
     if (q("[data-expand]")) return void C.go(hashFor("projects", id, true, tab));
     if (q("[data-back]")) return void C.go("projects");
     if (q("[data-task]")) return void taskDetail(q("[data-task]").dataset.task, () => paint());
@@ -166,8 +172,8 @@ async function feed(b, fetch) {
 }
 function knowledge(d) {
   const en = d.entries ?? [], notes = d.notes ?? [];
-  return `<h2>Records (${en.length}${d.next ? "+" : ""})</h2>${en.map((x) => `<div class="ev"><b>${esc(x.title)}</b> <span class="pill">${esc(x.kind)}</span><small>${who(x.bot)} · ${esc(x.trust ?? "")} · ${ago(x.created_at)}</small></div>`).join("") || '<p class="mut">None.</p>'}
-    <h2>Notes (${notes.length})</h2>${notes.map((x) => `<div class="ev"><b>${esc(x.key)}</b> <span class="pill">v${x.version}</span><small>${who(x.updated_by)} · ${ago(x.updated_at)}</small></div>`).join("") || '<p class="mut">None.</p>'}`;
+  return `<h2>Records (${en.length}${d.next ? "+" : ""})</h2>${en.map((x) => `<div class="ev"><b>${esc(x.title)}</b> <span class="pill">${esc(kindWord(x.kind))}</span><small>${who(x.bot)} · ${esc(TRUSTW[x.trust] ?? "")} · ${ago(x.created_at)}</small></div>`).join("") || '<p class="mut">None.</p>'}
+    <h2>Notes (${notes.length})</h2>${notes.map((x) => `<div class="ev"><b>${esc(words(x.key))}</b> <span class="pill">v${x.version}</span><small>${who(x.updated_by)} · ${ago(x.updated_at)}</small></div>`).join("") || '<p class="mut">None.</p>'}`;
 }
 
 // ---------- bots ----------
@@ -193,7 +199,7 @@ export async function drawBots(main, route) {
     return `<button class="pcard" data-open="${b.id}"><span class="t1"><span class="dot ${live(b)}"></span><b>${esc(b.display_name || b.name)}</b><span class="pill">${esc(rn(b.role))}</span>${b.paused ? '<span class="chip r">paused</span>' : ""}</span>
       <span class="s">${esc(b.platform ?? "")} · seen ${ago(b.last_seen)} · working on ${n[b.name] ?? 0} · ${b.lane_projects.length} project${b.lane_projects.length === 1 ? "" : "s"}</span>
       ${u ? `<span class="ubar"><i style="width:${Math.round((u.requests ?? 0) / top * 100)}%" class="${u.warning ? "w" : ""}"></i></span><span class="s"><b>${(u.requests ?? 0).toLocaleString()}</b> requests${u.bytes_out != null ? " · " + mb(u.bytes_out) + " written" : ""}${u.tasks_done != null ? " · " + u.tasks_done + " tasks done" : ""}</span>${u.warning ? `<span class="warn2">⚠ ${esc(u.warning.text ?? u.warning)}</span>` : ""}` : ""}</button>`; };
-  const full = route?.id && route.full;
+  const full = route?.id && (route.full || (route.tab && route.tab !== "overview"));   // the sheet is a preview of the overview; any other tab is the full profile
   main.innerHTML = full ? "" : `<div class="bar2">${hasUsage ? seg("urange", [["24h", "24 hours"], ["7d", "7 days"], ["30d", "30 days"]], range) + `<select class="cs" data-usort-sel aria-label="Sort"><option value="busiest" ${sort === "busiest" ? "selected" : ""}>Busiest first</option><option value="warn" ${sort === "warn" ? "selected" : ""}>Warnings first</option></select>` : ""}<span class="sp"></span><button class="yes" data-connect>+ Connect</button></div>
     <div class="pgrid">${bots.map(item).join("") || '<p class="mut">No bots yet. Use + Connect: a bot appears here the first time it connects.</p>'}</div>`;
   if (!full) main.insertAdjacentHTML("beforeend", MANAGE);
@@ -212,14 +218,14 @@ const WAKE_ERR = { wake_url_invalid: "That does not look like the Fire URL. It s
   wake_cap_invalid: "The daily limit must be between 1 and 30.", wake_not_for_role: "Waking is for project bots, not the chief of staff or an observer.", not_owner: "Sign in as the owner to change this." };
 async function drawWake(box, botId) {
   const r = await sb.rpc("owner_wake_status", { p_bot: botId });
-  if (r.error) { box.innerHTML = missing(r.error) ? "" : `<h2>Wake</h2><p class="mut">Could not load the wake settings.</p>`; return; }
+  if (r.error) { box.innerHTML = missing(r.error) ? "" : `<h2>Wake this project's Claude</h2><p class="mut">Could not load the wake settings.</p>`; return; }
   const w = r.data ?? {}, say = (m) => { const e = box.querySelector("[data-wmsg]"); if (e) e.textContent = m; };
   const form = (replace) => `<div class="wform"><label class="fld">Fire URL<input type="url" data-wurl placeholder="https://api.anthropic.com/v1/claude_code/routines/…/fire" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"></label>
       <label class="fld">Token<input type="password" data-wtok placeholder="Paste the token" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
       <label class="fld">Most wakes a day for this bot<input type="number" data-wcap min="1" max="30" value="${esc(String(w.daily_cap ?? 3))}"></label>
       <div class="acts"><button class="yes" data-wsave disabled aria-disabled="true">${replace ? "Replace Fire URL and token" : "Save"}</button></div></div>`;
   const left = w.configured ? Math.max(0, (w.daily_cap ?? 0) - (w.wakes_24h ?? 0)) : 0;
-  box.innerHTML = `<h2>Wake</h2>` + (w.configured ? `<div class="t"><b>${w.enabled ? "✓ Wake is set up" : "Wake is paused"}</b>
+  box.innerHTML = `<h2>Wake this project's Claude</h2>` + (w.configured ? `<div class="t"><b>${w.enabled ? "✓ Wake is set up" : "Wake is paused"}</b>
       <div class="mut">${w.last_wake_at ? `Last woke ${ago(w.last_wake_at)}${w.last_status && w.last_status >= 300 ? " (it did not go through)" : ""}` : "Has not woken yet"} · ${left} of ${esc(String(w.daily_cap))} left today${w.queued ? " · a wake is queued" : ""}</div>
       ${(w.empty_in_a_row ?? 0) >= 2 ? '<div class="mut">The last wakes found nothing to do, so it wakes at most once a day until work arrives.</div>' : ""}
       <div class="acts"><button data-wtoggle="${!w.enabled}">${w.enabled ? "Pause" : "Resume"}</button><button data-wreplace>Replace Fire URL and token</button><button data-wremove>Remove</button></div></div><div id="wrep" hidden>${form(true)}</div>`
@@ -245,11 +251,11 @@ async function openBot(el, id, tab0, mode, hasUsage) {
   const pr = await sb.rpc("owner_bot_profile", { p_id: id });
   if (pr.error) { el.innerHTML = `<p class="mut"><b>Could not open this bot.</b> ${esc(pr.error.message)}</p>`; return; }
   const d = pr.data, b = d.bot;
-  const TABS = [["overview", "Overview"], ["logs", "Logs"], ["knowledge", "Knowledge"], ["pad", "Scratch pad"], ["connections", "Connections"], ["tasks", "Tasks"], ...(hasUsage ? [["usage", "Usage"]] : []), ["settings", "⚙"]];
-  let tab = TABS.some(([k]) => k === tab0) ? tab0 : "overview";
+  const TABS = [["overview", "Overview"], ["logs", "Logs"], ["knowledge", "Knowledge"], ["pad", "Scratch pad"], ["connections", "Connections"], ["tasks", "Tasks"], ...(hasUsage ? [["usage", "Usage"]] : []), ["settings", "Settings"]];
+  let tab = mode !== "sheet" && TABS.some(([k]) => k === tab0) ? tab0 : "overview";
   el.innerHTML = `<div class="phead">${mode === "page" ? '<button class="x" data-back aria-label="Back to bots">‹</button>' : ""}<h3>${esc(b.display_name || b.name)}</h3><span class="pill">${esc(rn(b.role))}</span>${b.paused ? '<span class="chip r">paused</span>' : ""}<span class="sp"></span>
     ${mode === "sheet" ? '<button class="x" data-expand aria-label="Open as full page" title="Open as full page">⤢</button><button class="x" data-close aria-label="Close">×</button>' : ""}</div>
-    <div class="ptabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="false">${l}</button>`).join("")}</div><div class="pbody"></div>`;
+    ${mode === "sheet" ? `<div class="acts"><button class="yes" data-expand>Open full profile ›</button></div>` : `<div class="ptabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="false">${l}</button>`).join("")}</div>`}<div class="pbody"></div>`;
   const body = el.querySelector(".pbody");
   async function paint() {
     el.querySelectorAll("[data-tab]").forEach((x) => x.setAttribute("aria-selected", String(x.dataset.tab === tab)));
@@ -272,20 +278,20 @@ async function openBot(el, id, tab0, mode, hasUsage) {
       if (r.error) return void (x.innerHTML = missing(r.error) ? '<p class="mut">The scratch pad is not available on this database yet. It arrives with the next release.</p>' : `<p class="mut">Could not load the notes. ${esc(String(r.error.message ?? "").slice(0, 140))}</p>`);
       const ns = r.data ?? [];
       x.innerHTML = `<p class="mut">What ${esc(b.display_name || b.name)} writes down for itself between sessions. Only this bot reads and edits these notes; you can read them here.</p>`
-        + (ns.length ? ns.map((n) => `<details class="t pad"><summary><b>${esc(n.key)}</b><span class="mut">v${n.version} · ${ago(n.updated_at)}</span></summary><div class="pre">${esc(n.content)}</div></details>`).join("") : '<p class="mut">Nothing written yet.</p>');
+        + (ns.length ? ns.map((n) => `<details class="t pad"><summary><b>${esc(words(n.key))}</b><span class="mut">v${n.version} · ${ago(n.updated_at)}</span></summary><div class="pre">${esc(n.content)}</div></details>`).join("") : '<p class="mut">Nothing written yet.</p>');
     },
     connections: async (x) => {
       x.innerHTML = `<div class="t"><b>Platform</b><div>${esc(b.platform ?? "unknown")}${b.platform_source ? ` <span class="mut">(${esc(b.platform_source)})</span>` : ""}</div>${d.connection ? `<div class="mut">Connected through <button class="link" data-bot="${d.connection.id}">${esc(d.connection.display_name || d.connection.name)}</button></div>` : '<div class="mut">Signs in directly.</div>'}
-        <div class="mut">Added ${ago(b.created_at)}. Last capability report ${d.last_capability_report ? ago(d.last_capability_report) : "never"}.</div></div>
+        <div class="mut">Added ${ago(b.created_at)}. Last report on what it can do ${d.last_capability_report ? ago(d.last_capability_report) : "never"}.</div></div>
         <h2>Projects it can work on</h2>${d.projects.map(prow).join("") || '<p class="mut">None.</p>'}
-        <h2>Ask a bot what it can do</h2><p class="mut">Not the project setup text. Copy the question into this bot's own chat and file its answer here.</p><div id="capbox"></div>`;
+        <div id="capbox"></div>`;
       C.drawCapabilities(x.querySelector("#capbox"));
       if (!["observer", "chief_of_staff"].includes(b.role)) { x.insertAdjacentHTML("beforeend", '<div id="wakebox"></div>'); drawWake(x.querySelector("#wakebox"), id); }
     },
     tasks: async (x) => {
       const r = await sb.rpc("owner_bot_tasks", { p_id: id, p_limit: 50 }); if (r.error) return void (x.innerHTML = `<p class="mut">${esc(r.error.message)}</p>`);
       const ts = r.data.tasks ?? r.data ?? [];
-      x.innerHTML = ts.map((t) => `<div class="brow"><span class="st s-${esc(t.status)}">${esc(STATUS[t.status] ?? t.status)}</span><button class="rt" data-task="${t.id}"><b>${esc(t.title)}</b><small>${fmtDue(t.due)}</small></button></div>`).join("") || '<p class="mut">Nothing held or assigned.</p>';
+      x.innerHTML = ts.map((t) => `<div class="brow"><span class="st s-${esc(t.status)}">${esc(STATUS[t.status] ?? t.status)}</span><button class="rt" data-task="${t.id}"><b>${esc(t.title)}</b><small>${dueOf(t)}</small></button></div>`).join("") || '<p class="mut">Nothing held or assigned.</p>';
     },
     usage: async (x) => {
       const [r, all] = await Promise.all([sb.rpc("owner_bot_usage", { p_id: id, p_hours: 24 }), sb.rpc("owner_bots_usage", { p_range: "24h" })]);
@@ -317,7 +323,7 @@ async function openBot(el, id, tab0, mode, hasUsage) {
   const save = async (changes) => { const r = await sb.rpc("owner_update_bot", { p_target: id, p_changes: changes }); if (r.error) err(r.error); else C.draw(); };
   el.onclick = (e) => {
     const t = e.target, q = (s) => t.closest(s);
-    if (q("[data-tab]")) { tab = q("[data-tab]").dataset.tab; return void paint(); }
+    if (q("[data-tab]")) { const tb = q("[data-tab]").dataset.tab; if (mode === "sheet") return void C.go(hashFor("bots", id, true, tb)); tab = tb; return void paint(); }
     if (q("[data-expand]")) return void C.go(hashFor("bots", id, true, tab));
     if (q("[data-back]")) return void C.go("bots");
     if (q("[data-task]")) return void taskDetail(q("[data-task]").dataset.task, () => paint());
@@ -425,7 +431,7 @@ export async function drawTasks(main) {
     <button class="info" data-detail="${t.id}" aria-label="Details">i</button><span class="h" data-drag="${t.id}" role="button" aria-label="Drag to reorder" title="Drag to reorder">⋮⋮</span></div>${(kids.get(t.id) ?? []).sort(ord).map((k) => row(k, lvl + 1)).join("")}`;
   const sel = all.find((t) => t.id === selected);
   main.innerHTML = `<div class="tlist">${all.length ? "" : '<p class="mut" style="margin:.4rem .2rem .8rem">No tasks yet. Type your first one in the box at the bottom and tap Add.</p>'}${groups.map((g) => { const ts0 = tops(g), ts = g.key === "inbox" ? ts0.slice().sort((x, y) => String(y.created_at).localeCompare(String(x.created_at))).slice(0, inboxAll ? 9999 : 10) : ts0, c = cnt(g), col = collapsed.has(gk(g));
-      return `<div class="grp" data-gid="${g.id ?? ""}" data-gkey="${gk(g)}"><button class="gh" data-fold="${gk(g)}" aria-expanded="${!col}"><span class="chev">${col ? "▸" : "▾"}</span><b>${esc(g.name)}</b>${g.private ? lock : ""}<span class="n">${c || (!g.key && botOpen[g.id] ? `<span class="mut">${botOpen[g.id]} bot task${botOpen[g.id] > 1 ? "s" : ""}</span>` : "")}</span></button>${col || (!g.key && !ts.length && botOpen[g.id] && !doneIn(g).length) ? "" : (g.key === "inbox" ? '<p class="mut gnote">New tasks land here. Your chief of staff can see them and sorts them into projects, and asks you when unsure.</p>' : g.key === "private" ? '<p class="mut gnote">No bot can see these.</p>' : "") + ts.map((t) => row(t, 0)).join("") + (g.key === "inbox" && ts0.length > ts.length ? `<button class="more" data-inboxmore>Show ${ts0.length - ts.length} more</button>` : "") + doneBlock(g) || (botOpen[g.id] ? `<p class="mut empty">Nothing of yours here. ${botOpen[g.id]} bot task${botOpen[g.id] > 1 ? "s are" : " is"} open in this project: <button class="lnk" data-goto="projects/${g.id}/board">see the board</button>.</p>` : '<p class="mut empty">Nothing here. Add a task below, or drag one in.</p>')}</div>`; }).join("")}</div>
+      return `<div class="grp" data-gid="${g.id ?? ""}" data-gkey="${gk(g)}"><button class="gh" data-fold="${gk(g)}" aria-expanded="${!col}"><span class="chev">${col ? "▸" : "▾"}</span><b>${esc(g.name)}</b>${g.private ? lock : ""}<span class="n">${c || (!g.key && botOpen[g.id] ? `<span class="mut">${botOpen[g.id]} bot task${botOpen[g.id] > 1 ? "s" : ""}</span>` : "")}</span></button>${col ? "" : (g.key === "inbox" ? '<p class="mut gnote">New tasks land here. Your chief of staff can see them and sorts them into projects, and asks you when unsure.</p>' : g.key === "private" ? '<p class="mut gnote">No bot can see these.</p>' : "") + ts.map((t) => row(t, 0)).join("") + (g.key === "inbox" && ts0.length > ts.length ? `<button class="more" data-inboxmore>Show ${ts0.length - ts.length} more</button>` : "") + doneBlock(g) || (botOpen[g.id] ? `<p class="mut empty">Nothing of yours here. ${botOpen[g.id]} bot task${botOpen[g.id] > 1 ? "s are" : " is"} open in this project: <button class="lnk" data-goto="projects/${g.id}/board">see the board</button>.</p>` : '<p class="mut empty">Nothing here. Add a task below, or drag one in.</p>')}</div>`; }).join("")}</div>
     <div class="dock">${sel ? `<div class="tools"><button data-ind="in">⇥ Indent</button><button data-ind="out">⇤ Outdent</button><button data-moveto>Move to…</button><button data-up>Move up</button><button data-down>Move down</button><button data-priv>${sel.private ? "Make visible" : `${"🔒"} Make private`}</button></div>` : ""}
       <div class="quick"><input id="qadd" placeholder="New task" maxlength="200" aria-label="New task"><button class="lockb lk" role="switch" data-lockq aria-checked="${quickPrivate}" aria-label="Add as private: no bot can see it" title="Private: no bot can see it"><span class="lk-o">${OPEN}</span><span class="lk-c">${LOCKED}</span></button><button class="yes" data-add>Add</button></div></div>`;
   main.querySelector(".tlist")?.insertAdjacentHTML("beforeend", MANAGE);
