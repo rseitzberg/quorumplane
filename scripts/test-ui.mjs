@@ -416,6 +416,23 @@ for (const [file, host, name] of [["consent.html", "tjyhrwoqlwvnmgggckqd.supabas
 { const ctx = await browser.newContext(), page = await ctx.newPage(), errs = []; page.on("pageerror", (e) => errs.push(e.message));
   await page.goto(BASE.replace("/app/index.html", "/oauth/consent.html?authorization_id=test&project=constructor")); await page.waitForTimeout(800);
   check("a made-up ?project= falls back to the default instead of failing", errs.length === 0, errs.join()); await ctx.close(); }
+{ const ctx = await browser.newContext(devices["iPhone 13"]), page = await ctx.newPage(), errs = []; page.on("pageerror", (e) => errs.push(e.message));   // Daily limits (sample numbers in the demo)
+  await page.goto(BASE.replace("/app/index.html", "/demo/index.html#settings")); await page.waitForTimeout(1500);
+  const st = (await page.locator("main").innerText()).toLowerCase();
+  check("Settings shows the three daily limits with today's use", st.includes("daily limits") && st.includes("new tasks") && st.includes("knowledge entries") && st.includes("requests to you") && st.includes("31 of 40"), st.slice(0, 200) + errs.join());
+  await page.fill("[data-dl=tasks_per_bot]", "50"); await page.tap("[data-dlsave]"); await page.waitForTimeout(300);
+  check("one bot cannot be given more than all bots together", (await page.locator("[data-dlmsg]").innerText()).includes("more than all the bots"), await page.locator("[data-dlmsg]").innerText());
+  await page.fill("[data-dl=tasks_per_bot]", "12"); await page.tap("[data-dlsave]"); await page.waitForTimeout(300);
+  check("valid numbers save", (await page.locator("[data-dlmsg]").innerText()).startsWith("Saved"), await page.locator("[data-dlmsg]").innerText());
+  await ctx.close(); }
+if (!OLD_DB) { const p = await open(devices["iPhone 13"], "#settings"); await p.waitForTimeout(800);   // signed in: Daily limits read and save through the real functions
+  check("signed-in Settings shows Daily limits", (await p.locator("main").innerText()).toLowerCase().includes("daily limits") && (await p.locator("[data-dl=tasks_shared]").count()) === 1, p.errors.join());
+  await p.fill("[data-dlwake]", "11"); await p.fill("[data-dl=tasks_shared]", "41"); await p.fill("[data-dl=entries_per_bot]", "21"); await p.tap("[data-dlsave]"); await p.waitForTimeout(800);
+  check("Daily limits save", (await p.locator("[data-dlmsg]").innerText()).startsWith("Saved"), await p.locator("[data-dlmsg]").innerText());
+  await p.reload(); await p.waitForTimeout(1500);
+  check("saved limits are still there after a reload", (await p.locator("[data-dl=tasks_shared]").inputValue()) === "41" && (await p.locator("[data-dl=entries_per_bot]").inputValue()) === "21" && (await p.locator("[data-dlwake]").inputValue()) === "11", await p.locator("[data-dl=tasks_shared]").inputValue());
+  await p.fill("[data-dl=tasks_shared]", "40"); await p.fill("[data-dl=entries_per_bot]", "20"); await p.fill("[data-dlwake]", "10"); await p.tap("[data-dlsave]"); await p.waitForTimeout(500);
+  await p.context().close(); }
 if (!OLD_DB) { const p = await open(devices["iPhone 13"]);   // an empty project shows the three first-run steps with ticks
   await p.context().route(/\/rest\/v1\/(projects|bots|tasks|proposals|rpc\/owner_join_requests)(\?|$)/, (r) => (["GET", "HEAD"].includes(r.request().method()) || /rpc/.test(r.request().url())) ? r.fulfill({ status: 200, contentType: "application/json", headers: { "content-range": "*/0" }, body: "[]" }) : r.fallback());
   await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1500);
