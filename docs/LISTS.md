@@ -16,6 +16,9 @@ iPhone Lockdown Mode switches service workers (and reportedly IndexedDB) off, so
 ## Editing
 Drag the dots to reorder items, move them between sections, or drag a whole section; ▲ ▼ do the same for anyone who cannot drag. "Paste a list" adds many items at once, one per line (a line ending in a colon starts a section; "x2" at the end is a quantity). SortableJS 1.15.7 (MIT) is vendored in web/vendor.
 
+## Tested on a real iPhone (Lockdown Mode on, 2026-12-23)
+Ticking in Airplane Mode worked and the page showed "1 waiting". Closing the app and reopening it with no signal did not work: Safari showed "This Connection Is Not Secure", then "can't open the page because your iPhone is not connected to the internet". Back on 5G the list opened with the offline tick kept and the waiting note gone. This matches the assumption that no service worker runs under Lockdown Mode, though the screenshots don't prove that is the cause. So the offline note now says to keep the page open until there is signal.
+
 ## Not built yet
 Nested open lists under the menu entry, shared items across templates, a "learn the order from ticks" mode.
 
