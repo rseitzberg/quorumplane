@@ -20,7 +20,12 @@ const PROJECTS = { ...window.QP_PROJECTS,   // addresses and public keys live in
   local: ["http://127.0.0.1:54321", new URLSearchParams(location.search).get("key") ?? ""],
 };
 const q = new URLSearchParams(location.search);
-const [url, key] = PROJECTS[q.get("project") ?? "demo"] ?? PROJECTS.demo;
+const pickName = q.get("project") ?? "demo";
+const pick = Object.hasOwn(PROJECTS, pickName) && Array.isArray(PROJECTS[pickName]) ? PROJECTS[pickName] : PROJECTS.demo;
+if (!Array.isArray(pick) || !pick[0] || !pick[1]) {   // projects.js missing or not filled in: say so instead of staying on "Loading…"
+  document.getElementById("app").innerHTML = "<p class='err'>This page is not set up (web/projects.js is missing, or has no key for this project).</p>"; throw new Error("no project address");
+}
+const [url, key] = pick;
 const id = q.get("authorization_id");
 const sb = createClient(url, key);
 const app = document.getElementById("app");
