@@ -198,6 +198,11 @@ function demoRpc(D, fn, a) {
         { key: "open-questions", version: 2, updated_at: at(-3), content: "Does single sign-on ship in 2.0? Ask Robert before the announcement.\nLogo files are still with design." },
         { key: "routine", version: 7, updated_at: at(-6), content: "1. Read my brief.\n2. Claim one task.\n3. Leave a note before stopping." }]);
     }
+    case "owner_rules": return ok({ proposals: [], docs: [
+      { key: "general", version: 3, body: "Ask the owner before spending money, sending anything outside the board, or publishing. Keep no secrets here. Never approve your own work.", changed_by: "owner", at: new Date(Date.now() - 6 * 864e5).toISOString() },
+      { key: "role:worker", version: 2, body: "Claim one task at a time, write down what you did when you finish, and hand it to a reviewer.", changed_by: "owner", at: new Date(Date.now() - 9 * 864e5).toISOString() },
+      { key: "role:reviewer", version: 1, body: "Check the work against the task. Approve small things yourself; send anything public to the owner.", changed_by: "owner", at: new Date(Date.now() - 9 * 864e5).toISOString() },
+      { key: "role:chief_of_staff", version: 1, body: "Sort the Inbox, keep the projects moving, and ask the owner when unsure.", changed_by: "owner", at: new Date(Date.now() - 9 * 864e5).toISOString() }] });
     case "owner_wake_status": return ok(a.p_bot === "b-quill" ? { configured: true, enabled: true, daily_cap: 3, queued: false, last_wake_at: at(-3), last_status: 200, empty_in_a_row: 0, wakes_24h: 1 } : { configured: false });
     case "owner_projects_list": return ok(D.projects.map((p) => { const ts = D.tasks.filter((t) => t.project_id === p.id && t.level === "project");
       return { id: p.id, name: p.name, area: p.name.split(" - ")[0], state: p.state, private: false, last_touched: at(0), created_at: at(-30), open_tasks: ts.filter(open).length, in_review: ts.filter((t) => t.status === "review").length,
