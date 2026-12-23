@@ -65,6 +65,7 @@ async function touchDrag(page, handle, targetSel, where = 0.5) {
     for (let i = 1; i <= 6; i++) { cy = y + (vp.height - 60 - y) * i / 6; await touch("touchMove", x, cy); }
     for (let i = 0; i < 80 && !(await safe()); i++) await page.waitForTimeout(100);
   }
+  cy = vp.height / 2; await touch("touchMove", x, cy); await page.waitForTimeout(250);   // leave the edge zone so the page stops scrolling before the target is measured
   const b = await t.boundingBox(), tx = b.x + 40, ty = b.y + b.height * where;
   for (let i = 1; i <= 8; i++) await touch("touchMove", x + (tx - x) * i / 8, cy + (ty - cy) * i / 8);
   await touch("touchEnd");
