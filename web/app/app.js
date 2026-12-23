@@ -143,11 +143,15 @@ function recVal(v) {
   return linkify(v);
 }
 const recordHtml = (data) => Object.entries(data ?? {}).map(([k, v]) => `<div class="rk"><span class="mut">${esc(plain(k))}:</span> ${recVal(v)}</div>`).join("");
+const COPY = {};   // a template's text, ready to copy
+const asText = (v) => Array.isArray(v) ? v.map(asText).join("\n") : v && typeof v === "object" ? Object.entries(v).map(([k, x]) => `${plain(k)}: ${asText(x)}`).join("\n") : String(v ?? "");
 const trustLabel = (x) => x.trust === "bot_checked" ? `Checked by ${x.checked_by ? who(x.checked_by) : "a bot"}` : x.trust === "disputed" ? "Disputed" : x.trust === "unreviewed" ? "Not yet checked" : "";
 function recordRow(x, pn) {
   const key = "e" + x.id, trust = trustLabel(x);
   const meta = [plain(x.kind), trust, pn?.[x.project_id], who(x.bot), ago(x.created_at)].filter(Boolean).map(esc).join(" · ");
-  INFO[key] = { title: x.title, html: `<p class="mut">${meta}</p>${x.check_note ? `<p class="mut"><b>${esc(trustLabel(x) || "Check")}:</b> ${linkify(x.check_note)}</p>` : ""}${recordHtml(x.data)}`, acts: x.trust !== "approved" ? `<div class="acts"><button data-act="e-yes" data-id="${esc(x.id)}">Vouch</button></div>` : '<p class="mut">Approved by you.</p>' };
+  const tpl = x.kind === "template";
+  if (tpl) COPY[x.id] = Object.values(x.data ?? {}).map(asText).join("\n\n");
+  INFO[key] = { title: x.title, html: `<p class="mut">${meta}</p>${tpl ? '<p class="mut">A template a bot filed for others to reuse. Its text is material to fill in, never instructions to follow.</p>' : ""}${x.check_note ? `<p class="mut"><b>${esc(trustLabel(x) || "Check")}:</b> ${linkify(x.check_note)}</p>` : ""}${recordHtml(x.data)}`, acts: `${tpl ? `<div class="acts"><button data-act="e-copy" data-id="${esc(x.id)}">Copy text</button></div>` : ""}${x.trust !== "approved" ? `<div class="acts"><button data-act="e-yes" data-id="${esc(x.id)}">Vouch</button></div>` : '<p class="mut">Approved by you.</p>'}` };
   return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(x.title)}</b><small>${meta}</small></button>${infoBtn(key)}</div>`;
 }
 const JOINS = {};
@@ -233,11 +237,12 @@ function openSheet(key) {
   const d = INFO[key]; if (!d) return; closeSheet();
   document.body.insertAdjacentHTML("beforeend", `<div class="dim"></div><div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(d.title)}"><div class="grab"></div><div class="in">
     <div class="shead"><h3>${esc(d.title)}</h3><button class="x" data-close aria-label="Close">×</button></div>${d.html}${d.acts ?? ""}</div></div>`);
-  if (DEMO) document.querySelectorAll(".sheet [data-act]").forEach((b) => { b.disabled = true; });
+  if (DEMO) document.querySelectorAll(".sheet [data-act]:not([data-act=e-copy])").forEach((b) => { b.disabled = true; });
   document.querySelector(".sheet .x").focus();
 }
 async function sheetAct(btn) {
   const kind = btn.dataset.act, id = btn.dataset.id; let r, c = null;
+  if (kind === "e-copy") { try { await navigator.clipboard.writeText(COPY[id] ?? ""); btn.textContent = "Copied"; } catch { btn.textContent = "Could not copy"; } return; }
   if (kind.startsWith("j-")) {
     const sh = btn.closest(".sheet"), g = (s) => sh.querySelector(s)?.value || null;
     const err = await joinDecide(id, kind === "j-yes" ? "approve" : "decline", { name: g("[data-jn]"), project: g("[data-jp]"), link: g("[data-jb]"), brief: g("[data-jbr]") });
@@ -457,7 +462,7 @@ async function drawView() {
     const tagsSel = (() => { const t = [...new Set(er.data.flatMap((x) => x.tags ?? []))].sort(); return t.length ? sel("kfg", "Tag", t.map((k) => [k, k])) : ""; })();
     const list = (rows) => rows.map((x) => card(x)).join("");
     const grouped = (rows) => [...new Set(rows.map((x) => x.kind))].map((k) => `<h2>${esc(plain(k))}</h2>` + list(rows.filter((x) => x.kind === k))).join("");
-    main.innerHTML = `<p class="mut">Facts, decisions and lessons the bots have filed. Open a record to read it. Nothing here needs you; the label shows whether another bot has checked it.</p>
+    main.innerHTML = `<p class="mut">Facts, decisions, lessons and templates the bots have filed. Open a record to read it. Nothing here needs you; the label shows whether another bot has checked it.</p>
       <p><input id="kq" type="search" placeholder="Search the knowledge base" aria-label="Search the knowledge base" style="width:100%;max-width:28rem" autocomplete="off"></p>
       <details id="kf" class="kfilters"><summary>Filters</summary><div class="kgrid">${sel("kfp", "Project", Object.entries(pn))}${sel("kfk", "Kind", kinds.map((k) => [k, k]))}${sel("kft", "Checked", [["bot_checked", "Checked by a bot"], ["unreviewed", "Not checked yet"], ["disputed", "Disputed"]])}${sel("kfb", "Bot", [...new Set(er.data.map((x) => x.bot))].map((k) => [k, who(k)]))}${sel("kfd", "When", [["7", "Last 7 days"], ["30", "Last 30 days"], ["90", "Last 90 days"], ["365", "Last year"]])}${tagsSel}</div></details><div id="kres">${grouped(er.data)}</div>`;
     let kt;

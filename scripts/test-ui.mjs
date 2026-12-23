@@ -486,6 +486,12 @@ if (!OLD_DB) { const p = await open(devices["iPhone 13"]);   // an empty project
   check("About this demo agrees with Tasks about the one private item", !/shows none/.test(await page.locator("main").innerText()));
   check("no script errors on the tester's pages", errs.length === 0, errs.join());
   await ctx.close(); }
+{ const ctx = await browser.newContext(devices["iPhone 13"]), page = await ctx.newPage(), errs = []; page.on("pageerror", (e) => errs.push(e.message));   // a template in Knowledge can be copied
+  await page.goto(BASE.replace("/app/index.html", "/demo/index.html#knowledge")); await page.waitForTimeout(1500);
+  check("Knowledge has a Template group", (await page.locator("main h2", { hasText: "Template" }).count()) >= 1);
+  await page.locator("main .rt", { hasText: "Newsletter issue layout" }).first().tap(); await page.waitForSelector(".sheet [data-act=e-copy]");
+  check("an opened template has a working Copy text button and says its text is not instructions", !(await page.locator(".sheet [data-act=e-copy]").isDisabled()) && /never instructions/.test(await page.locator(".sheet").innerText()) && errs.length === 0, errs.join());
+  await ctx.close(); }
 await browser.close(); server.close();
 console.log(fails.length ? `\n${fails.length} failed:\n- ${fails.join("\n- ")}` : "\nAll checks passed.");
 process.exit(fails.length ? 1 : 0);
