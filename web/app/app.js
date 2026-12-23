@@ -25,6 +25,7 @@ const ICO = { today: "M5 5h14v15H5z M5 10h14 M9 3v4 M15 3v4", tasks: "M12 3a9 9 
 const icon = (n) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICO[n]}"/></svg>`;
 const NAV = DEMO ? [["Start here", ["about"]], ["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["tasks", "lists"]], ["Manage", ["projects", "approvals", "bots", "rules", "knowledge", "settings"]]]
   : [["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["tasks", "lists"]], ["Manage", ["projects", "approvals", "bots", "rules", "knowledge", "settings"]]];
+let LIST_NAV = [];   // the few most recent open lists, shown under Lists in the menu
 let LISTS_OK = true;   // false when the connected database has no list functions yet (the app can be newer than the database)
 const label = (v) => v === "about" ? "About this demo" : v[0].toUpperCase() + v.slice(1);
 const left = (t) => { if (!t) return ""; const m = Math.round((new Date(t) - Date.now()) / 60000);
@@ -34,9 +35,9 @@ const setMenu = (open) => { const wasOpen = document.body.classList.contains("me
 let BADGE = 0;
 function nav() {
   $("nav").innerHTML = NAV.map(([sec, vs]) => `<div class="sec">${sec}</div>` + vs.filter((v) => v !== "lists" || LISTS_OK).map((v) =>
-    `<button class="nav" data-v="${v}" ${v === view ? 'aria-current="page"' : ""}>${icon(v)}<span>${label(v)}</span>${v === "approvals" && BADGE ? `<span class="bdg" aria-label="${BADGE} waiting">${BADGE}</span>` : ""}</button>`).join("")).join("");
+    `<button class="nav" data-v="${v}" ${v === view && !(v === "lists" && route?.id) ? 'aria-current="page"' : ""}>${icon(v)}<span>${label(v)}</span>${v === "approvals" && BADGE ? `<span class="bdg" aria-label="${BADGE} waiting">${BADGE}</span>` : ""}</button>` + (v === "lists" ? LIST_NAV.map((l) => `<button class="nav nav-sub" data-v="lists" data-lid="${esc(l.id)}" ${view === "lists" && route?.id === "list:" + l.id ? 'aria-current="page"' : ""}><span>${esc(l.name)}</span><span class="bdg" aria-label="${l.left} left">${l.left}</span></button>`).join("") : "")).join("")).join("");
   $("topT").textContent = label(view); $("pageH").textContent = label(view);
-  $("nav").onclick = (e) => { const v = e.target.closest("[data-v]")?.dataset.v; if (v) { setMenu(false); go(v); } };
+  $("nav").onclick = (e) => { const b = e.target.closest("[data-v]"), v = b?.dataset.v; if (v) { setMenu(false); go(b.dataset.lid ? "lists/list:" + b.dataset.lid : v); } };
 }
 function shell() {
   $("menuB").onclick = () => setMenu(!document.body.classList.contains("menu-open"));
@@ -118,7 +119,7 @@ function parseHash() {
   if (p[0] && p[0] in ICO) { view = p[0]; const full = p[2] === "full"; route = p[1] ? { id: p[1], full, tab: (full ? p[3] : p[2]) || null } : null; }
 }
 function go(h) { history.pushState(null, "", "#" + h); parseHash(); nav(); draw(); }
-L.init({ sb, esc, DEMO, go, draw: () => draw() });
+L.init({ sb, esc, DEMO, go, draw: () => draw(), getNavLists: () => LIST_NAV, setNavLists: (a) => { const j = JSON.stringify(a); if (j !== JSON.stringify(LIST_NAV)) { LIST_NAV = a; nav(); } } });
 V.init({ sb, esc, who, ago, DEMO, noteHtml, go, draw: () => draw(), manage: (v) => { sub[v] = "manage"; go(v); }, routeTab: (t) => { if (route) route.tab = t; },
   drawCapabilities: (el) => drawCapabilities(el) });
 addEventListener("popstate", () => { parseHash(); nav(); draw(); });
@@ -728,7 +729,7 @@ async function auth() {
   const session = await auth();
   if (!DEMO && !session) return;   // signed out: the sign-in form is all there is, and no data is requested
   if (!DEMO) await syncLook();
-  if (!DEMO) { const r = await sb.rpc("owner_lists_overview", { p_hidden: false }); LISTS_OK = !(r.error && (r.error.code === "PGRST202" || /could not find the function|schema cache/i.test(r.error.message ?? ""))); }
+  { const r = await sb.rpc("owner_lists_overview", { p_hidden: false }); LISTS_OK = !(r.error && (r.error.code === "PGRST202" || /could not find the function|schema cache/i.test(r.error.message ?? "")));  if (LISTS_OK && !r.error) LIST_NAV = (r.data?.lists ?? []).filter((l) => l.status === "open").slice(0, 3).map((l) => ({ id: l.id, name: l.name, left: l.left })); }
   parseHash(); if (!LISTS_OK && view === "lists") { view = "today"; history.replaceState(null, "", "#today"); } nav(); draw();
   // Installed copies can keep an old app.js. The publish step stamps each build; on opening, and each time the app
   // comes back to the front, compare with the published build and offer a refresh.

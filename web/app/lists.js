@@ -31,7 +31,7 @@ addEventListener("online", () => { flush().then(() => C.onSynced?.()); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) flush(); });
 
 // ---- the Lists page ----
-let showHidden = false;
+let showHidden = false, navCache = [];
 export async function drawLists(main, route) {
   if (!DEMO) await flush();
   const id = route?.id ?? "";
@@ -50,6 +50,7 @@ export async function drawLists(main, route) {
 }
 function render(main, d, offline) {
   const open = d.lists.filter((l) => l.status === "open"), done = d.lists.filter((l) => l.status === "done");
+  navCache = open.slice(0, 3).map((l) => ({ id: l.id, name: l.name, left: l.left })); C.setNavLists?.(navCache);
   const listRow = (l) => `<div class="l-row"><button class="l-main" data-lgo="list:${l.id}"><span class="l-t">${esc(l.name)}<small>${l.status === "open" ? `${l.left} of ${l.total} left · started ${day(l.created_at)}` : `Finished ${day(l.finished_at)} · ${l.total - l.left} of ${l.total} bought`}</small></span><span class="l-go">›</span></button></div>`;
   const tRow = (t) => `<div class="l-row l-tpl${t.hidden ? " l-dim" : ""}"><span class="l-t">${esc(t.name)}<small>${by(t.created_by)}${t.project ? ` ${esc(t.project)} ·` : ""} ${t.items} item${t.items === 1 ? "" : "s"}${t.use_sections ? ` · ${t.sections} section${t.sections === 1 ? "" : "s"}` : " · no sections"}${t.hidden ? " · hidden" : ""}</small></span>
     <button class="l-sm" data-lgo="edit:${t.id}">Edit</button><button class="l-pri" data-lgo="make:${t.id}"${t.hidden ? " disabled" : ""}>Create list</button></div>`;
@@ -76,6 +77,8 @@ async function drawList(main, id) {
   let list = withQueue(got.list), offline = got.offline || lastFail || (typeof navigator !== "undefined" && navigator.onLine === false);
   const paint = () => {
     const todo = list.items.filter((i) => !i.checked), got2 = list.items.filter((i) => i.checked);
+    navCache = C.getNavLists?.() ?? navCache;
+    if (navCache.some((n) => n.id === id)) { navCache = navCache.map((n) => (n.id === id ? { ...n, left: todo.length } : n)); C.setNavLists?.(navCache); }
     const row = (i) => `<div class="l-row${i.checked ? " l-dim" : ""}"><button class="l-box${i.checked ? " on" : ""}" role="checkbox" aria-checked="${i.checked}" data-lt="${i.id}" aria-label="${esc(i.name)}">${i.checked ? "✓" : ""}</button>
       <span class="l-t">${esc(i.name)}${i.qty && i.qty > 1 ? `<small>${i.qty}</small>` : ""}${i.extra && !DEMO ? `<small>added by ${esc(i.added_by === "owner" ? "you" : i.added_by)}</small>` : ""}</span>${i.extra && !i.checked && !DEMO ? `<button class="l-sm" data-lsave="${i.id}">Save to template</button>` : ""}</div>`;
     main.innerHTML = `${backBtn("", "Lists")}<h2 class="l-h">${esc(list.name)}</h2>
