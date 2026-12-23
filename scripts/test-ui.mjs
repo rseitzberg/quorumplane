@@ -397,6 +397,12 @@ for (const [file, host, name] of [["consent.html", "tjyhrwoqlwvnmgggckqd.supabas
 { const ctx = await browser.newContext(), page = await ctx.newPage(), errs = []; page.on("pageerror", (e) => errs.push(e.message));
   await page.goto(BASE.replace("/app/index.html", "/oauth/consent.html?authorization_id=test&project=constructor")); await page.waitForTimeout(800);
   check("a made-up ?project= falls back to the default instead of failing", errs.length === 0, errs.join()); await ctx.close(); }
+{ const ctx = await browser.newContext(), page = await ctx.newPage(), errs = []; page.on("pageerror", (e) => errs.push(e.message));   // the public demo draws from sample data, not the database
+  await page.goto(BASE.replace("/app/index.html", "/demo/index.html#today")); await page.waitForTimeout(1500);
+  const dt = await page.locator("main").innerText();
+  check("the public demo draws Today from its sample data", dt.includes("Decide") && !dt.startsWith("Loading") && errs.length === 0, errs.join() + dt.slice(0, 80));
+  await page.goto(BASE.replace("/app/index.html", "/demo/index.html#tasks")); await page.waitForTimeout(1200);
+  check("the public demo draws Tasks and a repeating task's sheet", await page.locator(".tk").count() > 0 && errs.length === 0, errs.join()); await ctx.close(); }
 await browser.close(); server.close();
 console.log(fails.length ? `\n${fails.length} failed:\n- ${fails.join("\n- ")}` : "\nAll checks passed.");
 process.exit(fails.length ? 1 : 0);

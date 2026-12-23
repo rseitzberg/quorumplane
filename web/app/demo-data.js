@@ -209,6 +209,7 @@ function demoRpc(D, fn, a) {
         projects: act, quiet_left_out: rows.length - act.length, needs_owner: { total: asks.length, by_bot: [] },
         yours: { done: D.tasks.filter((t) => t.level === "personal" && t.status === "done" && t.completed_at && new Date(t.completed_at) >= since).slice(0, 5).map((t) => ({ title: tn(t), private: false })),
                  due: D.tasks.filter((t) => t.level === "personal" && open(t) && t.due && t.due <= dayStr(0)).slice(0, 5).map((t) => ({ title: tn(t), due: t.due, private: false })) } });
+    }
     case "owner_next_due": {   // the "Next: ..." preview for a rule, in plain JavaScript
       const r = a.p_rule, from = new Date((a.p_due ?? dayStr(0)) + "T12:00:00");
       if (!r) return ok({ next_due: null, skipped: 0 });
