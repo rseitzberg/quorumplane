@@ -1,7 +1,7 @@
 # Your own copy
 
 The shortest path to your own working Quorumplane: one Supabase project, one login that is the owner,
-and the rules server your bots connect to. No demo data, no backups, no GitHub environments to start with.
+and the rules server your bots connect to. No demo data and no backups to start with; one GitHub environment is needed only for the sign-in workflow in step 6.
 
 **Status.** Steps 1 to 5 use only standard Supabase commands and the scripts in this repository. They are
 checked against a local database, **not yet against a fresh hosted project** (no stranger has run them end
