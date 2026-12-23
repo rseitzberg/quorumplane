@@ -37,7 +37,7 @@ bots and 4 hours unattended, renewed by `heartbeat`; expiry returns the task to 
 and counts one retry; after 2 retries the task is `blocked`; 2 tasks in `doing` per bot;
 a task with open dependencies cannot be claimed; bots act only in their lane projects;
 `doing` goes to `review` or `blocked`; `review` goes to `done` or back to `next` only by
-a reviewer who did not do the work; 3 proposed tasks per bot per day; a paused bot is
+a reviewer who did not do the work; new tasks per bot per day (10, chief of staff 40, and 40 together for all project bots on one connection); a paused bot is
 refused everywhere; every write appends to `events`, which cannot be edited.
 Notes are stored as data with a `bot_text` trust label.
 
