@@ -9,7 +9,11 @@ const missing = (e) => !!e && (e.code === "PGRST202" || e.code === "42703" || e.
 const pref = (k, d) => { try { return localStorage.getItem("qp_" + k) ?? d; } catch { return d; } };
 const setPref = (k, v) => { try { localStorage.setItem("qp_" + k, v); } catch { /* private mode */ } };
 const hashFor = (v, id, full, tab) => `${v}${id ? "/" + id : ""}${id && full ? "/full" : ""}${id && tab ? "/" + tab : ""}`;
-const lock = '<span class="lock" title="Private" aria-label="Private">🔒</span>';
+const SV = (d) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const LOCKED = SV('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'), OPEN = SV('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/>');
+const lock = `<span class="lock" title="Private" role="img" aria-label="Private">${LOCKED}</span>`;
+// a two-state lock button: open lock = not private (the default), closed lock = private; CSS shows the right one from aria-checked
+const lockToggle = (on, attr, label) => `<button class="lk" role="switch" aria-checked="${!!on}" aria-label="${label}" ${attr}><span class="lk-o">${OPEN}</span><span class="lk-c">${LOCKED}</span></button>`;
 const STATUS = { inbox: "Inbox", next: "Next", doing: "Doing", review: "Review", blocked: "Blocked", waiting: "Waiting", someday: "Someday", done: "Done" };
 const NICE = { owner_task_added: "added a task", owner_task_edited: "edited a task", note: "left a note", claimed: "claimed", done: "finished", released: "released", created: "created", proposal: "proposed" };
 const nice = (k) => NICE[k] ?? String(k ?? "").replace(/^owner_/, "").replace(/_/g, " ");
@@ -110,7 +114,7 @@ async function openProject(el, id, tab0, mode) {
       b.innerHTML = knowledge(r.data);
     },
     settings: async (b) => {
-      b.innerHTML = `<div class="sw2"><span>Private (hidden from every bot)</span><button class="switch" role="switch" aria-checked="${!!p.private}" data-set="private"><span class="track"></span></button></div>
+      b.innerHTML = `<div class="sw2"><span>Private (hidden from every bot)</span>${lockToggle(p.private, 'data-set="private"', "Private: hidden from every bot")}</div>
         <label class="fld">State <select data-set="state">${["open", "focus", "parked", "closed"].map((s) => `<option ${s === p.state ? "selected" : ""}>${s}</option>`).join("")}</select></label>
         <h2>Sections</h2>${o.sections.map((s) => `<div class="sw2"><span>${esc(s.name)} <span class="s">${s.open} open</span></span><button data-delsec="${s.id}">Delete</button></div>`).join("") || '<p class="mut">No sections yet. Sections group the breakdown.</p>'}
         <div class="bar2"><input id="newsec" maxlength="60" placeholder="New section name"><button data-addsec>Add</button></div>
@@ -306,7 +310,7 @@ export async function taskDetail(id, after) {
     <label class="fld">Priority <select data-f="priority">${PRI.map((p, i) => `<option value="${i}" ${i === t.priority ? "selected" : ""}>${p}</option>`).join("")}</select></label></div>
     <div class="fld">Who does it ${seg("who", [["me", "Just me"], ["bot", "A bot"]], t.assigned_to ? "bot" : "me")}
       <select data-assign ${t.assigned_to ? "" : "hidden"}>${bots.map((b) => `<option value="${b.id}" ${b.name === t.assigned_to ? "selected" : ""}>${esc(b.display_name || b.name)}</option>`).join("") || "<option value=''>No bot works on this project</option>"}</select></div>
-    <div class="sw2"><span>${lock} Private <span class="s">(no bot can see it)</span></span><button class="switch" role="switch" aria-checked="${!!t.private}" data-f="private"><span class="track"></span></button></div>
+    <div class="sw2"><span>Private <span class="s">(no bot can see it)</span></span>${lockToggle(t.private, 'data-f="private"', "Private: no bot can see it")}</div>
     <h2>Subtasks</h2>${sub.map((s) => `<div class="brow"><span class="st s-${esc(s.status)}">${esc(STATUS[s.status] ?? s.status)}</span><button class="rt" data-open-task="${s.id}"><b>${esc(s.title)}</b></button></div>`).join("")}
     <div class="bar2"><input data-newsub maxlength="200" placeholder="Add a subtask"><button data-addsub>Add</button></div>
     ${personal && t.needs_human && t.source_task && t.status !== "done" ? '<label class="fld">Answer for the bot (optional) <textarea data-ans rows="2" maxlength="2000"></textarea></label>' : ""}<div class="acts">${t.parent_id ? '<button data-ind="out">⇤ Outdent</button>' : ""}<button data-ind="in">⇥ Indent</button>${personal && t.status !== "done" ? '<button class="yes" data-complete>Mark done</button>' : ""}<button data-drop>Drop</button></div><p class="mut" data-msg></p>`;
@@ -370,7 +374,7 @@ export async function drawTasks(main) {
   main.innerHTML = `<div class="tlist">${groups.map((g) => { const ts0 = tops(g), ts = g.key === "inbox" ? ts0.slice().sort((x, y) => String(y.created_at).localeCompare(String(x.created_at))).slice(0, inboxAll ? 9999 : 10) : ts0, c = cnt(g), col = collapsed.has(gk(g));
       return `<div class="grp" data-gid="${g.id ?? ""}" data-gkey="${gk(g)}"><button class="gh" data-fold="${gk(g)}" aria-expanded="${!col}"><span class="chev">${col ? "▸" : "▾"}</span><b>${esc(g.name)}</b>${g.private ? lock : ""}<span class="n">${c || (!g.key && botOpen[g.id] ? `<span class="mut">${botOpen[g.id]} bot task${botOpen[g.id] > 1 ? "s" : ""}</span>` : "")}</span></button>${col || (!g.key && !ts.length && botOpen[g.id] && !doneIn(g).length) ? "" : (g.key === "inbox" ? '<p class="mut gnote">New tasks land here. Your chief of staff can see them and sorts them into projects, and asks you when unsure.</p>' : g.key === "private" ? '<p class="mut gnote">No bot can see these.</p>' : "") + ts.map((t) => row(t, 0)).join("") + (g.key === "inbox" && ts0.length > ts.length ? `<button class="more" data-inboxmore>Show ${ts0.length - ts.length} more</button>` : "") + doneBlock(g) || (botOpen[g.id] ? `<p class="mut empty">Nothing of yours here. ${botOpen[g.id]} bot task${botOpen[g.id] > 1 ? "s are" : " is"} open in this project: <button class="lnk" data-goto="projects/${g.id}/board">see the board</button>.</p>` : '<p class="mut empty">Nothing here. Add a task below, or drag one in.</p>')}</div>`; }).join("")}</div>
     <div class="dock">${sel ? `<div class="tools"><button data-ind="in">⇥ Indent</button><button data-ind="out">⇤ Outdent</button><button data-moveto>Move to…</button><button data-up>Move up</button><button data-down>Move down</button><button data-priv>${sel.private ? "Make visible" : `${"🔒"} Make private`}</button></div>` : ""}
-      <div class="quick"><input id="qadd" placeholder="New task" maxlength="200" aria-label="New task"><button class="lockb" data-lockq aria-pressed="${quickPrivate}" aria-label="Add as private (no bot can see it)" title="Private: no bot can see it">${lock}</button><button class="yes" data-add>Add</button></div></div>`;
+      <div class="quick"><input id="qadd" placeholder="New task" maxlength="200" aria-label="New task"><button class="lockb lk" role="switch" data-lockq aria-checked="${quickPrivate}" aria-label="Add as private: no bot can see it" title="Private: no bot can see it"><span class="lk-o">${OPEN}</span><span class="lk-c">${LOCKED}</span></button><button class="yes" data-add>Add</button></div></div>`;
   const rerender = () => C.draw();
   const doMove = async (id, to) => { const r = await sb.rpc("owner_move_task", { p_id: id, p_to: to }); if (r.error) err(r.error); rerender(); };
   // Move a task to a group. Inbox and Private have no project; they differ in the private mark.
@@ -389,7 +393,7 @@ export async function drawTasks(main) {
     else if (q("[data-fold]")) { const k = q("[data-fold]").dataset.fold; collapsed.has(k) ? collapsed.delete(k) : collapsed.add(k); setPref("tcol", JSON.stringify([...collapsed])); rerender(); }
     else if (q("[data-donefold]")) { const k = q("[data-donefold]").dataset.donefold; doneOpen.has(k) ? doneOpen.delete(k) : doneOpen.add(k); rerender(); }
     else if (q("[data-inboxmore]")) { inboxAll = true; rerender(); }
-    else if (q("[data-lockq]")) { quickPrivate = !quickPrivate; q("[data-lockq]").setAttribute("aria-pressed", String(quickPrivate)); }
+    else if (q("[data-lockq]")) { quickPrivate = !quickPrivate; q("[data-lockq]").setAttribute("aria-checked", String(quickPrivate)); }
     else if (q("[data-add]")) { const v = main.querySelector("#qadd").value.trim(); if (!v) return; const r = await sb.rpc("owner_add_task", { p_title: v, p_project: null, p_private: quickPrivate }); if (r.error) err(r.error); else rerender(); }
     else if (q("[data-ind]") && sel) { const r = await sb.rpc(q("[data-ind]").dataset.ind === "in" ? "owner_indent_task" : "owner_outdent_task", { p_id: sel.id }); if (r.error) err(r.error); else rerender(); }
     else if (q("[data-up]") || q("[data-down]")) {
