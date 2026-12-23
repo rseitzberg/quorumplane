@@ -282,6 +282,4 @@ main .more,main .cmp,.cap summary,.sec2 summary,.kfilters summary,main .seg butt
 a:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--go);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important;scroll-behavior:auto!important}}
 main button.yes,main .bar2 button{min-height:44px}
-/* iPhone Larger Text: on Safari the root size follows the system text size (17 px at the default setting). Elsewhere it stays at 16 px. */
-@supports (font: -apple-system-body){html{font:-apple-system-body;-webkit-text-size-adjust:100%}}
 .quick{flex-wrap:wrap}.quick input{flex:1 1 9rem}
