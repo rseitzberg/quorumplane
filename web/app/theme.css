@@ -300,6 +300,8 @@ main button.yes,main .bar2 button{min-height:44px}
 /* first-run steps */
 #firstrun .step{display:flex;gap:.7rem;margin:.7rem 0 0;align-items:flex-start}#firstrun .tick{flex:none;width:28px;height:28px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-weight:700;font-size:.85rem}#firstrun .tick.on{background:var(--go);border-color:var(--go);color:#fff}
 
+/* tap size: rules rows */
+#main details.t>summary,details.t>summary{min-height:44px;display:flex;align-items:center;flex-wrap:wrap;gap:.3rem}
 /* a shadow at the edge of a sideways-scrolling strip shows there is more to swipe to */
 .kb,.ptabs{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent);padding-right:30px}
 .foot #who{white-space:normal;overflow-wrap:anywhere}

@@ -452,6 +452,18 @@ if (!OLD_DB) { const p = await open(devices["iPhone 13"]);   // an empty project
   check("an empty project shows three first-run steps", /Connect a bot/.test(fr) && /Add a task/.test(fr) && /Approve or finish/.test(fr), fr.slice(0, 120) + " MAIN:" + (await p.locator("main").innerText()).slice(0, 200).replace(/\n/g," ") + p.errors.join());
   if (fr) { await p.tap("#firstrun [data-connect]"); await p.waitForTimeout(500); check("the first step opens the connect texts", /Connect a project or bot/.test(await p.locator(".sheet, main").first().innerText().catch(() => "")) || (await p.locator("#connect").count()) > 0, "no connect view"); }
   await p.context().close(); }
+{ const ctx = await browser.newContext(devices["iPhone 13"]), page = await ctx.newPage();   // keyboard: sheets trap focus and give it back; the menu takes focus and returns it
+  await page.goto(BASE.replace("/app/index.html", "/demo/index.html#today")); await page.waitForTimeout(1500);
+  const info = page.locator("[data-info]").first(); await info.focus(); await page.keyboard.press("Enter"); await page.waitForTimeout(400);
+  let inside = true; for (let i = 0; i < 12; i++) { await page.keyboard.press("Tab"); inside = inside && await page.evaluate(() => !!document.activeElement.closest(".sheet")); }
+  check("Tab stays inside an open sheet", inside, "focus left the sheet");
+  await page.keyboard.press("Escape"); await page.waitForTimeout(300);
+  check("closing a sheet returns focus to the button that opened it", await page.evaluate(() => !!document.activeElement.closest("[data-info]") || document.activeElement.hasAttribute("data-info")), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 80)));
+  await page.locator("#menuB").click(); await page.waitForTimeout(300);
+  check("opening the menu moves focus into it", await page.evaluate(() => !!document.activeElement.closest("#nav")), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 80)));
+  await page.keyboard.press("Escape"); await page.waitForTimeout(300);
+  check("closing the menu returns focus to its button", await page.evaluate(() => document.activeElement.id === "menuB"), await page.evaluate(() => document.activeElement.outerHTML.slice(0, 80)));
+  await ctx.close(); }
 { const ctx = await browser.newContext(devices["iPhone 13"]), page = await ctx.newPage(), errs = []; page.on("pageerror", (e) => errs.push(e.message));   // the demo's Rules screen shows sample rules
   await page.goto(BASE.replace("/app/index.html", "/demo/index.html#rules")); await page.waitForTimeout(1500);
   const rt = await page.locator("main").innerText();
