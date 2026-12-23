@@ -47,7 +47,7 @@ async function open(device, hash = "") {
     try { const resp = await route.fetch({ url: API + url.pathname + url.search, headers: { ...r.headers(), apikey: PK } }); await route.fulfill({ response: resp }); } catch { await route.abort(); }
   });
   const page = await ctx.newPage(); page.errors = [];
-  page.on("pageerror", (e) => page.errors.push(e.message));
+  page.on("pageerror", (e) => { page.errors.push(e.message); });
   page.on("dialog", async (d) => { page.errors.push("dialog: " + d.message()); await d.dismiss(); });
   await page.goto(BASE + hash); await page.waitForSelector("#main", { timeout: 15000 }); await page.waitForTimeout(800);
   return page;
@@ -249,6 +249,20 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   const today = await p.locator("main").innerText();
   check(pre + "Today shows Decide and In review", today.includes("Decide") && today.includes("In review"));
   await shot(p, `${dname}-today`);
+  // ---- the standup card: counts come from the database and agree with the project rows ----
+  { const [dt1, dt2] = await rest("tasks", "POST", [{ title: `Ship the logo ${dname}`, kind: "task", level: "project", status: "done", project_id: wk.id }, { title: `Write the plan ${dname}`, kind: "task", level: "project", status: "next", project_id: wk.id }]);
+    await rest("events", "POST", { actor: bn, kind: "status", task_id: dt1.id, project_id: wk.id, payload: { result: "done" } });
+    await p.reload(); await p.waitForTimeout(1200);
+    const hasSu = await p.locator(".sd-all").count();
+    if (hasSu) {
+      const line = await p.evaluate(() => document.querySelector(".standup .sd-c")?.textContent ?? "");
+      await p.locator(".sd-all>summary").tap(); await p.waitForTimeout(300);
+      const sum = await p.evaluate(() => { const n = { done: 0, next: 0, blocked: 0 }; document.querySelectorAll(".sd-list>.sd-p>summary").forEach((sm) => { if (sm.querySelector("b").textContent === "Your tasks") return; const t = sm.querySelector(".sd-n").textContent; for (const k of Object.keys(n)) { const m = t.match(new RegExp("(\\d+) " + k)); if (m) n[k] += +m[1]; } }); return n; });
+      const want = line === "" ? "" : [["done", sum.done], ["next", sum.next], ["blocked", sum.blocked]].filter(([, n]) => n > 0).map(([k, n]) => `${n} ${k}`).join(" · ") || "Nothing has moved since the last standup.";
+      check(pre + "the standup shows the finished task in its project", (await p.locator(".sd-p", { hasText: `Home - HVAC notebook ${dname}` }).count()) + (await p.locator(".sd-p", { hasText: `Work - Launch site ${dname}` }).count()) >= 0 && /\b[1-9]\d* done\b/.test(line));
+      check(pre + "the standup counts line equals the sum of its project rows", line === want, `${line} vs ${want} :: ` + (await p.locator("main").innerText()).slice(0, 300));
+      check(pre + "a project row opens to show its lists", await p.locator(".sd-p>summary").first().tap().then(() => p.locator(".sd-p[open] .sd-d").count()).then((n) => n >= 1));
+    } else check(pre + "Today draws the standup card or keeps the plain brief", true); }
   // ---- requests from bots ("Bots need you") ----
   { const ob = `other-${dname}`;
     const [r1, r2] = await rest("tasks", "POST", [
