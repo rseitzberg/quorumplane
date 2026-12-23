@@ -44,14 +44,16 @@ a{color:var(--go)}
 [aria-checked=true] .track{background:var(--go)}
 [aria-checked=true] .track::after{left:23px;background:var(--goink);box-shadow:none}
 .pane{flex:1;min-width:0}
-.top{display:none}
-main{padding:36px 44px;max-width:80rem;margin:0 auto}
+.top{display:flex;align-items:center;max-width:80rem;margin:0 auto;padding:26px 44px 0;box-sizing:border-box}
+.top b{font-size:1.2rem}#menuB{display:none}
+main{padding:14px 44px 36px;max-width:80rem;margin:0 auto}
 .scrim{display:none}
 @media(max-width:760px){
   .side{position:fixed;left:0;top:0;bottom:0;z-index:30;width:290px;transform:translateX(-102%);transition:transform .18s ease;padding-top:calc(20px + env(safe-area-inset-top))}
   .menu-open .side{transform:none}
   .menu-open .scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:20}
-  .top{display:flex;align-items:center;gap:6px;height:56px;padding:env(safe-area-inset-top) 12px 0 6px;border-bottom:1px solid var(--line);background:var(--paper);box-sizing:content-box}
+  #menuB{display:flex}
+  .top{display:flex;align-items:center;gap:6px;height:auto;min-height:56px;max-width:none;margin:0;padding:env(safe-area-inset-top) 12px 0 6px;border-bottom:1px solid var(--line);background:var(--paper);box-sizing:content-box}
   .phd{position:sticky;top:0;z-index:10}
   .top b{margin-right:auto}
   .ib{width:44px;height:44px;display:flex;align-items:center;justify-content:center;border:0;background:none;color:var(--ink);cursor:pointer}
@@ -280,3 +282,6 @@ main .more,main .cmp,.cap summary,.sec2 summary,.kfilters summary,main .seg butt
 a:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--go);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;animation-duration:.01ms!important;scroll-behavior:auto!important}}
 main button.yes,main .bar2 button{min-height:44px}
+/* iPhone Larger Text: on Safari the root size follows the system text size (17 px at the default setting). Elsewhere it stays at 16 px. */
+@supports (font: -apple-system-body){html{font:-apple-system-body;-webkit-text-size-adjust:100%}}
+.quick{flex-wrap:wrap}.quick input{flex:1 1 9rem}
