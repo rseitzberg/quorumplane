@@ -92,6 +92,7 @@ Owner-only lists made from reusable templates (stores, packing, any checklist). 
 
 ## What each release added
 
+- **v0.9.1:** lists made from reusable templates (`list_templates`, `list_template_items`, `lists`, `list_items`; docs/LISTS.md), Knowledge templates (kind `template`, system notes `template-<type>`) and rule 17 telling bots to use them, drag and drop in the template editor, refusal tool and code for the observer, and several app fixes.
 - **v0.9.0:** daily standup (`standup_windows`, `bot_plans`, `standup_facts`, `owner_standup`; the daily message that pings the
   phone stays off until the owner switches it on), repeating tasks (`tasks.repeat_rule`, `repeat_mode`; `owner_complete_task`,
   `owner_skip_task`, `owner_stop_repeat`, `owner_undo_complete`), the owner's read of a bot's scratch pad (`owner_bot_notes`,
