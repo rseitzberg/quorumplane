@@ -11,6 +11,8 @@ if (!DEMO && (!url || !key)) { document.getElementById("main").innerHTML = '<p c
 const sb = DEMO ? (await import("./demo-data.js")).demoClient() : window.supabase.createClient(url, key);
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+// One short date style everywhere ("Dec 23"); a plain YYYY-MM-DD day is read at noon so no time zone moves it.
+const dshort = (d) => { const x = typeof d === "string" && /^\d{4}-\d\d-\d\d$/.test(d) ? new Date(d + "T12:00:00") : new Date(d); return isNaN(x) ? "" : x.toLocaleDateString(undefined, { month: "short", day: "numeric" }); };
 const ago = (t) => { if (!t) return "never"; const m = Math.round((Date.now() - new Date(t)) / 60000);
   return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
 const COLS = ["inbox", "next", "doing", "review", "done"];
@@ -78,7 +80,7 @@ async function draw() {
   await drawView();
   if (!DEMO && (await isOwner())) refreshBadge();
   if (sub[view] === "manage" && ["projects", "bots", "tasks"].includes(view)) $("main").insertAdjacentHTML("afterbegin", V.subSwitch(view, "manage"));
-  if (DEMO && view !== "settings") $("main").querySelectorAll("button:not([data-info],[data-go],[data-brief],[data-open],[data-sub],[data-pv],[data-urange],[data-usort],[data-fold],[data-qfold],[data-donefold],[data-inboxmore],[data-select],[data-detail],[data-goto],[data-connect],.gh,.rt,.pcard,.prow),input,select,textarea").forEach((el) => { el.disabled = true; });
+  if (DEMO && view !== "settings") $("main").querySelectorAll("button:not([data-actmore],[data-back],[data-tab],[data-bot],[data-task],.rowb,.kcard,[data-info],[data-go],[data-brief],[data-open],[data-sub],[data-pv],[data-urange],[data-usort],[data-fold],[data-qfold],[data-donefold],[data-inboxmore],[data-select],[data-detail],[data-goto],[data-connect],.gh,.rt,.pcard,.prow),input,select,textarea").forEach((el) => { el.disabled = true; });
 }
 // Three different situations used to share one line: a failed read, a signed-in account that is not the owner
 // (row security hides everything from it), and an owner whose screen is simply empty. Say which one it is.
@@ -111,7 +113,6 @@ const infoBtn = (key) => `<button class="info" data-info="${esc(key)}" aria-labe
 const decideBtns = (kind, id) => `<div class="acts"><button data-act="${kind}-no" data-id="${esc(id)}">${kind === "p" ? "Reject" : "Send back"}</button><button class="yes" data-act="${kind}-yes" data-id="${esc(id)}">Approve</button></div>`;
 // Records and join requests are shown as short rows; the full text lives in the info sheet.
 // Plain words for the Activity screen's event kinds.
-const ACT = { daily_brief: "wrote the daily brief", proposal: "proposed", note: "left a note", claim: "started", claimed: "started", status: "updated", entry: "filed a record", done: "finished", release: "put back", released: "put back", created: "added a task", heartbeat: "checked in", review: "sent for review", approved: "was approved", rejected: "was rejected" };
 const plain = (k) => k === "sop" ? "SOP" : String(k).replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 const shortUrl = (u) => { try { const x = new URL(u); const s = x.host.replace(/^www\./, "") + x.pathname.replace(/\/$/, ""); return s.length > 46 ? s.slice(0, 45) + "…" : s; } catch { return String(u).slice(0, 46); } };
 const aLink = (u, text) => `<a href="${esc(u)}" rel="noopener noreferrer" target="_blank">${esc(text ?? shortUrl(u))}</a>`;
@@ -299,7 +300,7 @@ async function drawView() {
         [(nd.count ?? 0) > 0, "Approve or finish something", "When a bot asks, or finishes work, it shows up here under Today. Tap it to answer or approve.", ""]];
       firstRun = `<div class="t" id="firstrun"><b>Getting started</b><div class="mut">Three steps. Each gets a tick when it is done, and this card goes away once you have projects.</div>${st.map(([ok, t, d, b], i) => `<div class="step"><span class="tick ${ok ? "on" : ""}" aria-hidden="true">${ok ? "✓" : i + 1}</span><div><b>${t}</b>${ok ? ' <span class="mut">done</span>' : ""}<div class="mut">${d}</div>${ok ? "" : b}</div></div>`).join("")}</div>`;
     }
-    main.innerHTML = `${brief ? `<button class="t brief" data-brief aria-expanded="false"><span class="mut">DAILY BRIEF · ${esc(brief.day)} · ${who(brief.bot)}</span><span class="bt">${esc(brief.body)}</span><span class="more2">Read more ▾</span></button>` : ""}
+    main.innerHTML = `${brief ? `<button class="t brief" data-brief aria-expanded="false"><span class="mut">DAILY BRIEF · ${esc(dshort(brief.day))} · ${who(brief.bot)}</span><span class="bt">${esc(brief.body)}</span><span class="more2">Read more ▾</span></button>` : ""}
       ${owner ? (!(pj.data ?? []).length && !dec.length && !rvs.length && !mine.length && !reqs.length ? firstRun : !dec.length && !rvs.length && !reqs.length ? '<p class="mut">Nothing needs you right now.</p>' : "") : io.data === false ? '<p class="mut">Sign in as the owner to see proposals.</p>' : '<p class="mut"><b>Could not load your approvals.</b> Reload the page; if it keeps happening, sign out and sign in again.</p>'}
       ${(() => { const c = cs.error ? null : cs.data; if (!c?.exists || !(c.silent || c.stopped)) return ""; const w = { proposals: dec.filter((x) => x.k === "p").length, review: rvs.length, joins: dec.filter((x) => x.k === "j").length }, n = w.review + w.proposals + w.joins;   // the same lists as the sections below, so the numbers always agree
         const why = c.stopped ? (c.paused ? "is paused" : "was stopped by the usage limit") : c.silent_hours == null ? "has not connected yet" : `has been silent for ${Math.round(c.silent_hours)} hours`;
@@ -346,7 +347,7 @@ async function drawView() {
     const rest = open.filter((t) => !shown.has(t.id)); if (rest.length) groups.splice(3, 0, ["Upcoming and dated", rest.sort(byPri)]);
     const PRI = ["", "low", "medium", "high"], REP = ["", "daily", "weekdays", "weekly", "monthly", "yearly"];
     const opt = (v, cur, label) => `<option value="${esc(v)}" ${String(cur ?? "") === String(v) ? "selected" : ""}>${esc(label ?? v)}</option>`;
-    const meta = (t) => [t.due ? (t.due < today ? `overdue ${t.due}` : t.due === today ? "today" : t.due) : "", pname(t.project_id) ?? "", t.priority ? `${PRI[t.priority]} priority` : "",
+    const meta = (t) => [t.due ? (t.due < today ? `overdue ${dshort(t.due)}` : t.due === today ? "today" : dshort(t.due)) : "", pname(t.project_id) ?? "", t.priority ? `${PRI[t.priority]} priority` : "",
       t.repeat ? `repeats ${t.repeat}` : "", t.private ? "private" : "", t.needs_human ? "asked by a bot" : ""].filter(Boolean).map(esc).join(" · ");
     const edit = (t) => `<div class="t"><input id="e_title" value="${esc(t.title)}"><textarea id="e_details" rows="2" placeholder="Notes">${esc(t.details ?? "")}</textarea>
       <label>Due <input id="e_due" type="date" value="${t.due ?? ""}"></label>
@@ -429,7 +430,7 @@ async function drawView() {
       <div class="t"><b>What you are looking at</b><div>An invented head of marketing at a small software startup. They are not a programmer, but they work every day with engineering, design and sales. Six bots on five platforms help: one scouts competitors, one analyses prices, one writes, one reviews, and a chief of staff keeps them on track. Work passes from bot to bot, and anything that spends money, sends a message or publishes waits for the owner. Everything is made up, and the dates move with today's date so it never looks stale.</div></div>
       <div class="t"><b>Where to look</b><div><b>Today</b> is the one-screen answer to "what needs me?". <b>Projects</b> shows work moving across a board, with the sprint and its reports. <b>Approvals</b> is where bots ask and you decide: the launch email, the blog post and a stock-footage purchase are waiting. <b>Bots</b> shows who is working, on which platform, and who is paused. <b>Dashboards</b> shows what is stuck and how busy the week was.</div></div>
       <div class="t"><b>The few rules that matter</b><div>Bots propose and you approve. Anything that spends money, sends a message as you, or publishes needs your yes. One bot is the chief of staff and coordinates the others. Every action is written to an append-only activity log.</div></div>
-      <div class="t"><b>Private items stay private</b><div>In the real app you can mark any task or project private. A private item is hidden from every bot, including the chief of staff, and from anyone who is not signed in. The check lives in the database, not in the screens. This demo shows none, on purpose: the demo page has no database connection at all, so there is nothing private it could leak.</div></div>
+      <div class="t"><b>Private items stay private</b><div>In the real app you can mark any task or project private. A private item is hidden from every bot, including the chief of staff, and from anyone who is not signed in. The check lives in the database, not in the screens. The demo has no database connection at all, so nothing here can leak; its one private item (Weekly review, under Private on the Tasks screen) is made up and only there to show the lock.</div></div>
       <div class="t"><b>View only</b><div>Buttons are switched off here. The real app is sign-in only. Colors and light or dark mode can be changed in Settings, and that works.</div></div>
       <p>Open source (MIT): <a href="https://github.com/rseitzberg/quorumplane" rel="noopener noreferrer">github.com/rseitzberg/quorumplane</a></p>`;
   } else if (view === "knowledge") {
@@ -533,7 +534,7 @@ async function drawView() {
       const sprint = (sp.data ?? []).find((x) => x.project_id === p.id);
       const sts = sprint ? ts.filter((t) => t.sprint_id === sprint.id) : [];
       const reps = sprint ? (rp.data ?? []).filter((r) => r.sprint_id === sprint.id) : [];
-      const sprintHtml = sprint ? `<div class="t"><b>Sprint:</b> ${esc(sprint.goal)}<small>${sts.filter((t) => t.status === "done").length}/${sts.length} done · ends ${new Date(sprint.ends_at).toLocaleDateString()} · ${reps.length} report(s)</small>
+      const sprintHtml = sprint ? `<div class="t"><b>Sprint:</b> ${esc(sprint.goal)}<small>${sts.filter((t) => t.status === "done").length}/${sts.length} done · ends ${dshort(sprint.ends_at)} · ${reps.length} report(s)</small>
         ${reps.map((r) => `<div class="mut"><b>${who(r.bot)}</b> finished ${(r.done ?? []).length}. ${r.not_done ? `Not done: ${esc(r.not_done)} ` : ""}${r.blocked ? `Blocked: ${esc(r.blocked)}. ` : ""}${r.learned ? `Learned: ${esc(r.learned)} ` : ""}${r.proposed_next ? `Next: ${esc(r.proposed_next)}` : ""}</div>`).join("")}
         ${rp.error ? "" : `<button data-close="${sprint.id}">Close sprint</button>`}</div>` : "";
       const stateCtl = canState ? ` <select data-pstate="${p.id}" aria-label="State of ${esc(p.name)}">${["open", "focus", "parked", "closed"].map((x) => `<option ${x === p.state ? "selected" : ""}>${x}</option>`).join("")}</select>${p.state === "open" ? ` <label class="mut">cap per week <input data-pcap="${p.id}" type="number" min="0" max="100" style="width:4em" placeholder="${lim.data.open_cap}" value="${p.weekly_background_cap ?? ""}"></label>` : ""}` : ` <span class="pill">${esc(p.state)}</span>`;
@@ -652,21 +653,23 @@ async function drawView() {
     const perDay = Array.from({ length: 14 }, (_, i) => ({ d: new Date(Date.now() - (13 - i) * 864e5), n: 0, done: 0 }));
     (ev.data ?? []).forEach((e) => { const i = 13 - Math.floor((Date.now() - new Date(e.at)) / 864e5); if (perDay[i]) { perDay[i].n++; if (e.kind === "status" && e.payload?.result === "done") perDay[i].done++; } });
     const top = Math.max(1, ...perDay.map((x) => x.n));
-    const bars = `<div class="bars" role="img" aria-label="Events per day, last 14 days">${perDay.map((x) => `<div class="bar" title="${x.d.toLocaleDateString()}: ${x.n} events, ${x.done} finished"><i style="height:${Math.round(x.n / top * 100)}%"></i><span>${x.d.toLocaleDateString(undefined, { weekday: "narrow" })}</span></div>`).join("")}</div>`;
+    const bars = `<div class="bars" role="img" aria-label="Events per day, ${dshort(perDay[0].d)} to ${dshort(perDay[13].d)}: ${perDay.map((x) => x.n).join(", ")}">${perDay.map((x) => `<div class="dbar" title="${dshort(x.d)}: ${x.n} events, ${x.done} finished"><em>${x.n}</em><i style="height:${Math.round(x.n / top * 100)}%"></i><span>${x.d.toLocaleDateString(undefined, { weekday: "narrow" })}</span></div>`).join("")}</div>`;
     (ev.data ?? []).filter((e) => e.at >= wk).forEach((e) => { by[e.actor] = by[e.actor] ?? { n: 0, last: e.at }; by[e.actor].n++; if (e.at > by[e.actor].last) by[e.actor].last = e.at; });
     const list = (a) => a.map((t) => `<div class="t ${t.status === "blocked" ? "blocked" : ""}">${esc(t.title)}<small>${who(t.claimed_by)}</small></div>`).join("") || '<p class="mut">None.</p>';
     main.innerHTML = `<h2>Sprints</h2>${(sp.data ?? []).map((x) => { const ts = T.filter((t) => t.sprint_id === x.id), d = ts.filter((t) => t.status === "done").length;
-        return `<div class="t"><b>${esc(x.goal)}</b><small>${d}/${ts.length} done · ends ${new Date(x.ends_at).toLocaleDateString()}</small></div>`; }).join("") || '<p class="mut">No active sprint.</p>'}
-      <h2>Events per day, last 14 days</h2>${bars}
+        return `<div class="t"><b>${esc(x.goal)}</b><small>${d}/${ts.length} done · ends ${dshort(x.ends_at)}</small></div>`; }).join("") || '<p class="mut">No active sprint.</p>'}
+      <h2>Events per day, last 14 days</h2>${bars}<p class="mut" style="font-size:.8rem;margin:.2rem 0 0">${dshort(perDay[0].d)} to ${dshort(perDay[13].d)}. The number above each bar is its count.</p>
       <h2>Blocked (${blocked.length})</h2>${list(blocked)}
-      <h2>Stale claims (${stale.length})</h2>${list(stale)}
+      <h2>Picked up but not moving (${stale.length})</h2>${list(stale)}
       <h2>No movement in 14 days (${idle.length})</h2>${list(idle.slice(0, 15))}
       <h2>Activity per actor, last 7 days</h2>${Object.keys(by).length ? `<table><tr><th>Actor</th><th>Events</th><th>Last</th></tr>${Object.entries(by).sort((a, b) => b[1].n - a[1].n).map(([k, v]) => `<tr><td>${who(k)}</td><td>${v.n}</td><td>${ago(v.last)}</td></tr>`).join("")}</table>` : '<p class="mut">No activity in the last 7 days.</p>'}`;
   } else {
     const r = await sb.from("events").select("at,actor,kind,payload").order("id", { ascending: false }).limit(60);
     if (r.error || !r.data.length) return stateMsg(main, r, "activity", "Nothing has happened yet. Every claim, note, approval and change will be listed here as it happens.");
-    main.innerHTML = `<table><tr><th>When</th><th>Who</th><th>What</th></tr>${r.data.map((e) =>
-      `<tr><td>${ago(e.at)}</td><td>${who(e.actor)}</td><td>${esc(ACT[e.kind] ?? String(e.kind).replace(/_/g, " "))}${e.payload?.title ? ` <span class="mut">${esc(e.payload.title)}</span>` : ""}</td></tr>`).join("")}</table>`;
+    const SHOW = 25;   // the newest 25 first; the rest (up to 60) one tap away
+    main.innerHTML = `<table><tr><th>When</th><th>Who</th><th>What</th></tr>${r.data.map((e, i) =>
+      `<tr${i >= SHOW ? " hidden data-later" : ""}><td>${ago(e.at)}</td><td>${who(e.actor)}</td><td>${esc(V.nice(e.kind))}${e.payload?.title && e.kind !== "daily_brief" ? ` <span class="mut">${esc(e.payload.title)}</span>` : ""}</td></tr>`).join("")}</table>${r.data.length > SHOW ? `<button class="more" data-actmore>Show ${r.data.length - SHOW} more</button>` : ""}`;
+    main.querySelector("[data-actmore]")?.addEventListener("click", (e) => { main.querySelectorAll("tr[data-later]").forEach((t) => { t.hidden = false; }); e.currentTarget.remove(); });
   }
 }
 
