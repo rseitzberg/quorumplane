@@ -110,7 +110,9 @@ const heading = (cls, ic, title, n, go) => `<button class="hd ${n ? cls : "q"}" 
 const infoBtn = (key) => `<button class="info" data-info="${esc(key)}" aria-label="Details">i</button>`;
 const decideBtns = (kind, id) => `<div class="acts"><button data-act="${kind}-no" data-id="${esc(id)}">${kind === "p" ? "Reject" : "Send back"}</button><button class="yes" data-act="${kind}-yes" data-id="${esc(id)}">Approve</button></div>`;
 // Records and join requests are shown as short rows; the full text lives in the info sheet.
-const plain = (k) => String(k).replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+// Plain words for the Activity screen's event kinds.
+const ACT = { daily_brief: "wrote the daily brief", proposal: "proposed", note: "left a note", claim: "started", claimed: "started", status: "updated", entry: "filed a record", done: "finished", release: "put back", released: "put back", created: "added a task", heartbeat: "checked in", review: "sent for review", approved: "was approved", rejected: "was rejected" };
+const plain = (k) => k === "sop" ? "SOP" : String(k).replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 const shortUrl = (u) => { try { const x = new URL(u); const s = x.host.replace(/^www\./, "") + x.pathname.replace(/\/$/, ""); return s.length > 46 ? s.slice(0, 45) + "…" : s; } catch { return String(u).slice(0, 46); } };
 const aLink = (u, text) => `<a href="${esc(u)}" rel="noopener noreferrer" target="_blank">${esc(text ?? shortUrl(u))}</a>`;
 const linkify = (s) => String(s).split(/(https?:\/\/[^\s"'<>)]+)/).map((p, i) => (i % 2 ? aLink(p) : esc(p))).join("");
@@ -659,7 +661,7 @@ async function drawView() {
     const r = await sb.from("events").select("at,actor,kind,payload").order("id", { ascending: false }).limit(60);
     if (r.error || !r.data.length) return stateMsg(main, r, "activity", "Nothing has happened yet. Every claim, note, approval and change will be listed here as it happens.");
     main.innerHTML = `<table><tr><th>When</th><th>Who</th><th>What</th></tr>${r.data.map((e) =>
-      `<tr><td>${ago(e.at)}</td><td>${who(e.actor)}</td><td>${esc(e.kind)}${e.payload?.title ? ` <span class="mut">${esc(e.payload.title)}</span>` : ""}</td></tr>`).join("")}</table>`;
+      `<tr><td>${ago(e.at)}</td><td>${who(e.actor)}</td><td>${esc(ACT[e.kind] ?? String(e.kind).replace(/_/g, " "))}${e.payload?.title ? ` <span class="mut">${esc(e.payload.title)}</span>` : ""}</td></tr>`).join("")}</table>`;
   }
 }
 

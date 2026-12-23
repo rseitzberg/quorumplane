@@ -16,6 +16,7 @@ const lock = `<span class="lock" title="Private" role="img" aria-label="Private"
 const lockToggle = (on, attr, label) => `<button class="lk" role="switch" aria-checked="${!!on}" aria-label="${label}" ${attr}><span class="lk-o">${OPEN}</span><span class="lk-c">${LOCKED}</span></button>`;
 const STATUS = { inbox: "Inbox", next: "Next", doing: "Doing", review: "Review", blocked: "Blocked", waiting: "Waiting", someday: "Someday", done: "Done" };
 const NICE = { owner_task_added: "added a task", owner_task_edited: "edited a task", note: "left a note", claimed: "claimed", done: "finished", released: "released", created: "created", proposal: "proposed" };
+const rn = (r) => String(r ?? "").replace(/_/g, " ");
 const nice = (k) => NICE[k] ?? String(k ?? "").replace(/^owner_/, "").replace(/_/g, " ");
 // The owner's own calendar day (not UTC), as YYYY-MM-DD; n days from today.
 export const ymd = (n = 0) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -89,7 +90,7 @@ async function openProject(el, id, tab0, mode) {
       const cnt = o.counts ?? {}, n = (k) => cnt[k] ?? 0;
       b.innerHTML = `${o.active_sprint ? `<div class="t"><span class="mut">SPRINT GOAL</span><div>${esc(o.active_sprint.goal)}</div></div>` : ""}
         <div class="stats">${["inbox", "next", "doing", "review", "blocked", "done"].map((k) => `<button class="stat ${k === "blocked" && n(k) ? "r" : k === "review" && n(k) ? "a" : ""}" data-tab="board"><b>${n(k)}</b>${STATUS[k]}</button>`).join("")}</div>
-        <h2>Working on it</h2>${o.bots.length ? o.bots.map((x) => `<button class="rowb" data-bot="${x.id}"><b>${esc(x.display_name || x.name)}</b><span class="s">${esc(x.platform ?? "")} · ${esc(x.role)}${x.paused ? " · paused" : ""} · seen ${ago(x.last_seen)}</span></button>`).join("") : '<p class="mut">Just you. No bot works on this project.</p>'}
+        <h2>Working on it</h2>${o.bots.length ? o.bots.map((x) => `<button class="rowb" data-bot="${x.id}"><b>${esc(x.display_name || x.name)}</b><span class="s">${esc(x.platform ?? "")} · ${esc(rn(x.role))}${x.paused ? " · paused" : ""} · seen ${ago(x.last_seen)}</span></button>`).join("") : '<p class="mut">Just you. No bot works on this project.</p>'}
         ${o.sections.length ? `<h2>Sections</h2>${o.sections.map((s) => `<button class="rowb" data-tab="breakdown"><b>${esc(s.name)}</b><span class="s">${s.open} open</span></button>`).join("")}` : ""}
         <h2>Knowledge</h2><button class="rowb" data-tab="knowledge"><b>${o.knowledge.entries} records, ${o.knowledge.notes} notes</b><span class="s">Last activity ${ago(o.last_event_at)}</span></button>
         ${o.brief ? `<p class="mut">Project brief v${o.brief.version}, last changed by ${who(o.brief.changed_by)} ${ago(o.brief.at)}.</p>` : ""}`;
@@ -112,7 +113,7 @@ async function openProject(el, id, tab0, mode) {
         return `<div class="kcol"><h4>${l} <span class="n">${items.length}</span></h4>${items.map((t) => `<button class="kcard" data-task="${t.id}"><b>${esc(t.title)}</b>${t.hidden ? lock : ""}<small>${t.claimed_by ? who(t.claimed_by) : ""}${t.due ? ` · ${fmtDue(t.due)}` : ""}</small></button>`).join("") || '<p class="s">Nothing</p>'}</div>`; }).join("")}</div>`;
     },
     activity: async (b) => feed(b, (before) => sb.rpc("owner_project_activity", { p_id: id, p_before: before, p_limit: 30 })),
-    bots: async (b) => { b.innerHTML = (o.bots.map((x) => `<button class="rowb" data-bot="${x.id}"><b>${esc(x.display_name || x.name)}</b><span class="s">${esc(x.platform ?? "")} · ${esc(x.role)}${x.paused ? " · paused" : ""} · seen ${ago(x.last_seen)}</span></button>`).join("")) || '<p class="mut">No bot works on this project. Add it to a bot\'s lane in that bot\'s settings.</p>'; },
+    bots: async (b) => { b.innerHTML = (o.bots.map((x) => `<button class="rowb" data-bot="${x.id}"><b>${esc(x.display_name || x.name)}</b><span class="s">${esc(x.platform ?? "")} · ${esc(rn(x.role))}${x.paused ? " · paused" : ""} · seen ${ago(x.last_seen)}</span></button>`).join("")) || '<p class="mut">No bot works on this project. Add it to a bot\'s lane in that bot\'s settings.</p>'; },
     knowledge: async (b) => {
       const r = await sb.rpc("owner_project_knowledge", { p_id: id, p_limit: 30 });
       if (r.error) return void (b.innerHTML = `<p class="mut">${esc(r.error.message)}</p>`);
@@ -189,8 +190,8 @@ export async function drawBots(main, route) {
   const mb = (x) => x == null ? "" : x >= 1048576 ? (x / 1048576).toFixed(1) + " MB" : Math.max(0, Math.round(x / 1024)) + " KB";
   const live = (b) => b.paused ? "red" : b.last_seen && Date.now() - new Date(b.last_seen) < 3600e3 ? "green" : "grey";
   const item = (b) => { const u = U[b.id];
-    return `<button class="pcard" data-open="${b.id}"><span class="t1"><span class="dot ${live(b)}"></span><b>${esc(b.display_name || b.name)}</b><span class="pill">${esc(b.role)}</span>${b.paused ? '<span class="chip r">paused</span>' : ""}</span>
-      <span class="s">${esc(b.platform ?? "")} · seen ${ago(b.last_seen)} · holding ${n[b.name] ?? 0} · ${b.lane_projects.length} project${b.lane_projects.length === 1 ? "" : "s"}</span>
+    return `<button class="pcard" data-open="${b.id}"><span class="t1"><span class="dot ${live(b)}"></span><b>${esc(b.display_name || b.name)}</b><span class="pill">${esc(rn(b.role))}</span>${b.paused ? '<span class="chip r">paused</span>' : ""}</span>
+      <span class="s">${esc(b.platform ?? "")} · seen ${ago(b.last_seen)} · working on ${n[b.name] ?? 0} · ${b.lane_projects.length} project${b.lane_projects.length === 1 ? "" : "s"}</span>
       ${u ? `<span class="ubar"><i style="width:${Math.round((u.requests ?? 0) / top * 100)}%" class="${u.warning ? "w" : ""}"></i></span><span class="s"><b>${(u.requests ?? 0).toLocaleString()}</b> requests${u.bytes_out != null ? " · " + mb(u.bytes_out) + " written" : ""}${u.tasks_done != null ? " · " + u.tasks_done + " tasks done" : ""}</span>${u.warning ? `<span class="warn2">⚠ ${esc(u.warning.text ?? u.warning)}</span>` : ""}` : ""}</button>`; };
   const full = route?.id && route.full;
   main.innerHTML = full ? "" : `<div class="bar2">${hasUsage ? seg("urange", [["24h", "24 hours"], ["7d", "7 days"], ["30d", "30 days"]], range) + `<select class="cs" data-usort-sel aria-label="Sort"><option value="busiest" ${sort === "busiest" ? "selected" : ""}>Busiest first</option><option value="warn" ${sort === "warn" ? "selected" : ""}>Warnings first</option></select>` : ""}<span class="sp"></span><button class="yes" data-connect>+ Connect</button></div>
@@ -246,7 +247,7 @@ async function openBot(el, id, tab0, mode, hasUsage) {
   const d = pr.data, b = d.bot;
   const TABS = [["overview", "Overview"], ["logs", "Logs"], ["knowledge", "Knowledge"], ["pad", "Scratch pad"], ["connections", "Connections"], ["tasks", "Tasks"], ...(hasUsage ? [["usage", "Usage"]] : []), ["settings", "⚙"]];
   let tab = TABS.some(([k]) => k === tab0) ? tab0 : "overview";
-  el.innerHTML = `<div class="phead">${mode === "page" ? '<button class="x" data-back aria-label="Back to bots">‹</button>' : ""}<h3>${esc(b.display_name || b.name)}</h3><span class="pill">${esc(b.role)}</span>${b.paused ? '<span class="chip r">paused</span>' : ""}<span class="sp"></span>
+  el.innerHTML = `<div class="phead">${mode === "page" ? '<button class="x" data-back aria-label="Back to bots">‹</button>' : ""}<h3>${esc(b.display_name || b.name)}</h3><span class="pill">${esc(rn(b.role))}</span>${b.paused ? '<span class="chip r">paused</span>' : ""}<span class="sp"></span>
     ${mode === "sheet" ? '<button class="x" data-expand aria-label="Open as full page" title="Open as full page">⤢</button><button class="x" data-close aria-label="Close">×</button>' : ""}</div>
     <div class="ptabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="false">${l}</button>`).join("")}</div><div class="pbody"></div>`;
   const body = el.querySelector(".pbody");
@@ -260,9 +261,9 @@ async function openBot(el, id, tab0, mode, hasUsage) {
     overview: async (x) => {
       const c = d.counts;
       x.innerHTML = `<p class="mut">${esc(b.platform ?? "")}${b.model ? " · " + esc(b.model) : ""} · last seen ${ago(b.last_seen)} · last action ${ago(d.last_event_at)}</p>
-        <div class="stats"><div class="stat"><b>${c.holding}</b>holding</div><div class="stat"><b>${c.assigned}</b>assigned</div><div class="stat"><b>${c.entries}</b>records</div><div class="stat"><b>${c.events_7d}</b>actions in 7 days</div></div>
+        <div class="stats"><div class="stat"><b>${c.holding}</b>working on</div><div class="stat"><b>${c.assigned}</b>assigned</div><div class="stat"><b>${c.entries}</b>records</div><div class="stat"><b>${c.events_7d}</b>actions in 7 days</div></div>
         <h2>Works on</h2>${d.projects.map(prow).join("") || '<p class="mut">No project yet.</p>'}
-        ${d.sub_bots.length ? `<h2>Project bots under this connection</h2>${d.sub_bots.map((s) => `<button class="rowb" data-bot="${s.id}"><b>${esc(s.display_name || s.name)}</b><span class="s">${esc(s.role)}${s.paused ? " · paused" : ""}</span></button>`).join("")}` : ""}`;
+        ${d.sub_bots.length ? `<h2>Project bots under this connection</h2>${d.sub_bots.map((s) => `<button class="rowb" data-bot="${s.id}"><b>${esc(s.display_name || s.name)}</b><span class="s">${esc(rn(s.role))}${s.paused ? " · paused" : ""}</span></button>`).join("")}` : ""}`;
     },
     logs: async (x) => feed(x, (before) => sb.rpc("owner_bot_activity", { p_id: id, p_before: before, p_limit: 30 })),
     knowledge: async (x) => { const r = await sb.rpc("owner_bot_knowledge", { p_id: id, p_limit: 30 }); x.innerHTML = r.error ? `<p class="mut">${esc(r.error.message)}</p>` : knowledge(r.data); },
