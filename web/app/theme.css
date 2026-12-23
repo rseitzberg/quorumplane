@@ -273,3 +273,5 @@ html,body{max-width:100%;overflow-x:clip}
 .cmp{display:flex;align-items:center;gap:.3rem;border:0;background:none;color:var(--mute);font-size:.82rem;font-weight:500;min-height:36px;padding:0 .4rem;margin:.1rem 0 .3rem;cursor:pointer}.cmp .chev{font-size:.7rem}
 .ck.on::after{content:"✓";grid-area:1/1;font-size:.85rem;font-weight:700;line-height:1;color:var(--goink)}
 .qdue{display:flex;flex-wrap:wrap;gap:.4rem;margin:.3rem 0}.dpick{margin:.2rem 0 0}.quiet{margin:.2rem .4rem}
+.hold{background:var(--chip);border-radius:var(--r);padding:.5rem .7rem;margin:.4rem 0;font-size:.9rem}.hold b{display:block}
+.grp2{margin:.3rem 0}main .bar{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;text-align:left;gap:.5rem;width:100%;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.55rem .7rem;min-height:52px;font:inherit;color:inherit;cursor:pointer}.bar .ask{display:block;color:var(--mute);font-size:.8rem}.bar .chev{color:var(--mute);font-size:.8rem}.grp2 .sub{margin:.25rem 0 .4rem .6rem;border-left:3px solid var(--line);padding-left:.5rem}.sheet button:disabled{opacity:.45;cursor:not-allowed}

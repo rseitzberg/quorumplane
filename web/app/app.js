@@ -42,9 +42,11 @@ function shell() {
   $("scrim").onclick = () => setMenu(false);
   addEventListener("keydown", (e) => { if (e.key === "Escape") { setMenu(false); closeTop(); } });
   document.addEventListener("change", (e) => { const u = e.target.closest("[data-usort-sel]"); if (u) { try { localStorage.setItem("qp_usort", u.value); } catch { /* private mode */ } draw(); } });
+  document.addEventListener("input", (e) => { if (e.target.id === "sh_a") { const b = e.target.closest(".sheet")?.querySelector("[data-needs]"); if (b) { b.disabled = !e.target.value.trim(); b.setAttribute("aria-disabled", String(b.disabled)); } } });
   document.addEventListener("click", async (e) => {
     const t = e.target, info = t.closest("[data-info]"), goEl = t.closest("[data-go]"), act = t.closest("[data-act]");
     if (t.closest("[data-close]") || t.classList.contains("dim")) return closeTop();
+    const qf = t.closest("[data-qfold]"); if (qf) { const open = qf.getAttribute("aria-expanded") !== "true"; qf.setAttribute("aria-expanded", String(open)); qf.querySelector(".chev").textContent = open ? "▾" : "▸"; qf.nextElementSibling.hidden = !open; return; }
     if (act) return void sheetAct(act);
     if (info) return openSheet(info.dataset.info);
     if (goEl && goEl.dataset.go in ICO) { closeSheet(); go(goEl.dataset.go); return; }
@@ -65,11 +67,12 @@ function shell() {
 // How many things wait on Robert: shown beside Approvals in the menu so nothing hides.
 async function refreshBadge() {
   const n = async (q) => { const r = await q; return r.error ? 0 : r.count ?? 0; };
-  const [p, r, j] = await Promise.all([
+  const [p, r, j, q] = await Promise.all([
     n(sb.from("proposals").select("id", { count: "exact", head: true }).eq("status", "pending")),
     n(sb.from("tasks").select("id", { count: "exact", head: true }).eq("status", "review").eq("level", "project")),
-    sb.rpc("owner_join_requests")]);
-  const tot = p + r + (j.error ? 0 : (j.data ?? []).length);
+    sb.rpc("owner_join_requests"),
+    n(sb.from("tasks").select("id", { count: "exact", head: true }).eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)"))]);
+  const tot = p + r + q + (j.error ? 0 : (j.data ?? []).length);
   if (tot !== BADGE) { BADGE = tot; nav(); }
 }
 async function draw() {
@@ -77,7 +80,7 @@ async function draw() {
   await drawView();
   if (!DEMO && (await isOwner())) refreshBadge();
   if (sub[view] === "manage" && ["projects", "bots", "tasks"].includes(view)) $("main").insertAdjacentHTML("afterbegin", V.subSwitch(view, "manage"));
-  if (DEMO && view !== "settings") $("main").querySelectorAll("button:not([data-info],[data-go],[data-brief],[data-open],[data-sub],[data-pv],[data-urange],[data-usort],[data-fold],[data-donefold],[data-inboxmore],[data-select],[data-detail],[data-goto],[data-connect],.gh,.rt,.pcard,.prow),input,select,textarea").forEach((el) => { el.disabled = true; });
+  if (DEMO && view !== "settings") $("main").querySelectorAll("button:not([data-info],[data-go],[data-brief],[data-open],[data-sub],[data-pv],[data-urange],[data-usort],[data-fold],[data-qfold],[data-donefold],[data-inboxmore],[data-select],[data-detail],[data-goto],[data-connect],.gh,.rt,.pcard,.prow),input,select,textarea").forEach((el) => { el.disabled = true; });
 }
 // Three different situations used to share one line: a failed read, a signed-in account that is not the owner
 // (row security hides everything from it), and an owner whose screen is simply empty. Say which one it is.
@@ -175,6 +178,23 @@ function reviewRow(t, pjn, compact = true) {
     <label class="mut">Note for the bot (optional; if sending back, what to change)<textarea id="sh_c" rows="2"></textarea></label>`, acts: decideBtns("r", t.id) };
   return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(t.title)}</b><small>${[esc(pjn?.[t.project_id] ?? ""), who(t.claimed_by)].filter(Boolean).join(" · ")}</small></button>${infoBtn(key)}${compact ? "" : decideBtns("r", t.id)}</div>`;
 }
+const FLAG = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>';
+// "Bots need you": what bots have asked of the owner. One request from a bot is a plain row; two or more fold under the bot's name.
+function botReqs(reqs, srcT, pjn) {
+  if (!reqs.length) return "";
+  const first = (t) => String(t.details || t.title || "").split("\n")[0].trim() || String(t.title).replace(/^Needs you: /, "");
+  const row = (t) => {
+    const s = t.source_task ? srcT[t.source_task] : null, key = "q" + t.id, asker = t.asked_by ? who(t.asked_by) : "A bot";
+    const holds = s ? `Holds up: ${esc(s.title)}${pjn?.[s.project_id] ? " · " + esc(pjn[s.project_id]) : ""}` : `Not tied to a task${t.project_id && pjn?.[t.project_id] ? " · " + esc(pjn[t.project_id]) : ""}`;
+    INFO[key] = { title: asker + " asks", html: `<p><b>${esc(first(t))}</b></p><p class="mut">${asker} · ${ago(t.created_at)}</p>${String(t.details ?? "").includes("\n") ? `<div class="pre">${esc(t.details)}</div>` : ""}<div class="hold"><b>Holds up</b>${s ? `${esc(s.title)}${pjn?.[s.project_id] ? " · " + esc(pjn[s.project_id]) : ""} <span class="mut">(open task)</span>` : "Not tied to a task"}</div>
+      <label class="mut">Your answer, in plain words<textarea id="sh_a" rows="3" maxlength="2000"></textarea></label>`,
+      acts: `<div class="acts"><button data-act="t-done0" data-id="${esc(t.id)}">Done, nothing to add</button><button class="yes" data-act="t-done" data-id="${esc(t.id)}" data-needs="sh_a" disabled aria-disabled="true">Send answer</button></div><p class="mut" style="font-size:.8rem">Sending marks this done and lets the bot carry on. Nothing is approved by it.</p>` };
+    return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(first(t))}</b><small>${t.asked_by ? who(t.asked_by) + " · " : ""}${holds}</small></button>${infoBtn(key)}</div>`;
+  };
+  const groups = {}; for (const t of reqs) (groups[t.asked_by ?? ""] ??= []).push(t);
+  const body = Object.entries(groups).map(([bot, ts]) => ts.length === 1 ? row(ts[0]) : `<div class="grp2"><button class="bar" data-qfold aria-expanded="false"><span style="flex:1"><b>${bot ? who(bot) : "A bot"}</b><small class="ask">needs ${ts.length} things from you</small></span><span class="chev" aria-hidden="true">▸</span></button><div class="sub" hidden>${ts.map(row).join("")}</div></div>`).join("");
+  return heading("r", FLAG, "Bots need you", reqs.length, "approvals") + body;
+}
 function taskRow(t, pjn) {
   const key = "t" + t.id;
   const meta = [esc(pjn?.[t.project_id] ?? "Inbox"), t.due ? V.fmtDue(t.due) : "", t.minutes ? `${t.minutes} min` : "", esc(t.place), t.energy ? `${esc(t.energy)} energy` : "", t.needs_human ? "asked by a bot" : ""].filter(Boolean).join(" · ");
@@ -214,6 +234,7 @@ async function sheetAct(btn) {
     r = await sb.rpc("owner_decide_proposal", note ? { p_id: id, p_approve: kind === "p-yes", p_note: note } : { p_id: id, p_approve: kind === "p-yes" });
   }
   else if (kind.startsWith("r-")) r = await sb.rpc("owner_review_task", { p_id: id, p_decision: kind === "r-yes" ? "approve" : "send_back", p_comment: c || null });
+  else if (kind === "t-done0") r = await sb.rpc("owner_complete_task", { p_id: id });
   else if (kind === "t-done") {
     const ans = document.getElementById("sh_a")?.value.trim();
     r = await sb.rpc("owner_complete_task", ans ? { p_id: id, p_answer: ans } : { p_id: id });
@@ -246,8 +267,14 @@ async function drawView() {
         : "This browser does not support phone notifications. On iPhone you need iOS 16.4 or newer, opened from the Home Screen icon.")
       : "";
     const pushOk = why === "";
+    // Requests from bots (needs-you items) have their own section, so Your tasks leaves them out.
+    let rq = owner ? await sb.from("tasks").select("id,title,details,asked_by,source_task,project_id,created_at").eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)").order("created_at") : { data: [] };
+    if (rq.error && owner) rq = await sb.from("tasks").select("id,title,details,source_task,project_id,created_at").eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)").order("created_at");
+    const reqs = rq.error ? [] : rq.data ?? [];
+    const srcIds = [...new Set(reqs.map((x) => x.source_task).filter(Boolean))];
+    const srcT = srcIds.length ? Object.fromEntries(((await sb.from("tasks").select("id,title,project_id").in("id", srcIds)).data ?? []).map((x) => [x.id, x])) : {};
     const needN = (t) => (t.needs_human ? 0 : 1);
-    const mine = (me.data ?? []).slice().sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : 0) || needN(a) - needN(b));
+    const mine = (me.data ?? []).filter((t) => !t.needs_human).slice().sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : 0) || needN(a) - needN(b));
     // Everything waiting on Robert goes under Decide: proposals, projects asking to join, records to confirm.
     const [jrq, bls] = owner && !DEMO ? await Promise.all([sb.rpc("owner_join_requests"), sb.from("bots").select("id,name,display_name,parent_bot")]) : [{}, {}];
     for (const k in JOINS) delete JOINS[k];
@@ -258,12 +285,13 @@ async function drawView() {
     const rnotes = await loadNotes(rvs.map((t) => t.id));
     const brief = (br.data ?? [])[0];
     main.innerHTML = `${brief ? `<button class="t brief" data-brief aria-expanded="false"><span class="mut">DAILY BRIEF · ${esc(brief.day)} · ${who(brief.bot)}</span><span class="bt">${esc(brief.body)}</span><span class="more2">Read more ▾</span></button>` : ""}
-      ${owner ? (!(pj.data ?? []).length && !dec.length && !rvs.length && !mine.length ? '<p class="mut">Nothing here yet. Open Bots and tap + Connect to add your first bot, or add a task on the Tasks screen.</p>' : !dec.length && !rvs.length ? '<p class="mut">Nothing needs you right now.</p>' : "") : io.data === false ? '<p class="mut">Sign in as the owner to see proposals.</p>' : '<p class="mut"><b>Could not load your approvals.</b> Reload the page; if it keeps happening, sign out and sign in again.</p>'}
+      ${owner ? (!(pj.data ?? []).length && !dec.length && !rvs.length && !mine.length && !reqs.length ? '<p class="mut">Nothing here yet. Open Bots and tap + Connect to add your first bot, or add a task on the Tasks screen.</p>' : !dec.length && !rvs.length && !reqs.length ? '<p class="mut">Nothing needs you right now.</p>' : "") : io.data === false ? '<p class="mut">Sign in as the owner to see proposals.</p>' : '<p class="mut"><b>Could not load your approvals.</b> Reload the page; if it keeps happening, sign out and sign in again.</p>'}
       ${(() => { const c = cs.error ? null : cs.data; if (!c?.exists || !(c.silent || c.stopped)) return ""; const w = { proposals: dec.filter((x) => x.k === "p").length, review: rvs.length, joins: dec.filter((x) => x.k === "j").length }, n = w.review + w.proposals + w.joins;   // the same lists as the sections below, so the numbers always agree
         const why = c.stopped ? (c.paused ? "is paused" : "was stopped by the usage limit") : c.silent_hours == null ? "has not connected yet" : `has been silent for ${Math.round(c.silent_hours)} hours`;
         return `<div class="t warnbox" role="status"><b>⚠ Your chief of staff ${why}.</b><div class="mut">${n ? `${n} thing${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} for you (${w.proposals ?? 0} to decide, ${w.review ?? 0} in review, ${w.joins ?? 0} asking to join). Alerts that come through it may not reach you, so check here.` : "Alerts that come through it may not reach you."}</div></div>`; })()}
       ${(() => { const al = ua.error ? [] : (ua.data ?? []).slice().sort((a, b) => (b.level === "block") - (a.level === "block")); return al.length ? `${heading("r", "⛔", "Bots needing attention", al.length, "bots")}${al.map((x) => `<div class="row2"><button class="rt" data-goto="bots/${esc(x.bot_id)}/usage"><b>${esc(x.display_name || x.name)}${x.level === "block" ? " is blocked" : ""}</b><small>${esc(x.text)} · ${ago(x.since)}</small></button></div>`).join("")}` : ""; })()}
       ${section("r", "⚑", "Decide", dec, "approvals", decRow)}
+      ${botReqs(reqs, srcT, pjn)}
       ${section("a", "▣", "In review", rvs, "approvals", (t) => reviewRow({ ...t, notes: rnotes[t.id] }, pjn))}
       ${section("b", "✓", "Your tasks", mine, "tasks", (t) => taskRow(t, pjn))}${mine.length ? "" : '<p class="mut quiet">Nothing is due today.</p>'}
       ${pushOk ? `<p><button id="push">Turn on phone notifications</button> <span class="mut" id="pushmsg"></span></p>` : ""}`;
