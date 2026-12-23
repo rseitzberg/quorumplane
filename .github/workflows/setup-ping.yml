@@ -63,8 +63,10 @@ jobs:
         if: ${{ inputs.send_test == 'true' && inputs.action != 'turn_off' }}
         run: |
           set -euo pipefail
+          # The link follows this repository's own Pages address (same value as before for the original repository).
+          APP="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/app/"
           code=$(curl -s -o /dev/null -w '%{http_code}' -m 20 -X POST "$HOOK_URL" \
             -H "Authorization: Bearer $HOOK_KEY" -H 'Content-Type: application/json' \
-            -d '{"event":"needs_you","message":"Something needs you in Quorumplane. (test)","link":"https://rseitzberg.github.io/quorumplane/app/"}')
+            -d "{\"event\":\"needs_you\",\"message\":\"Something needs you in Quorumplane. (test)\",\"link\":\"$APP\"}")
           echo "Test ping answered with HTTP $code"
           case "$code" in 2*) ;; *) exit 1;; esac
