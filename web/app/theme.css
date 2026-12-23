@@ -286,3 +286,13 @@ main button.yes,main .bar2 button{min-height:44px}
 .qdue{display:flex;flex-wrap:wrap;gap:.4rem;margin:.3rem 0}.dpick{margin:.2rem 0 0}.quiet{margin:.2rem .4rem}
 .hold{background:var(--chip);border-radius:var(--r);padding:.5rem .7rem;margin:.4rem 0;font-size:.9rem}.hold b{display:block}
 .grp2{margin:.3rem 0}main .bar{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;text-align:left;gap:.5rem;width:100%;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.55rem .7rem;min-height:52px;font:inherit;color:inherit;cursor:pointer}.bar .ask{display:block;color:var(--mute);font-size:.8rem}.bar .chev{color:var(--mute);font-size:.8rem}.grp2 .sub{margin:.25rem 0 .4rem .6rem;border-left:3px solid var(--line);padding-left:.5rem}.sheet button:disabled{opacity:.45;cursor:not-allowed}
+
+/* repeating tasks: choices in the task sheet, and the Undo message at the bottom */
+.chips{display:flex;flex-wrap:wrap;gap:.4rem;margin:.35rem 0}
+.sheet .chip,.sheet .dow{min-height:44px;border-radius:22px;padding:0 1rem;background:var(--card);border:1px solid var(--line);color:var(--ink);font-weight:600}
+.sheet .dow{min-width:44px;padding:0;border-radius:50%}
+.sheet .chip[aria-pressed=true],.sheet .dow[aria-pressed=true]{background:var(--go);border-color:var(--go);color:#fff}
+.rrow{display:flex;gap:.5rem;align-items:center;margin:.4rem 0}.rrow input{width:5rem}
+#repnext{background:var(--chip);border-radius:10px;padding:.55rem .75rem;margin:.4rem 0}
+.toast{position:fixed;left:.75rem;right:.75rem;bottom:calc(.75rem + env(safe-area-inset-bottom));z-index:60;display:flex;gap:1rem;align-items:center;justify-content:space-between;background:#12161c;color:#fff;border-radius:14px;padding:.85rem 1rem;box-shadow:0 6px 24px rgba(0,0,0,.3)}
+.toast button{min-height:44px;min-width:44px;background:none;border:0;color:#9db7ff;font-weight:700;font-size:1rem}

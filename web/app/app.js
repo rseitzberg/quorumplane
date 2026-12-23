@@ -197,7 +197,7 @@ function botReqs(reqs, srcT, pjn) {
 }
 function taskRow(t, pjn) {
   const key = "t" + t.id;
-  const meta = [esc(pjn?.[t.project_id] ?? "Inbox"), t.due ? V.fmtDue(t.due) : "", t.minutes ? `${t.minutes} min` : "", esc(t.place), t.energy ? `${esc(t.energy)} energy` : "", t.needs_human ? "asked by a bot" : ""].filter(Boolean).join(" · ");
+  const meta = [esc(pjn?.[t.project_id] ?? "Inbox"), t.due ? V.fmtDue(t.due) : "", t.repeat ? "↻ " + esc(V.repLabel(t)) : "", t.minutes ? `${t.minutes} min` : "", esc(t.place), t.energy ? `${esc(t.energy)} energy` : "", t.needs_human ? "asked by a bot" : ""].filter(Boolean).join(" · ");
   INFO[key] = { title: t.title, html: `<p class="mut">${meta}</p>${t.details ? `<div class="pre">${esc(t.details)}</div>` : ""}${t.needs_human && t.source_task ? '<label class="mut">Answer for the bot (optional)<textarea id="sh_a" rows="2" maxlength="2000"></textarea></label>' : ""}`, acts: `<div class="acts"><button data-go="tasks">Open in Tasks</button><button class="yes" data-act="t-done" data-id="${esc(t.id)}">Mark done</button></div>` };
   return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(t.title)}</b><small>${meta}</small></button>${infoBtn(key)}</div>`;
 }
@@ -253,7 +253,7 @@ async function drawView() {
     const [pp, rv, me, io, br, pj, ua, cs] = await Promise.all([
       sb.from("proposals").select("id,bot,title,body,kind,preview_url,status,created_at").eq("status", "pending").order("created_at", { ascending: false }),
       sb.from("tasks").select("id,title,details,done_test,claimed_by,project_id,updated_at").eq("status", "review").order("updated_at"),
-      sb.from("tasks").select("id,title,details,status,place,minutes,energy,needs_human,source_task,due,project_id").eq("level", "personal").not("status", "in", "(done,dropped,someday)").or(`due.lte.${V.ymd(0)},needs_human.eq.true`).order("due").limit(30),
+      sb.from("tasks").select("id,title,details,status,place,minutes,energy,needs_human,source_task,due,project_id,repeat").eq("level", "personal").not("status", "in", "(done,dropped,someday)").or(`due.lte.${V.ymd(0)},needs_human.eq.true`).order("due").limit(30),
       sb.rpc("is_owner"), sb.from("daily_briefs").select("day,bot,body").order("day", { ascending: false }).limit(1),
       sb.from("projects").select("id,name,private"), sb.rpc("owner_usage_alerts"), sb.rpc("owner_chief_status")]);
     const owner = DEMO || (!pp.error && io.data === true);
