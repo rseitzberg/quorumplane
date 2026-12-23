@@ -679,7 +679,8 @@ async function auth() {
     $("nav").innerHTML = ""; document.body.classList.add("signedout");
     $("main").innerHTML = `<div id="signin"><img src="icons/icon-192.png" alt="Quorumplane" width="96" height="96">
       <input id="e" type="email" placeholder="Email" autocomplete="username"><input id="p" type="password" placeholder="Password" autocomplete="current-password">
-      <button id="go">Sign in</button><p class="mut" id="msg"></p></div>`;
+      <button id="go">Sign in</button><p class="mut" id="msg"></p>
+      <p class="mut" style="font-size:.85rem">No account yet? The owner's login is made in your own Supabase project (Authentication, Users) and then marked as the owner. Steps: <a href="https://github.com/rseitzberg/quorumplane/blob/main/docs/SETUP.md" target="_blank" rel="noopener">docs/SETUP.md</a>.</p></div>`;
     $("go").onclick = async () => { const { error } = await sb.auth.signInWithPassword({ email: $("e").value, password: $("p").value });
       if (error) $("msg").textContent = error.message; else location.reload(); };
   }
