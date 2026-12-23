@@ -110,9 +110,10 @@ input[type=color]{padding:2px;width:3.2rem;min-height:40px;cursor:pointer}
 .warn{color:var(--warn);font-size:.85rem;font-weight:600}
 
 .demo-note{margin:0;padding:.35rem 1rem;background:var(--chip);color:var(--mute);font-size:.8rem;border-bottom:1px solid var(--line)}
-.bars{display:flex;gap:4px;align-items:flex-end;height:96px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.6rem .6rem .3rem}
-.bar{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;font-size:.65rem;color:var(--mute)}
-.bar i{display:block;width:100%;background:var(--go);border-radius:3px 3px 0 0;min-height:2px}
+.bars{display:flex;gap:4px;align-items:flex-end;height:116px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.6rem .6rem .3rem}
+.dbar{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;font-size:.65rem;color:var(--mute)}
+.dbar em{font-style:normal;font-size:.6rem;line-height:1.1}
+.dbar i{display:block;width:100%;background:var(--go);border-radius:3px 3px 0 0;min-height:2px}
 /* capability table (Bots screen): cards, readable on a phone */
 .cap summary{cursor:pointer;min-height:40px;display:flex;flex-wrap:wrap;align-items:center;gap:.4rem}
 .cap .row{border-top:1px solid var(--line);padding:.45rem 0;overflow-wrap:anywhere}
@@ -123,7 +124,7 @@ input[type=color]{padding:2px;width:3.2rem;min-height:40px;cursor:pointer}
 .badge.unsure,.badge.due,.badge.disputed{color:var(--warn);border-color:var(--warn)}
 .cap textarea{width:100%;min-height:7rem}
 .cap input[type=text]{width:100%}
-button:disabled,select:disabled,input:disabled,textarea:disabled{opacity:.6;cursor:not-allowed}
+button:disabled,select:disabled,input:disabled,textarea:disabled{opacity:.78;cursor:not-allowed}
 /* long names on a phone: wrap instead of widening the page */
 td,th{overflow-wrap:break-word}
 .tscroll{overflow-x:auto;max-width:100%}
@@ -301,3 +302,6 @@ main button.yes,main .bar2 button{min-height:44px}
 
 /* tap size: rules rows */
 #main details.t>summary,details.t>summary{min-height:44px;display:flex;align-items:center;flex-wrap:wrap;gap:.3rem}
+/* a shadow at the edge of a sideways-scrolling strip shows there is more to swipe to */
+.kb,.ptabs{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent);padding-right:30px}
+.foot #who{white-space:normal;overflow-wrap:anywhere}
