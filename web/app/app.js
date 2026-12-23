@@ -3,12 +3,10 @@
 // who is not signed in; "demo" is the separate public read-only demo and never offers sign-in.
 const CONF = window.QP ?? { mode: "app", defaultProject: "demo" };
 const DEMO = CONF.mode === "demo";
-const PROJECTS = {
-  demo: ["https://tjyhrwoqlwvnmgggckqd.supabase.co", "sb_publishable_z3DPw4_lxLtSmxI88DEfRg_1W7PUOvE"],
-  personal: ["https://grwryedteipeouqeiqho.supabase.co", "sb_publishable_JCP1FQexcjDoCGLp7g7vTA_2-jZoZqd"],
-};
+const PROJECTS = window.QP_PROJECTS ?? {};   // addresses and public keys live in web/projects.js
 const which = DEMO ? "demo" : (new URLSearchParams(location.search).get("project") ?? CONF.defaultProject);
-const [url, key] = PROJECTS[which] ?? PROJECTS.demo;
+const [url, key] = (Object.hasOwn(PROJECTS, which) && Array.isArray(PROJECTS[which]) ? PROJECTS[which] : PROJECTS.demo) ?? [];
+if (!DEMO && (!url || !key)) { document.getElementById("main").innerHTML = '<p class="mut" style="padding:1rem">This copy is not set up: web/projects.js is missing or has no address for this project.</p>'; throw new Error("no project address"); }
 // The public demo never contacts a database: it draws these same screens from sample data (demo-data.js).
 const sb = DEMO ? (await import("./demo-data.js")).demoClient() : window.supabase.createClient(url, key);
 const $ = (id) => document.getElementById(id);
@@ -182,11 +180,12 @@ const FLAG = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke
 // "Bots need you": what bots have asked of the owner. One request from a bot is a plain row; two or more fold under the bot's name.
 function botReqs(reqs, srcT, pjn) {
   if (!reqs.length) return "";
-  const first = (t) => String(t.details || t.title || "").split("\n")[0].trim() || String(t.title).replace(/^Needs you: /, "");
+  // The title the bot stored ("Needs you: Two decisions: ..."), without the prefix; the full text goes under it in the sheet, once.
+  const first = (t) => String(t.title ?? "").replace(/^Needs you:\s*/i, "").trim() || String(t.details ?? "").split("\n")[0].trim() || "A bot needs you";
   const row = (t) => {
     const s = t.source_task ? srcT[t.source_task] : null, key = "q" + t.id, asker = t.asked_by ? who(t.asked_by) : "A bot";
     const holds = s ? `Holds up: ${esc(s.title)}${pjn?.[s.project_id] ? " · " + esc(pjn[s.project_id]) : ""}` : `Not tied to a task${t.project_id && pjn?.[t.project_id] ? " · " + esc(pjn[t.project_id]) : ""}`;
-    INFO[key] = { title: asker + " asks", html: `<p><b>${esc(first(t))}</b></p><p class="mut">${asker} · ${ago(t.created_at)}</p>${String(t.details ?? "").includes("\n") ? `<div class="pre">${esc(t.details)}</div>` : ""}<div class="hold"><b>Holds up</b>${s ? `${esc(s.title)}${pjn?.[s.project_id] ? " · " + esc(pjn[s.project_id]) : ""} <span class="mut">(open task)</span>` : "Not tied to a task"}</div>
+    INFO[key] = { title: asker + " asks", html: `<p><b>${esc(first(t))}</b></p><p class="mut">${asker} · ${ago(t.created_at)}</p>${String(t.details ?? "").trim() && String(t.details).trim() !== first(t) ? `<div class="pre">${esc(t.details)}</div>` : ""}<div class="hold"><b>Holds up</b>${s ? `${esc(s.title)}${pjn?.[s.project_id] ? " · " + esc(pjn[s.project_id]) : ""} <span class="mut">(open task)</span>` : "Not tied to a task"}</div>
       <label class="mut">Your answer, in plain words<textarea id="sh_a" rows="3" maxlength="2000"></textarea></label>`,
       acts: `<div class="acts"><button data-act="t-done0" data-id="${esc(t.id)}">Done, nothing to add</button><button class="yes" data-act="t-done" data-id="${esc(t.id)}" data-needs="sh_a" disabled aria-disabled="true">Send answer</button></div><p class="mut" style="font-size:.8rem">Sending marks this done and lets the bot carry on. Nothing is approved by it.</p>` };
     return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(first(t))}</b><small>${t.asked_by ? who(t.asked_by) + " · " : ""}${holds}</small></button>${infoBtn(key)}</div>`;
@@ -284,8 +283,17 @@ async function drawView() {
     const section = (cls, ic, title, items, go, rowFn) => `${heading(cls, ic, title, items.length, go)}${items.slice(0, 3).map(rowFn).join("")}${items.length > 3 ? `<button class="more" data-go="${go}">See all ${items.length} ›</button>` : ""}`;
     const rnotes = await loadNotes(rvs.map((t) => t.id));
     const brief = (br.data ?? [])[0];
+    // First run: an empty project gets three steps with ticks instead of a bare "nothing here".
+    let firstRun = "";
+    if (owner && !DEMO && !(pj.data ?? []).length && !dec.length && !rvs.length && !mine.length && !reqs.length) {
+      const [nb, nt, nd] = await Promise.all([sb.from("bots").select("id", { count: "exact", head: true }), sb.from("tasks").select("id", { count: "exact", head: true }), sb.from("tasks").select("id", { count: "exact", head: true }).eq("status", "done")]);
+      const st = [[(nb.count ?? 0) > 0, "Connect a bot", "Tap Connect and follow the steps for the AI you use. It appears under Bots the first time it connects.", `<button class="yes" data-connect>Connect a bot</button>`],
+        [(nt.count ?? 0) > 0, "Add a task", "Open Tasks and type one in the box at the bottom. Pick a project later; it waits in your Inbox.", `<button data-go="tasks">Open Tasks</button>`],
+        [(nd.count ?? 0) > 0, "Approve or finish something", "When a bot asks, or finishes work, it shows up here under Today. Tap it to answer or approve.", ""]];
+      firstRun = `<div class="t" id="firstrun"><b>Getting started</b><div class="mut">Three steps. Each gets a tick when it is done, and this card goes away once you have projects.</div>${st.map(([ok, t, d, b], i) => `<div class="step"><span class="tick ${ok ? "on" : ""}" aria-hidden="true">${ok ? "✓" : i + 1}</span><div><b>${t}</b>${ok ? ' <span class="mut">done</span>' : ""}<div class="mut">${d}</div>${ok ? "" : b}</div></div>`).join("")}</div>`;
+    }
     main.innerHTML = `${brief ? `<button class="t brief" data-brief aria-expanded="false"><span class="mut">DAILY BRIEF · ${esc(brief.day)} · ${who(brief.bot)}</span><span class="bt">${esc(brief.body)}</span><span class="more2">Read more ▾</span></button>` : ""}
-      ${owner ? (!(pj.data ?? []).length && !dec.length && !rvs.length && !mine.length && !reqs.length ? '<p class="mut">Nothing here yet. Open Bots and tap + Connect to add your first bot, or add a task on the Tasks screen.</p>' : !dec.length && !rvs.length && !reqs.length ? '<p class="mut">Nothing needs you right now.</p>' : "") : io.data === false ? '<p class="mut">Sign in as the owner to see proposals.</p>' : '<p class="mut"><b>Could not load your approvals.</b> Reload the page; if it keeps happening, sign out and sign in again.</p>'}
+      ${owner ? (!(pj.data ?? []).length && !dec.length && !rvs.length && !mine.length && !reqs.length ? firstRun : !dec.length && !rvs.length && !reqs.length ? '<p class="mut">Nothing needs you right now.</p>' : "") : io.data === false ? '<p class="mut">Sign in as the owner to see proposals.</p>' : '<p class="mut"><b>Could not load your approvals.</b> Reload the page; if it keeps happening, sign out and sign in again.</p>'}
       ${(() => { const c = cs.error ? null : cs.data; if (!c?.exists || !(c.silent || c.stopped)) return ""; const w = { proposals: dec.filter((x) => x.k === "p").length, review: rvs.length, joins: dec.filter((x) => x.k === "j").length }, n = w.review + w.proposals + w.joins;   // the same lists as the sections below, so the numbers always agree
         const why = c.stopped ? (c.paused ? "is paused" : "was stopped by the usage limit") : c.silent_hours == null ? "has not connected yet" : `has been silent for ${Math.round(c.silent_hours)} hours`;
         return `<div class="t warnbox" role="status"><b>⚠ Your chief of staff ${why}.</b><div class="mut">${n ? `${n} thing${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} for you (${w.proposals ?? 0} to decide, ${w.review ?? 0} in review, ${w.joins ?? 0} asking to join). Alerts that come through it may not reach you, so check here.` : "Alerts that come through it may not reach you."}</div></div>`; })()}

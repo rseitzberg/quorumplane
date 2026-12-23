@@ -83,6 +83,37 @@ async function usageTick(): Promise<Response> {
   return json({ sent });
 }
 
+// Waking Claude projects: a scheduled database job calls POST .../mcp/wake-tick every 2 minutes. It needs no login
+// because it can only send wakes the database says are due (grouped, capped, only for waiting work), so a stranger
+// calling it changes nothing. The fire URL and token come from the database for one call and are never logged,
+// returned or sent anywhere except the Claude task's own fire address.
+const WAKE_URL_RE = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/[A-Za-z0-9_]{6,100}\/fire$/;
+const WAKE_TEXT = "There is waiting work in Quorumplane.";
+async function wakeTick(): Promise<Response> {
+  let sent = 0;
+  try {
+    const due = await rpc("wake_claim", { p_limit: 5 });
+    if (due.ok && Array.isArray(due.data)) {
+      for (const w of due.data as Json[]) {
+        let status = 0; let ok = false;
+        try {
+          if (!WAKE_URL_RE.test(String(w.url))) throw new Error("bad url");
+          const r = await fetch(String(w.url), {
+            method: "POST", signal: AbortSignal.timeout(15000),
+            headers: { Authorization: `Bearer ${String(w.token)}`, "anthropic-beta": "experimental-cc-routine-2026-04-01",
+                       "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
+            body: JSON.stringify({ text: WAKE_TEXT }),
+          });
+          status = r.status; ok = r.ok; await r.body?.cancel();
+        } catch { /* recorded below as a failed fire */ }
+        await rpc("wake_result", { p_log: w.log_id, p_status: status, p_ok: ok });
+        if (ok) sent++;
+      }
+    }
+  } catch { /* the next tick tries again */ }
+  return json({ sent });
+}
+
 async function sweep(): Promise<Response> {
   if (!PING_URL || !PING_KEY) return json({ sent: 0 });
   const due = await rpc("overdue_unpinged", { p_limit: 5 });
@@ -523,7 +554,6 @@ async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, b
   if (!out.ok) {
     const e = out.data as { message?: string };
     const code = e?.message ?? "error";
-    await rpc("log_refusal", { p_bot: bot, p_tool: tool.name, p_code: code }).catch(() => null);
     return refused(id, friendly(code));
   }
   if (tool.name === "propose_rule" && (out.data as Json)?.status === "pending") await notifyOwner({ kind: "approval", title: "A rule change was proposed" });
@@ -586,6 +616,8 @@ async function usageRecord(bot: string, tool: string, args: Json, res: unknown, 
     const refused = !!r?.isError, text = r?.content?.[0]?.text ?? "";
     const add = refused ? [0, 0, 0] : (ADDS[tool] ?? [0, 0, 0]);
     const { as: _as, ...rest } = args;
+    // every refusal, whichever check made it, is kept with its tool and code (never the arguments), so it can be explained later
+    if (refused) { const code = /^refused: ([a-z0-9_]{1,60})/.exec(text)?.[1] ?? "unknown"; await rpc("log_refusal", { p_bot: bot, p_tool: tool, p_code: code }).catch(() => null); }
     const out = await rpc("usage_record", { p_bot: bot, p_tool: tool, p_mode: tool === "list_actions" ? "read" : mode(tool), p_refused: refused, p_in: bytesIn, p_out: text.length,
       p_tasks: add[0], p_notes: add[1], p_entries: add[2], p_finished: !refused && tool === "set_status" && (args.to === "review" || args.to === "done") ? 1 : 0,
       p_claim: !refused && tool === "claim_task" ? 1 : 0, p_release: !refused && tool === "release_task" ? 1 : 0,
@@ -629,7 +661,7 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
       if (connRole === "observer" || (bot !== conn && await roleOf(bot) === "observer")) {
         const wanted = p.name === "read_action" || p.name === "change_action" ? String(args.action ?? "") : String(p.name);
         const okTool = p.name === "list_actions" || p.name === "read_action" ? (p.name === "list_actions" || OBSERVER_TOOLS.has(wanted)) : (p.name !== "change_action" && OBSERVER_TOOLS.has(wanted));
-        if (!okTool) { await rpc("log_refusal", { p_bot: bot, p_tool: wanted, p_code: "observer_read_only" }); return refused(id, "observer_read_only"); }
+        if (!okTool) return refused(id, "observer_read_only");
         if (connRole === "observer" && (args.as !== undefined || innerArgs.as !== undefined)) return refused(id, "observer_read_only");
         const lg = await rpc("observer_log", { p_bot: bot, p_tool: wanted });
         if (lg.data !== true) return refused(id, "observer_rate_limited");
@@ -678,6 +710,7 @@ Deno.serve(async (req) => {
   }
   if (req.method === "POST" && path.endsWith("/sweep")) return await sweep();
   if (req.method === "POST" && path.endsWith("/usage-tick")) return await usageTick();
+  if (req.method === "POST" && path.endsWith("/wake-tick")) return await wakeTick();
   if (req.method !== "POST") return new Response("POST only", { status: 405 });
   const auth = req.headers.get("authorization") ?? "";
   const token = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : "";

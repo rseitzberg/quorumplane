@@ -192,6 +192,13 @@ function demoRpc(D, fn, a) {
   const evFor = (pred) => D.events.filter(pred).slice().reverse().map((e) => ({ id: e.id, at: e.at, actor: e.actor, kind: e.kind, task_id: null, task_title: e.payload?.title ?? null, payload: e.payload }));
   const page = (evs, before) => { const l = evs.filter((e) => before == null || e.id < before).slice(0, 30); return ok({ events: l, next_before: l.length === 30 ? l[l.length - 1].id : null }); };
   switch (fn) {
+    case "owner_bot_notes": {   // a bot's own scratch pad (sample notes for the demo)
+      const nm = (D.bots.find((x) => x.id === a.p_id) ?? {}).name ?? "Quill";
+      return ok([{ key: "style-notes", version: 4, updated_at: at(-1), content: `Voice for ${nm}: short sentences, no exclamation marks.\nAlways name the launch date in the first line.` },
+        { key: "open-questions", version: 2, updated_at: at(-3), content: "Does single sign-on ship in 2.0? Ask Robert before the announcement.\nLogo files are still with design." },
+        { key: "routine", version: 7, updated_at: at(-6), content: "1. Read my brief.\n2. Claim one task.\n3. Leave a note before stopping." }]);
+    }
+    case "owner_wake_status": return ok(a.p_bot === "b-quill" ? { configured: true, enabled: true, daily_cap: 3, queued: false, last_wake_at: at(-3), last_status: 200, empty_in_a_row: 0, wakes_24h: 1 } : { configured: false });
     case "owner_projects_list": return ok(D.projects.map((p) => { const ts = D.tasks.filter((t) => t.project_id === p.id && t.level === "project");
       return { id: p.id, name: p.name, area: p.name.split(" - ")[0], state: p.state, private: false, last_touched: at(0), created_at: at(-30), open_tasks: ts.filter(open).length, in_review: ts.filter((t) => t.status === "review").length,
         blocked: ts.filter((t) => t.status === "blocked").length, done_this_week: ts.filter((t) => t.status === "done" && new Date(t.completed_at) > Date.now() - 7 * DAY).length,

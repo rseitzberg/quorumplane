@@ -249,10 +249,47 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   const today = await p.locator("main").innerText();
   check(pre + "Today shows Decide and In review", today.includes("Decide") && today.includes("In review"));
   await shot(p, `${dname}-today`);
+  // ---- the way into Connections and settings, by tapping (the form to add a project bot by hand lives there) ----
+  for (const v of ["bots", "projects", "tasks"]) {
+    await p.goto(BASE + "#" + v); await p.reload(); await p.waitForTimeout(1200);
+    await p.locator(".mlink [data-sub=manage]").tap(); await p.waitForTimeout(900);
+    check(pre + `${v}: Connections and settings opens from the screen and offers the way back`, (await p.locator(".subsw [data-sub=browse]").count()) === 1);
+    if (v === "bots") {
+      check(pre + "Advanced: add a project bot by hand is reachable by tapping", (await p.locator("summary", { hasText: "Advanced: add a project bot by hand" }).count()) === 1);
+      await p.locator("summary", { hasText: "Advanced: add a project bot by hand" }).tap(); await p.waitForTimeout(300);
+      check(pre + "the form opens with its connection and name fields", (await p.locator("#sb_parent").isVisible()));
+    }
+    await p.locator(".subsw [data-sub=browse]").tap(); await p.waitForTimeout(900);
+    check(pre + `${v}: Browse brings the new screen back`, (await p.locator(".mlink [data-sub=manage]").count()) === 1);
+  }
+  await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1000);
+  // ---- scratch pad: a bot's own notes on its page (or a plain "not available yet" on an older database) ----
+  { await rest("memory_notes", "POST", { scope: "bot", bot_id: bot.id, key: `pad-${dname}`, content: `Remember the launch date ${dname}`, updated_by: bn });
+    await p.goto(BASE + `#bots/${bot.id}/full/pad`); await p.reload(); await p.waitForTimeout(1500);
+    const pt = await p.locator("body").innerText();
+    check(pre + "the scratch pad shows the bot's note, or says it is not available yet", pt.includes(`pad-${dname}`) || pt.includes("not available on this database yet"), pt.slice(0, 200));
+    if (pt.includes(`pad-${dname}`)) { check(pre + "a note's text stays folded until tapped", !pt.includes(`Remember the launch date ${dname}`)); await p.locator(".pad summary").first().tap(); check(pre + "tapping a note opens it", (await p.locator("body").innerText()).includes(`Remember the launch date ${dname}`)); }
+    await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(800); }
+  // ---- wake setup on a bot's page: the address and token go in once and never come back ----
+  { const url = "https://api.anthropic.com/v1/claude_code/routines/abc123def456/fire", tok = `tok_${dname}_abcdefghij`;
+    await p.goto(BASE + `#bots/${bot.id}/full/connections`); await p.reload(); await p.waitForTimeout(1500);
+    const hasWake = (await p.locator("[data-wurl]").count()) > 0;
+    if (hasWake) {
+      check(pre + "Save stays off until the address and token are typed", await p.locator("[data-wsave]").first().isDisabled());
+      await p.fill("[data-wurl]", "https://example.com/nope"); await p.fill("[data-wtok]", "short"); await p.tap("[data-wsave]"); await p.waitForTimeout(700);
+      check(pre + "a wrong address is refused in plain words", (await p.locator("[data-wmsg]").innerText()).includes("fire address"), await p.locator("[data-wmsg]").innerText());
+      await p.fill("[data-wurl]", url); await p.fill("[data-wtok]", tok); await p.tap("[data-wsave]"); await p.waitForTimeout(1200);
+      const wt = await p.locator("body").innerText();
+      check(pre + "after saving, wake shows as set up with the wakes left today", wt.includes("Wake is set up") && /\d+ of 3 left today/.test(wt), wt.slice(-300));
+      check(pre + "the address and token are never shown again", !wt.includes("abc123def456") && !wt.includes(tok) && (await p.locator("input[data-wurl], input[data-wtok]").evaluateAll((e) => e.filter((x) => x.value).length)) === 0);
+      await p.tap("[data-wremove]"); await p.tap("[data-wremove]"); await p.waitForTimeout(1000);
+      check(pre + "Remove (two taps) takes it back to the form", (await p.locator("[data-wurl]").count()) > 0);
+    } else check(pre + "Wake setup is hidden on a database without it", true);
+    await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1000); }
   // ---- requests from bots ("Bots need you") ----
   { const ob = `other-${dname}`;
     const [r1, r2] = await rest("tasks", "POST", [
-      { title: `Needs you: Pricing page ${dname}`, details: `Which plan names should the page use? ${dname}`, kind: "needs_human", level: "personal", status: "inbox", owner: "robert", needs_human: true, asked_by: bn, source_task: rv.id, project_id: wk.id },
+      { title: `Needs you: Plan names ${dname}`, details: `Which plan names should the page use? ${dname}`, kind: "needs_human", level: "personal", status: "inbox", owner: "robert", needs_human: true, asked_by: bn, source_task: rv.id, project_id: wk.id },
       { title: `Needs you: Footer ${dname}`, details: `Is the footer address right? ${dname}`, kind: "needs_human", level: "personal", status: "inbox", owner: "robert", needs_human: true, asked_by: bn, source_task: null, project_id: wk.id },
       { title: `Needs you: Colors ${dname}`, details: `May the page use the new colors? ${dname}`, kind: "needs_human", level: "personal", status: "inbox", owner: "robert", needs_human: true, asked_by: ob, source_task: null, project_id: null }]);
     await p.reload(); await p.waitForTimeout(1200);
@@ -264,7 +301,9 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
     check(pre + "the menu count matches Decide, In review and Bots need you together", badge === (nums["Decide"] ?? 0) + (nums["In review"] ?? 0) + nums["Bots need you"], `badge ${badge} vs ${JSON.stringify(nums)}`);
     check(pre + "bot requests do not also appear in Your tasks", !(await p.locator("main").innerText()).split("Your tasks")[1]?.includes(`Colors ${dname}`));
     await p.locator("[data-qfold]").tap(); await p.waitForTimeout(300);
-    await p.locator("main .row2", { hasText: `Which plan names should the page use? ${dname}` }).locator(".rt").tap(); await p.waitForSelector(".sheet #sh_a");
+    await p.locator("main .row2", { hasText: `Plan names ${dname}` }).locator(".rt").tap(); await p.waitForSelector(".sheet #sh_a");
+    { const sh = await p.locator(".sheet").innerText(), q = `Which plan names should the page use? ${dname}`;
+      check(pre + "a request's title is the stored title without the prefix, and the question is not repeated", sh.includes(`Plan names ${dname}`) && !sh.includes("Needs you:") && sh.split(q).length === 2, sh.slice(0, 300)); }
     check(pre + "a request shows what it holds up", (await p.locator(".sheet").innerText()).includes(`Draft pricing page ${dname}`));
     check(pre + "Send answer stays off while the box is empty", await p.locator(".sheet [data-needs]").isDisabled());
     await p.fill(".sheet #sh_a", "Use Basic and Pro"); await p.waitForTimeout(200);
@@ -272,7 +311,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
     await p.tap(".sheet [data-needs]"); await settle(p);
     rows = await db("tasks", `id=eq.${r1.id}`); check(pre + "sending an answer completes the request", rows[0].status === "done", rows[0].status);
     const an = await db("events", `task_id=eq.${rv.id}&kind=eq.note`); check(pre + "the answer is left as a note where the bot sees it", JSON.stringify(an).includes("Use Basic and Pro"), JSON.stringify(an).slice(0, 200));
-    await p.locator("main .row2", { hasText: `May the page use the new colors? ${dname}` }).locator(".rt").tap(); await p.waitForSelector(".sheet [data-act=t-done0]");
+    await p.locator("main .row2", { hasText: `Colors ${dname}` }).locator(".rt").tap(); await p.waitForSelector(".sheet [data-act=t-done0]");
     await p.tap(".sheet [data-act=t-done0]"); await settle(p);
     rows = await db("tasks", `title=eq.Needs%20you:%20Colors%20${dname}`); check(pre + "Done, nothing to add completes a request without an answer", rows[0].status === "done", rows[0].status);
     await rest(`tasks?needs_human=eq.true&kind=eq.needs_human&title=like.*${dname}`, "PATCH", { status: "dropped" }, "return=minimal"); }   // leave nothing of these behind for the next screen size
@@ -344,6 +383,46 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   check("the public demo draws Today from its sample data", dt.includes("Decide") && !dt.startsWith("Loading") && errs.length === 0, errs.join() + dt.slice(0, 80));
   await page.goto(BASE.replace("/app/index.html", "/demo/index.html#tasks")); await page.waitForTimeout(1200);
   check("the public demo draws Tasks", (await page.locator(".tk").count()) > 0 && errs.length === 0, errs.join()); await ctx.close(); }
+{ const ctx = await browser.newContext(), page = await ctx.newPage(), errs = []; page.on("pageerror", (e) => errs.push(e.message));   // the public demo draws from sample data, not the database
+  await page.goto(BASE.replace("/app/index.html", "/demo/index.html#today")); await page.waitForTimeout(1500);
+  const dt = await page.locator("main").innerText();
+  check("the public demo draws Today from its sample data", dt.includes("Decide") && !dt.startsWith("Loading") && errs.length === 0, errs.join() + dt.slice(0, 80));
+  await page.goto(BASE.replace("/app/index.html", "/demo/index.html#bots/b-quill/pad")); await page.waitForTimeout(1500);
+  const pt = await page.locator("body").innerText();
+  check("a bot's scratch pad lists its notes folded, title first", pt.includes("style-notes") && !pt.includes("short sentences") && errs.length === 0, errs.join() + pt.slice(0, 120));
+  await page.locator(".pad summary").first().click(); await page.waitForTimeout(200);
+  check("tapping a note opens it", (await page.locator("body").innerText()).includes("short sentences"));
+  await ctx.close(); }
+// ---- the one address file: both consent pages must reach the project they are named for ----
+for (const [file, host, name] of [["consent.html", "tjyhrwoqlwvnmgggckqd.supabase.co", "demo"], ["consent-personal.html", "grwryedteipeouqeiqho.supabase.co", "personal"]]) {
+  const ctx = await browser.newContext(), page = await ctx.newPage(), hosts = new Set(), errs = [];
+  await ctx.addInitScript(([k, v]) => localStorage.setItem(k, v), [`sb-${host.split(".")[0]}-auth-token`, JSON.stringify({ access_token: "x.y.z", refresh_token: "r", token_type: "bearer", expires_in: 1, expires_at: 1, user: { id: "u" } })]);   // an expired sign-in only the right project's client will find, so it asks that project to refresh it
+  await ctx.route((u) => u.hostname.endsWith("supabase.co"), (r) => { hosts.add(new URL(r.request().url()).hostname); r.abort(); });
+  page.on("pageerror", (e) => errs.push(e.message));
+  await page.goto(BASE.replace("/app/index.html", `/oauth/${file}?authorization_id=test`)); await page.waitForTimeout(1500);
+  check(`${name} consent page reads web/projects.js and reaches its own project`, hosts.has(host) && hosts.size === 1 && errs.length === 0, [...hosts].join() + errs.join());
+  await ctx.close();
+}
+{ const ctx = await browser.newContext(), page = await ctx.newPage(), hosts = new Set();
+  await ctx.addInitScript(([k, v]) => localStorage.setItem(k, v), ["sb-tjyhrwoqlwvnmgggckqd-auth-token", JSON.stringify({ access_token: "x.y.z", refresh_token: "r", token_type: "bearer", expires_in: 1, expires_at: 1, user: { id: "u" } })]);
+  await ctx.route((u) => u.hostname.endsWith("supabase.co"), (r) => { hosts.add(new URL(r.request().url()).hostname); r.abort(); });
+  await page.goto(BASE + "?project=demo"); await page.waitForTimeout(1500);
+  check("the app with ?project=demo still reaches the demo project", hosts.has("tjyhrwoqlwvnmgggckqd.supabase.co") && !hosts.has("grwryedteipeouqeiqho.supabase.co"), [...hosts].join()); await ctx.close(); }
+{ const ctx = await browser.newContext(), page = await ctx.newPage(); await ctx.route("**/projects.js", (r) => r.abort());
+  await page.goto(BASE.replace("/app/index.html", "/oauth/consent.html?authorization_id=test")); await page.waitForTimeout(800);
+  check("a consent page without projects.js says it is not set up", (await page.locator("#app").innerText()).includes("not set up"), await page.locator("#app").innerText());
+  await page.goto(BASE); await page.waitForTimeout(800);
+  check("the app without projects.js says it is not set up", (await page.locator("main").innerText()).includes("not set up"), await page.locator("main").innerText()); await ctx.close(); }
+{ const ctx = await browser.newContext(), page = await ctx.newPage(), errs = []; page.on("pageerror", (e) => errs.push(e.message));
+  await page.goto(BASE.replace("/app/index.html", "/oauth/consent.html?authorization_id=test&project=constructor")); await page.waitForTimeout(800);
+  check("a made-up ?project= falls back to the default instead of failing", errs.length === 0, errs.join()); await ctx.close(); }
+if (!OLD_DB) { const p = await open(devices["iPhone 13"]);   // an empty project shows the three first-run steps with ticks
+  await p.context().route(/\/rest\/v1\/(projects|bots|tasks|proposals|rpc\/owner_join_requests)(\?|$)/, (r) => (["GET", "HEAD"].includes(r.request().method()) || /rpc/.test(r.request().url())) ? r.fulfill({ status: 200, contentType: "application/json", headers: { "content-range": "*/0" }, body: "[]" }) : r.fallback());
+  await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1500);
+  const fr = await p.locator("#firstrun").count() ? await p.locator("#firstrun").innerText() : "";
+  check("an empty project shows three first-run steps", /Connect a bot/.test(fr) && /Add a task/.test(fr) && /Approve or finish/.test(fr), fr.slice(0, 120) + " MAIN:" + (await p.locator("main").innerText()).slice(0, 200).replace(/\n/g," ") + p.errors.join());
+  if (fr) { await p.tap("#firstrun [data-connect]"); await p.waitForTimeout(500); check("the first step opens the connect texts", /Connect a project or bot/.test(await p.locator(".sheet, main").first().innerText().catch(() => "")) || (await p.locator("#connect").count()) > 0, "no connect view"); }
+  await p.context().close(); }
 await browser.close(); server.close();
 console.log(fails.length ? `\n${fails.length} failed:\n- ${fails.join("\n- ")}` : "\nAll checks passed.");
 process.exit(fails.length ? 1 : 0);

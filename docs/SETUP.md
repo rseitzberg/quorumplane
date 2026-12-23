@@ -96,8 +96,8 @@ node scripts/test-mcp.mjs
 ## The screen
 
 Before you start: the app is not yet set up for a second owner. The two project addresses and their public keys are written
-in `web/app/app.js` (the `PROJECTS` list near the top; also in `web/oauth/consent.html` and `consent-personal.html`) and point at
-the maintainer's demo and personal projects. To use your own project, replace those two entries with your project's address
+in one file, `web/projects.js` (the app, the demo and both consent pages read it), and point at the maintainer's demo and
+personal projects. To use your own project, replace those two entries with your project's address
 and publishable key, host the `web/` folder (for example with GitHub Pages), and create your login in Supabase
 (Authentication, Users) and mark it as the owner (the `owners` table). There is no single guide for this path yet.
 

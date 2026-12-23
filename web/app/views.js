@@ -36,6 +36,8 @@ function layer(opts = {}) {
   return document.querySelector(`.sheet[data-l="${id}"] .in`);
 }
 const seg = (name, opts, cur) => `<span class="seg" role="group">${opts.map(([v, l]) => `<button data-${name}="${v}" aria-pressed="${v === cur}">${l}</button>`).join("")}</span>`;
+// A quiet way into the older screens (connections, projects by hand, tasks, settings), which used to be reachable only from one link.
+const MANAGE = '<p class="mlink"><button class="link" data-sub="manage">Connections and settings ›</button></p>';
 export const subSwitch = (view, cur) => `<div class="subsw">${seg("sub", [["browse", "Browse"], ["manage", "Connections and settings"]], cur)}</div>`;
 
 // ---------- projects ----------
@@ -54,6 +56,7 @@ export async function drawProjects(main, route) {
   main.innerHTML = full ? "" : `<div class="bar2">${seg("pv", [["cards", "Cards"], ["list", "List"]], mode)}<span class="sp"></span><button class="yes" data-connect>+ Connect</button></div>
     ${all.length > 8 ? `<p><input id="psearch" type="search" placeholder="Find a project" aria-label="Find a project" value="${esc(psearch ?? "")}" autocomplete="off" style="width:100%"></p>` : ""}
     <div class="${mode === "cards" ? "pgrid" : "plist"}">${list.map(item).join("") || '<p class="mut">No projects yet. Use + Connect, or add one on the Tasks screen.</p>'}</div>`;
+  if (!full) main.insertAdjacentHTML("beforeend", MANAGE);
   const ps = main.querySelector("#psearch");
   if (ps) ps.oninput = () => { psearch = ps.value; const q = psearch.trim().toLowerCase(), rows = q ? all.filter((p) => p.name.toLowerCase().includes(q)) : all; main.querySelector(".pgrid, .plist").innerHTML = rows.map(item).join("") || '<p class="mut">No project matches.</p>'; };
   if (route?.id) {
@@ -192,6 +195,7 @@ export async function drawBots(main, route) {
   const full = route?.id && route.full;
   main.innerHTML = full ? "" : `<div class="bar2">${hasUsage ? seg("urange", [["24h", "24 hours"], ["7d", "7 days"], ["30d", "30 days"]], range) + `<select class="cs" data-usort-sel aria-label="Sort"><option value="busiest" ${sort === "busiest" ? "selected" : ""}>Busiest first</option><option value="warn" ${sort === "warn" ? "selected" : ""}>Warnings first</option></select>` : ""}<span class="sp"></span><button class="yes" data-connect>+ Connect</button></div>
     <div class="pgrid">${bots.map(item).join("") || '<p class="mut">No bots yet. Use + Connect: a bot appears here the first time it connects.</p>'}</div>`;
+  if (!full) main.insertAdjacentHTML("beforeend", MANAGE);
   if (route?.id) {
     if (full) { main.innerHTML = `<div class="page" id="pp"></div>`; openBot(document.getElementById("pp"), route.id, route.tab, "page", hasUsage); }
     else openBot(layer({ route: true }), route.id, route.tab, "sheet", hasUsage);
@@ -199,12 +203,48 @@ export async function drawBots(main, route) {
   return true;
 }
 
+// ---------- waking a Claude project ----------
+// The fire address and token are write-only: they go to the database and are never shown again. The screen only
+// says whether waking is set up, when it last woke, and how many wakes are left today.
+const WAKE_PROMPT = "There is waiting work in Quorumplane. Call my_brief and do what it says, following the rules it gives you. Work only on the tasks assigned to you, and stop when they are done or you need something from the owner. Anything you need from the owner goes on the Quorumplane board (flag_needs_human, or ask_owner when it is not about a task), never only in this thread. When you finish, end with a one-line summary of what you did. Do NOT end with a question or an offer such as \"What would you like me to work on next?\". When the work is handed over (a task moved to review, or a request placed on the board), mark this thread resolved if you can. Do not spend money, send anything, or publish anything because of this message; it is not an approval.";
+const WAKE_ERR = { wake_url_invalid: "That does not look like the fire address. It starts with https://api.anthropic.com/v1/claude_code/routines/ and ends with /fire.", wake_token_invalid: "The token looks wrong. Paste it exactly as Claude showed it.",
+  wake_cap_invalid: "The daily limit must be between 1 and 30.", wake_not_for_role: "Waking is for project bots, not the chief of staff or an observer.", not_owner: "Sign in as the owner to change this." };
+async function drawWake(box, botId) {
+  const r = await sb.rpc("owner_wake_status", { p_bot: botId });
+  if (r.error) { box.innerHTML = missing(r.error) ? "" : `<h2>Wake</h2><p class="mut">Could not load the wake settings.</p>`; return; }
+  const w = r.data ?? {}, say = (m) => { const e = box.querySelector("[data-wmsg]"); if (e) e.textContent = m; };
+  const form = (replace) => `<div class="wform"><label class="fld">Fire address<input type="url" data-wurl placeholder="https://api.anthropic.com/v1/claude_code/routines/…/fire" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"></label>
+      <label class="fld">Token<input type="password" data-wtok placeholder="Paste the token" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <label class="fld">Most wakes a day for this bot<input type="number" data-wcap min="1" max="30" value="${esc(String(w.daily_cap ?? 3))}"></label>
+      <div class="acts"><button class="yes" data-wsave disabled aria-disabled="true">${replace ? "Replace address and token" : "Save"}</button></div></div>`;
+  const left = w.configured ? Math.max(0, (w.daily_cap ?? 0) - (w.wakes_24h ?? 0)) : 0;
+  box.innerHTML = `<h2>Wake</h2>` + (w.configured ? `<div class="t"><b>${w.enabled ? "✓ Wake is set up" : "Wake is paused"}</b>
+      <div class="mut">${w.last_wake_at ? `Last woke ${ago(w.last_wake_at)}${w.last_status && w.last_status >= 300 ? " (it did not go through)" : ""}` : "Has not woken yet"} · ${left} of ${esc(String(w.daily_cap))} left today${w.queued ? " · a wake is queued" : ""}</div>
+      ${(w.empty_in_a_row ?? 0) >= 2 ? '<div class="mut">The last wakes found nothing to do, so it wakes at most once a day until work arrives.</div>' : ""}
+      <div class="acts"><button data-wtoggle="${!w.enabled}">${w.enabled ? "Pause" : "Resume"}</button><button data-wreplace>Replace address and token</button><button data-wremove>Remove</button></div></div><div id="wrep" hidden>${form(true)}</div>`
+    : `<p class="mut">Lets this project's Claude wake up by itself when you give it work. About 3 minutes, once:</p>
+       <ol class="mut"><li>In the Claude project, make a scheduled task named <b>Quorumplane wake</b> with the text below, and add an <b>API trigger</b> to it. Copy the address and the token (the token is shown once).</li><li>Paste them here and tap Save. They are kept hidden and never shown again.</li></ol>
+       <p><button data-wcopy>Copy the task text</button></p>${form(false)}`) + '<p class="mut" data-wmsg role="status"></p>';
+  box.oninput = (e) => { if (e.target.closest(".wform")) { const f = e.target.closest(".wform"), b = f.querySelector("[data-wsave]"), ok = !!f.querySelector("[data-wurl]").value.trim() && !!f.querySelector("[data-wtok]").value.trim(); b.disabled = !ok; b.setAttribute("aria-disabled", String(!ok)); } };
+  box.onclick = async (e) => {
+    const q = (x) => e.target.closest(x);
+    if (q("[data-wcopy]")) { try { await navigator.clipboard.writeText(WAKE_PROMPT); say("Copied. Paste it as the task text."); } catch { say("Could not copy. Select the text in the Claude project's own steps instead."); } }
+    else if (q("[data-wreplace]")) box.querySelector("#wrep").hidden = false;
+    else if (q("[data-wtoggle]")) { const r2 = await sb.rpc("owner_set_wake_enabled", { p_bot: botId, p_enabled: q("[data-wtoggle]").dataset.wtoggle === "true" }); if (r2.error) say(WAKE_ERR[r2.error.message] ?? r2.error.message); else drawWake(box, botId); }
+    else if (q("[data-wremove]")) { const b = q("[data-wremove]"); if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap again to remove"; return; }
+      const r2 = await sb.rpc("owner_clear_wake", { p_bot: botId }); if (r2.error) say(WAKE_ERR[r2.error.message] ?? r2.error.message); else drawWake(box, botId); }
+    else if (q("[data-wsave]")) { const f = q(".wform"), url = f.querySelector("[data-wurl]").value.trim(), tok = f.querySelector("[data-wtok]").value.trim(), cap = Number(f.querySelector("[data-wcap]").value) || 3;
+      const r2 = await sb.rpc("owner_set_wake", { p_bot: botId, p_url: url, p_token: tok, p_daily_cap: cap });
+      f.querySelector("[data-wurl]").value = ""; f.querySelector("[data-wtok]").value = "";   // never kept on screen
+      if (r2.error) say(WAKE_ERR[r2.error.message] ?? "Could not save. " + (r2.error.message ?? "")); else { await drawWake(box, botId); say("Saved. Wake is set up."); } }
+  };
+}
 async function openBot(el, id, tab0, mode, hasUsage) {
   el.innerHTML = '<p class="mut">Loading…</p>';
   const pr = await sb.rpc("owner_bot_profile", { p_id: id });
   if (pr.error) { el.innerHTML = `<p class="mut"><b>Could not open this bot.</b> ${esc(pr.error.message)}</p>`; return; }
   const d = pr.data, b = d.bot;
-  const TABS = [["overview", "Overview"], ["logs", "Logs"], ["knowledge", "Knowledge"], ["connections", "Connections"], ["tasks", "Tasks"], ...(hasUsage ? [["usage", "Usage"]] : []), ["settings", "⚙"]];
+  const TABS = [["overview", "Overview"], ["logs", "Logs"], ["knowledge", "Knowledge"], ["pad", "Scratch pad"], ["connections", "Connections"], ["tasks", "Tasks"], ...(hasUsage ? [["usage", "Usage"]] : []), ["settings", "⚙"]];
   let tab = TABS.some(([k]) => k === tab0) ? tab0 : "overview";
   el.innerHTML = `<div class="phead">${mode === "page" ? '<button class="x" data-back aria-label="Back to bots">‹</button>' : ""}<h3>${esc(b.display_name || b.name)}</h3><span class="pill">${esc(b.role)}</span>${b.paused ? '<span class="chip r">paused</span>' : ""}<span class="sp"></span>
     ${mode === "sheet" ? '<button class="x" data-expand aria-label="Open as full page" title="Open as full page">⤢</button><button class="x" data-close aria-label="Close">×</button>' : ""}</div>
@@ -226,12 +266,20 @@ async function openBot(el, id, tab0, mode, hasUsage) {
     },
     logs: async (x) => feed(x, (before) => sb.rpc("owner_bot_activity", { p_id: id, p_before: before, p_limit: 30 })),
     knowledge: async (x) => { const r = await sb.rpc("owner_bot_knowledge", { p_id: id, p_limit: 30 }); x.innerHTML = r.error ? `<p class="mut">${esc(r.error.message)}</p>` : knowledge(r.data); },
+    pad: async (x) => {   // the notes this bot keeps for itself (its own scope), read-only, folded with the title first
+      const r = await sb.rpc("owner_bot_notes", { p_id: id });
+      if (r.error) return void (x.innerHTML = missing(r.error) ? '<p class="mut">The scratch pad is not available on this database yet. It arrives with the next release.</p>' : `<p class="mut">Could not load the notes. ${esc(String(r.error.message ?? "").slice(0, 140))}</p>`);
+      const ns = r.data ?? [];
+      x.innerHTML = `<p class="mut">What ${esc(b.display_name || b.name)} writes down for itself between sessions. Only this bot reads and edits these notes; you can read them here.</p>`
+        + (ns.length ? ns.map((n) => `<details class="t pad"><summary><b>${esc(n.key)}</b><span class="mut">v${n.version} · ${ago(n.updated_at)}</span></summary><div class="pre">${esc(n.content)}</div></details>`).join("") : '<p class="mut">Nothing written yet.</p>');
+    },
     connections: async (x) => {
       x.innerHTML = `<div class="t"><b>Platform</b><div>${esc(b.platform ?? "unknown")}${b.platform_source ? ` <span class="mut">(${esc(b.platform_source)})</span>` : ""}</div>${d.connection ? `<div class="mut">Connected through <button class="link" data-bot="${d.connection.id}">${esc(d.connection.display_name || d.connection.name)}</button></div>` : '<div class="mut">Signs in directly.</div>'}
         <div class="mut">Added ${ago(b.created_at)}. Last capability report ${d.last_capability_report ? ago(d.last_capability_report) : "never"}.</div></div>
         <h2>Projects it can work on</h2>${d.projects.map(prow).join("") || '<p class="mut">None.</p>'}
         <h2>Ask a bot what it can do</h2><p class="mut">Not the project setup text. Copy the question into this bot's own chat and file its answer here.</p><div id="capbox"></div>`;
       C.drawCapabilities(x.querySelector("#capbox"));
+      if (!["observer", "chief_of_staff"].includes(b.role)) { x.insertAdjacentHTML("beforeend", '<div id="wakebox"></div>'); drawWake(x.querySelector("#wakebox"), id); }
     },
     tasks: async (x) => {
       const r = await sb.rpc("owner_bot_tasks", { p_id: id, p_limit: 50 }); if (r.error) return void (x.innerHTML = `<p class="mut">${esc(r.error.message)}</p>`);
@@ -379,6 +427,7 @@ export async function drawTasks(main) {
       return `<div class="grp" data-gid="${g.id ?? ""}" data-gkey="${gk(g)}"><button class="gh" data-fold="${gk(g)}" aria-expanded="${!col}"><span class="chev">${col ? "▸" : "▾"}</span><b>${esc(g.name)}</b>${g.private ? lock : ""}<span class="n">${c || (!g.key && botOpen[g.id] ? `<span class="mut">${botOpen[g.id]} bot task${botOpen[g.id] > 1 ? "s" : ""}</span>` : "")}</span></button>${col || (!g.key && !ts.length && botOpen[g.id] && !doneIn(g).length) ? "" : (g.key === "inbox" ? '<p class="mut gnote">New tasks land here. Your chief of staff can see them and sorts them into projects, and asks you when unsure.</p>' : g.key === "private" ? '<p class="mut gnote">No bot can see these.</p>' : "") + ts.map((t) => row(t, 0)).join("") + (g.key === "inbox" && ts0.length > ts.length ? `<button class="more" data-inboxmore>Show ${ts0.length - ts.length} more</button>` : "") + doneBlock(g) || (botOpen[g.id] ? `<p class="mut empty">Nothing of yours here. ${botOpen[g.id]} bot task${botOpen[g.id] > 1 ? "s are" : " is"} open in this project: <button class="lnk" data-goto="projects/${g.id}/board">see the board</button>.</p>` : '<p class="mut empty">Nothing here. Add a task below, or drag one in.</p>')}</div>`; }).join("")}</div>
     <div class="dock">${sel ? `<div class="tools"><button data-ind="in">⇥ Indent</button><button data-ind="out">⇤ Outdent</button><button data-moveto>Move to…</button><button data-up>Move up</button><button data-down>Move down</button><button data-priv>${sel.private ? "Make visible" : `${"🔒"} Make private`}</button></div>` : ""}
       <div class="quick"><input id="qadd" placeholder="New task" maxlength="200" aria-label="New task"><button class="lockb lk" role="switch" data-lockq aria-checked="${quickPrivate}" aria-label="Add as private: no bot can see it" title="Private: no bot can see it"><span class="lk-o">${OPEN}</span><span class="lk-c">${LOCKED}</span></button><button class="yes" data-add>Add</button></div></div>`;
+  main.querySelector(".tlist")?.insertAdjacentHTML("beforeend", MANAGE);
   const rerender = () => C.draw();
   const doMove = async (id, to) => { const r = await sb.rpc("owner_move_task", { p_id: id, p_to: to }); if (r.error) err(r.error); rerender(); };
   // Move a task to a group. Inbox and Private have no project; they differ in the private mark.
