@@ -307,7 +307,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
       { title: `Needs you: Colors ${dname}`, details: `May the page use the new colors? ${dname}`, kind: "needs_human", level: "personal", status: "inbox", owner: "robert", needs_human: true, asked_by: ob, source_task: null, project_id: null }]);
     await p.reload(); await p.waitForTimeout(1200);
     const nums = await p.evaluate(() => Object.fromEntries([...document.querySelectorAll("main .hd")].map((h) => [h.children[1].textContent.trim(), Number(h.querySelector(".n")?.textContent) || 0])));
-    const badge = await p.evaluate(() => Number(document.querySelector(".nav .bdg")?.textContent ?? 0));
+    const badge = await p.evaluate(() => Number(document.querySelector('.nav[data-v="approvals"] .bdg')?.textContent ?? 0));
     check(pre + "Bots need you counts every request", nums["Bots need you"] === 3, JSON.stringify(nums));
     const nf = await p.locator("[data-qfold]").count(), nv = await p.locator("main .rt[data-info^=q]").evaluateAll((e) => e.filter((x) => !x.closest("[hidden]")).length);
     check(pre + "a bot with two requests folds, a single request is a plain row", nf === 1 && nv === 1, `folds ${nf}, plain rows ${nv}: ` + (await p.locator("main [data-info^=q]").evaluateAll((e) => e.map((x) => x.outerHTML.slice(0, 120) + " hidden=" + !!x.closest("[hidden]"))).then((a) => a.join(" || "))));
@@ -526,7 +526,12 @@ if (!OLD_DB) { const p = await open(devices["iPhone 13"], "#lists");   // lists:
   await p.goto(BASE + "#today"); await p.waitForTimeout(1200); await p.tap("#menuB"); await p.waitForTimeout(300);
   const subs = await p.locator("#nav .nav-sub").allInnerTexts();
   check("the menu shows open lists under Lists with how many are left", subs.length === 1 && /E2E Store/.test(subs[0]) && /2/.test(subs[0]), subs.join("|"));
+  const navTxt = await p.locator("#nav").innerText(), iInbox = navTxt.indexOf("Inbox"), iLists = navTxt.indexOf("Lists"), iTasks = navTxt.indexOf("Tasks");
+  check("the menu lists Inbox, then Lists, then Tasks", iInbox > 0 && iInbox < iLists && iLists < iTasks, navTxt.replace(/\n/g, "|"));
+  if (SHOTS) await p.screenshot({ path: path.join(SHOTS, "menu-lists.png") });
   await p.tap("#nav .nav-sub"); await p.waitForSelector("[data-lt]"); check("tapping an open list in the menu opens it", /e2e store/i.test(await p.locator("main").innerText()));
+  await p.goto(BASE + "#today"); await p.waitForTimeout(1200); await p.tap("#menuB"); await p.waitForTimeout(300); await p.tap("#nav [data-inbox]"); await p.waitForSelector('[data-gkey="inbox"]');
+  check("the Inbox line in the menu opens Tasks at the Inbox group", /#tasks/.test(p.url()) && await p.locator('[data-gkey="inbox"]').isVisible());
   check("no script errors on the Lists screens", p.errors.length === 0, p.errors.join(" | "));
   await p.context().close(); }
 if (OLD_DB) { const p = await open(devices["iPhone 13"], "#lists");   // an older database has no list functions: no menu entry and no errors

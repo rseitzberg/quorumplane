@@ -82,7 +82,7 @@ async function drawList(main, id) {
     const row = (i) => `<div class="l-row${i.checked ? " l-dim" : ""}"><button class="l-box${i.checked ? " on" : ""}" role="checkbox" aria-checked="${i.checked}" data-lt="${i.id}" aria-label="${esc(i.name)}">${i.checked ? "✓" : ""}</button>
       <span class="l-t">${esc(i.name)}${i.qty && i.qty > 1 ? `<small>${i.qty}</small>` : ""}${i.extra && !DEMO ? `<small>added by ${esc(i.added_by === "owner" ? "you" : i.added_by)}</small>` : ""}</span>${i.extra && !i.checked && !DEMO ? `<button class="l-sm" data-lsave="${i.id}">Save to template</button>` : ""}</div>`;
     main.innerHTML = `${backBtn("", "Lists")}<h2 class="l-h">${esc(list.name)}</h2>
-      ${offline ? `<p class="l-off">Offline. Everything you tick is saved on this phone and syncs when you have signal.${queue().length ? ` (${queue().length} waiting)` : ""}</p>` : ""}
+      ${offline ? `<p class="l-off">Offline. Everything you tick is saved on this phone and syncs when you have signal. Keep this page open until then: if you close the app it cannot reopen without signal.${queue().length ? ` (${queue().length} waiting)` : ""}</p>` : ""}
       ${list.status === "done" ? `<p class="mut l-pad">Finished ${day(list.finished_at)}.</p>` : ""}
       ${sectionRuns(todo).map((r) => `${r.s ? `<div class="l-sec">${esc(r.s)} · ${r.items.length} left</div>` : ""}${r.items.map(row).join("")}`).join("") || (list.items.length ? `<p class="mut l-pad">Everything is in the cart.</p>` : "")}
       ${got2.length ? `<div class="l-sec">In the cart · ${got2.length}</div>${got2.map(row).join("")}` : ""}
