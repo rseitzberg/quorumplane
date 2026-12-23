@@ -305,5 +305,23 @@ const Lwork = await OLD.change(CLAUDE, "log_entry", { project_id: PID, kind: "jo
 check(!Lwork.isError, "14 another project bot on the same connection can still write");
 check(!(await OLD.change(CLAUDE, "log_entry", { project_id: PID, kind: "job_log", title: "Connection itself", data: { text: "x" } })).text.includes("observer_read_only"), "14 and the connection itself is not limited");
 
+// 15. bot communication: limits that say what to do, one needs-you item for related questions, a closing suggestion
+const before15 = Number(sql(`select count(*) from public.events where actor = '${AS}' and kind = 'create_task' and at > now() - interval '24 hours'`));
+sql(`update public.bots set daily_create_cap = ${before15 + 2} where name = '${AS}'`);
+const L1 = await OLD.change(CLAUDE, "create_task", { project_id: PID, title: "Current item one" }, AS);
+const L2 = await OLD.change(CLAUDE, "create_task", { project_id: PID, title: "Current item two" }, AS);
+const L3 = await OLD.change(CLAUDE, "create_task", { project_id: PID, title: "Old backlog item" }, AS);
+check(!L1.isError && !L2.isError && L3.isError && L3.text.includes("daily_cap_reached") && L3.text.includes("flag_needs_human"), "15 at the daily limit the refusal tells the bot to stop and offer the rest in one flag");
+const F1 = await OLD.change(CLAUDE, "flag_needs_human", { task_id: T1, question: "1. Please check the drafts" }, AS);
+const F2 = await OLD.change(CLAUDE, "flag_needs_human", { task_id: T1, question: "2. Do you have a licence?" }, AS);
+check(!F1.isError && !F2.isError && F1.data?.task === F2.data?.task && F2.data?.merged === true, "15 a second flag on the same task joins the open item");
+check(sql(`select count(*) from public.tasks where needs_human and source_task = '${T1}' and details like '1. Please check the drafts%2. Do you have a licence?'`) === "1", "15 the owner gets one item holding both questions");
+check(sql(`select count(*) from public.events where actor = '${AS}' and kind = 'create_task' and at > now() - interval '24 hours'`) === String(before15 + 2), "15 flags do not count against the new-task limit");
+const N1 = await OLD.change(CLAUDE, "add_note", { task_id: T1, text: "Suggest closing: the research is already done" }, AS);
+check(!N1.isError && sql(`select count(*) from public.events where task_id = '${T1}' and kind = 'note' and payload->>'text' like 'Suggest closing:%'`) === "1", "15 a bot can leave a closing suggestion as a note");
+sql(`update public.bots set daily_create_cap = 10 where name = '${AS}'`);
+const rules15 = await OLD.read(CLAUDE, "get_rules", {}, AS);
+check(rules15.text.includes("Suggest closing:") && rules15.text.includes("flag_needs_human on the task you work on"), "15 the rules tell bots the three habits");
+
 console.log(bad ? `FAIL (${bad} of ${n})` : `PASS (${n} checks)`);
 process.exit(bad ? 1 : 0);
