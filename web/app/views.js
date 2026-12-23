@@ -20,7 +20,7 @@ export function fmtDue(d) {
   const lab = n === 0 ? "Today" : n === 1 ? "Tomorrow" : n > 1 && n < 7 ? dt.toLocaleDateString("en-US", { weekday: "short" }) : dt.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(dt.getFullYear() !== t0.getFullYear() ? { year: "numeric" } : {}) });
   return n < 0 ? `<span class="od">Overdue · ${esc(lab)}</span>` : esc(lab);
 }
-const err = (e) => alert(e?.message === "status_path_refused" ? "That task has already moved on." : (e?.message ?? String(e)));
+const err = (e) => alert(e?.message === "status_path_refused" ? "That task has already moved on." : e?.message === "connection_has_project_bots" ? "A connection that has project bots cannot be an observer. Set the role on a project bot instead." : (e?.message ?? String(e)));
 
 // A layer is a sheet over the current screen (bottom sheet on a phone, side panel on a wide screen).
 let L = 0;
@@ -251,7 +251,7 @@ async function openBot(el, id, tab0, mode, hasUsage) {
     settings: async (x) => {
       const pj = await sb.from("projects").select("id,name").order("name");
       x.innerHTML = `<div class="sw2"><span>Paused</span><button class="switch" role="switch" aria-checked="${!!b.paused}" data-pause="${b.paused ? "0" : "1"}"><span class="track"></span></button></div>
-        ${b.role === "chief_of_staff" ? '<p class="mut">This bot is the chief of staff.</p>' : `<label class="fld">Role <select data-role>${["worker", "reviewer", "scout"].map((r) => `<option ${r === b.role ? "selected" : ""}>${r}</option>`).join("")}</select></label>`}
+        ${b.role === "chief_of_staff" ? '<p class="mut">This bot is the chief of staff.</p>' : `<label class="fld">Role <select data-role>${(b.parent_bot ? ["worker", "reviewer", "scout", "observer"] : ["worker", "reviewer", "scout"]).map((r) => `<option ${r === b.role ? "selected" : ""}>${r}</option>`).join("")}</select></label>${b.role === "observer" ? '<p class="mut">Observer: can read everything except private items and recovery, changes nothing. Use it for a bot that only watches and reports.</p>' : ""}`}
         ${b.role !== "chief_of_staff" && !b.parent_bot ? '<p><button data-chief>Make chief of staff</button></p>' : ""}<p class="mut warnkeep" data-chiefmsg></p>
         <label class="fld">Name you will recognise <input data-rename value="${esc(b.display_name ?? "")}" maxlength="40" placeholder="${esc(b.name)}"></label>
         ${b.daily_create_cap !== undefined ? `<h2>Limits</h2><label class="fld">New tasks per day (0 to 200)<input type="number" min="0" max="200" data-cap="daily_create_cap" value="${Number(b.daily_create_cap)}"></label>
