@@ -249,6 +249,13 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   const today = await p.locator("main").innerText();
   check(pre + "Today shows Decide and In review", today.includes("Decide") && today.includes("In review"));
   await shot(p, `${dname}-today`);
+  // ---- scratch pad: a bot's own notes on its page (or a plain "not available yet" on an older database) ----
+  { await rest("memory_notes", "POST", { scope: "bot", bot_id: bot.id, key: `pad-${dname}`, content: `Remember the launch date ${dname}`, updated_by: bn });
+    await p.goto(BASE + `#bots/${bot.id}/full/pad`); await p.reload(); await p.waitForTimeout(1500);
+    const pt = await p.locator("body").innerText();
+    check(pre + "the scratch pad shows the bot's note, or says it is not available yet", pt.includes(`pad-${dname}`) || pt.includes("not available on this database yet"), pt.slice(0, 200));
+    if (pt.includes(`pad-${dname}`)) { check(pre + "a note's text stays folded until tapped", !pt.includes(`Remember the launch date ${dname}`)); await p.locator(".pad summary").first().tap(); check(pre + "tapping a note opens it", (await p.locator("body").innerText()).includes(`Remember the launch date ${dname}`)); }
+    await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(800); }
   // ---- requests from bots ("Bots need you") ----
   { const ob = `other-${dname}`;
     const [r1, r2] = await rest("tasks", "POST", [
@@ -338,6 +345,16 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   await p.context().close();
 }
 
+{ const ctx = await browser.newContext(), page = await ctx.newPage(), errs = []; page.on("pageerror", (e) => errs.push(e.message));   // the public demo draws from sample data, not the database
+  await page.goto(BASE.replace("/app/index.html", "/demo/index.html#today")); await page.waitForTimeout(1500);
+  const dt = await page.locator("main").innerText();
+  check("the public demo draws Today from its sample data", dt.includes("Decide") && !dt.startsWith("Loading") && errs.length === 0, errs.join() + dt.slice(0, 80));
+  await page.goto(BASE.replace("/app/index.html", "/demo/index.html#bots/b-quill/pad")); await page.waitForTimeout(1500);
+  const pt = await page.locator("body").innerText();
+  check("a bot's scratch pad lists its notes folded, title first", pt.includes("style-notes") && !pt.includes("short sentences") && errs.length === 0, errs.join() + pt.slice(0, 120));
+  await page.locator(".pad summary").first().click(); await page.waitForTimeout(200);
+  check("tapping a note opens it", (await page.locator("body").innerText()).includes("short sentences"));
+  await ctx.close(); }
 // ---- the one address file: both consent pages must reach the project they are named for ----
 for (const [file, host, name] of [["consent.html", "tjyhrwoqlwvnmgggckqd.supabase.co", "demo"], ["consent-personal.html", "grwryedteipeouqeiqho.supabase.co", "personal"]]) {
   const ctx = await browser.newContext(), page = await ctx.newPage(), hosts = new Set(), errs = [];

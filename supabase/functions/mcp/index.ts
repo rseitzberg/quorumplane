@@ -83,6 +83,37 @@ async function usageTick(): Promise<Response> {
   return json({ sent });
 }
 
+// Waking Claude projects: a scheduled database job calls POST .../mcp/wake-tick every 2 minutes. It needs no login
+// because it can only send wakes the database says are due (grouped, capped, only for waiting work), so a stranger
+// calling it changes nothing. The fire URL and token come from the database for one call and are never logged,
+// returned or sent anywhere except the Claude task's own fire address.
+const WAKE_URL_RE = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/[A-Za-z0-9_]{6,100}\/fire$/;
+const WAKE_TEXT = "There is waiting work in Quorumplane.";
+async function wakeTick(): Promise<Response> {
+  let sent = 0;
+  try {
+    const due = await rpc("wake_claim", { p_limit: 5 });
+    if (due.ok && Array.isArray(due.data)) {
+      for (const w of due.data as Json[]) {
+        let status = 0; let ok = false;
+        try {
+          if (!WAKE_URL_RE.test(String(w.url))) throw new Error("bad url");
+          const r = await fetch(String(w.url), {
+            method: "POST", signal: AbortSignal.timeout(15000),
+            headers: { Authorization: `Bearer ${String(w.token)}`, "anthropic-beta": "experimental-cc-routine-2026-04-01",
+                       "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
+            body: JSON.stringify({ text: WAKE_TEXT }),
+          });
+          status = r.status; ok = r.ok; await r.body?.cancel();
+        } catch { /* recorded below as a failed fire */ }
+        await rpc("wake_result", { p_log: w.log_id, p_status: status, p_ok: ok });
+        if (ok) sent++;
+      }
+    }
+  } catch { /* the next tick tries again */ }
+  return json({ sent });
+}
+
 async function sweep(): Promise<Response> {
   if (!PING_URL || !PING_KEY) return json({ sent: 0 });
   const due = await rpc("overdue_unpinged", { p_limit: 5 });
@@ -678,6 +709,7 @@ Deno.serve(async (req) => {
   }
   if (req.method === "POST" && path.endsWith("/sweep")) return await sweep();
   if (req.method === "POST" && path.endsWith("/usage-tick")) return await usageTick();
+  if (req.method === "POST" && path.endsWith("/wake-tick")) return await wakeTick();
   if (req.method !== "POST") return new Response("POST only", { status: 405 });
   const auth = req.headers.get("authorization") ?? "";
   const token = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : "";
