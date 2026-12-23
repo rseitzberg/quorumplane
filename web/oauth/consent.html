@@ -10,18 +10,22 @@
 </style></head><body>
 <h1>Approve a bot</h1>
 <div id="app">Loading…</div>
+<script src="../projects.js"></script>
 <script src="../vendor/supabase-js-2.121.0.js"></script>
 <script type="module">
 // Consent page for the OAuth server. Only needs the project URL and publishable key (both public).
 // Defaults to the demo project; for the personal project use a copy of this file with "personal" as the default.
 const { createClient } = window.supabase;
-const PROJECTS = {
-  demo: ["https://tjyhrwoqlwvnmgggckqd.supabase.co", "sb_publishable_z3DPw4_lxLtSmxI88DEfRg_1W7PUOvE"],
-  personal: ["https://grwryedteipeouqeiqho.supabase.co", "sb_publishable_JCP1FQexcjDoCGLp7g7vTA_2-jZoZqd"],
+const PROJECTS = { ...window.QP_PROJECTS,   // addresses and public keys live in web/projects.js
   local: ["http://127.0.0.1:54321", new URLSearchParams(location.search).get("key") ?? ""],
 };
 const q = new URLSearchParams(location.search);
-const [url, key] = PROJECTS[q.get("project") ?? "demo"] ?? PROJECTS.demo;
+const pickName = q.get("project") ?? "demo";
+const pick = Object.hasOwn(PROJECTS, pickName) && Array.isArray(PROJECTS[pickName]) ? PROJECTS[pickName] : PROJECTS.demo;
+if (!Array.isArray(pick) || !pick[0] || !pick[1]) {   // projects.js missing or not filled in: say so instead of staying on "Loading…"
+  document.getElementById("app").innerHTML = "<p class='err'>This page is not set up (web/projects.js is missing, or has no key for this project).</p>"; throw new Error("no project address");
+}
+const [url, key] = pick;
 const id = q.get("authorization_id");
 const sb = createClient(url, key);
 const app = document.getElementById("app");
