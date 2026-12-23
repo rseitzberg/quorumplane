@@ -208,7 +208,7 @@ async function openBot(el, id, tab0, mode, hasUsage) {
   const pr = await sb.rpc("owner_bot_profile", { p_id: id });
   if (pr.error) { el.innerHTML = `<p class="mut"><b>Could not open this bot.</b> ${esc(pr.error.message)}</p>`; return; }
   const d = pr.data, b = d.bot;
-  const TABS = [["overview", "Overview"], ["logs", "Logs"], ["knowledge", "Knowledge"], ["connections", "Connections"], ["tasks", "Tasks"], ...(hasUsage ? [["usage", "Usage"]] : []), ["settings", "⚙"]];
+  const TABS = [["overview", "Overview"], ["logs", "Logs"], ["knowledge", "Knowledge"], ["pad", "Scratch pad"], ["connections", "Connections"], ["tasks", "Tasks"], ...(hasUsage ? [["usage", "Usage"]] : []), ["settings", "⚙"]];
   let tab = TABS.some(([k]) => k === tab0) ? tab0 : "overview";
   el.innerHTML = `<div class="phead">${mode === "page" ? '<button class="x" data-back aria-label="Back to bots">‹</button>' : ""}<h3>${esc(b.display_name || b.name)}</h3><span class="pill">${esc(b.role)}</span>${b.paused ? '<span class="chip r">paused</span>' : ""}<span class="sp"></span>
     ${mode === "sheet" ? '<button class="x" data-expand aria-label="Open as full page" title="Open as full page">⤢</button><button class="x" data-close aria-label="Close">×</button>' : ""}</div>
@@ -230,6 +230,13 @@ async function openBot(el, id, tab0, mode, hasUsage) {
     },
     logs: async (x) => feed(x, (before) => sb.rpc("owner_bot_activity", { p_id: id, p_before: before, p_limit: 30 })),
     knowledge: async (x) => { const r = await sb.rpc("owner_bot_knowledge", { p_id: id, p_limit: 30 }); x.innerHTML = r.error ? `<p class="mut">${esc(r.error.message)}</p>` : knowledge(r.data); },
+    pad: async (x) => {   // the notes this bot keeps for itself (its own scope), read-only, folded with the title first
+      const r = await sb.rpc("owner_bot_notes", { p_id: id });
+      if (r.error) return void (x.innerHTML = missing(r.error) ? '<p class="mut">The scratch pad is not available on this database yet. It arrives with the next release.</p>' : `<p class="mut">Could not load the notes. ${esc(String(r.error.message ?? "").slice(0, 140))}</p>`);
+      const ns = r.data ?? [];
+      x.innerHTML = `<p class="mut">What ${esc(b.display_name || b.name)} writes down for itself between sessions. Only this bot reads and edits these notes; you can read them here.</p>`
+        + (ns.length ? ns.map((n) => `<details class="t pad"><summary><b>${esc(n.key)}</b><span class="mut">v${n.version} · ${ago(n.updated_at)}</span></summary><div class="pre">${esc(n.content)}</div></details>`).join("") : '<p class="mut">Nothing written yet.</p>');
+    },
     connections: async (x) => {
       x.innerHTML = `<div class="t"><b>Platform</b><div>${esc(b.platform ?? "unknown")}${b.platform_source ? ` <span class="mut">(${esc(b.platform_source)})</span>` : ""}</div>${d.connection ? `<div class="mut">Connected through <button class="link" data-bot="${d.connection.id}">${esc(d.connection.display_name || d.connection.name)}</button></div>` : '<div class="mut">Signs in directly.</div>'}
         <div class="mut">Added ${ago(b.created_at)}. Last capability report ${d.last_capability_report ? ago(d.last_capability_report) : "never"}.</div></div>
