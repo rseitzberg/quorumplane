@@ -79,3 +79,15 @@
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function () { if (look.mode === "auto") apply(); });
   apply();
 })();
+
+// iPhone Larger Text: Safari knows the system text size as the font "-apple-system-body" (17 px at the default setting).
+// Scale the root so the default setting looks exactly as before (16 px) and bigger or smaller settings follow in proportion.
+(function () {
+  if (!window.CSS || !CSS.supports || !CSS.supports("font", "-apple-system-body")) return;
+  function size() {
+    var p = document.createElement("span"); p.style.cssText = "font:-apple-system-body;position:absolute;visibility:hidden";
+    document.body.appendChild(p); var px = parseFloat(getComputedStyle(p).fontSize); p.remove();
+    if (px > 8 && px < 80) document.documentElement.style.fontSize = (16 * px / 17).toFixed(2) + "px";
+  }
+  document.addEventListener("DOMContentLoaded", size); document.addEventListener("visibilitychange", function () { if (!document.hidden) size(); });
+})();

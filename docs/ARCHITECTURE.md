@@ -46,7 +46,7 @@ Notes are stored as data with a `bot_text` trust label.
   (the design's open item on per-bot identity; the fallback is declared names plus audit).
 - A task is claimable only from `next`, not from `inbox`.
 - A bot sees and acts only on tasks in its lane projects; personal tasks are invisible to bots.
-- `flag_needs_human` creates a personal task owned by `robert`, linked by `source_task`.
+- `flag_needs_human` creates a personal task owned by `robert`, linked by `source_task`; the server sets `asked_by`. A second flag on the same task joins the open item (`merged`). `ask_owner` does the same for a question that is not about a task. `my_brief` returns `my_requests` (open, and answered in the last 3 days, with the answer). Finishing the owner's item leaves an "Answer:" note on the source task.
 
 ## Rules server (Phase 2, part 2)
 

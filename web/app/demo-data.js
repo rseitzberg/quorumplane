@@ -79,7 +79,7 @@ export function sampleData() {
   // The owner's own list. No private items here: the demo explains the feature instead of showing one.
   // [id, title, status, notes, due, priority, extras]
   const M = [
-    ["m01", "Approve the launch email subject line", "next", "Quill has three options. Juniper recommends the second.", 1, 3, { human: true, project: P.launch, min: 5 }],
+    ["m01", "Approve the launch email subject line", "next", "Quill has three options. Juniper recommends the second.", 1, 3, { human: true, project: P.launch, min: 5, asker: "Quill" }],
     ["m02", "Reply to sales about the booth banner", "next", "They need the final size by Friday.", 2, 2, { min: 10 }],
     ["m03", "Weekly review", "next", "Look at the dashboards, clear the inbox, pick three things for next week.", 3, 2, { repeat: "weekly", min: 30, energy: "high" }],
     ["m04", "Book flights for the spring conference", "next", "Check which days the booth is staffed.", 6, 2, { min: 20, place: "online" }],
@@ -93,9 +93,13 @@ export function sampleData() {
     ["m12", "Send the invoice to the freelance photographer", "done", "", -1, 2, { done: -1 }],
     ["m13", "Renew the domain for the side blog", "done", "", -2, 2, { done: -2 }],
     ["m14", "Reply to the podcast invitation", "done", "", -4, 1, { done: -3 }],
+    ["m15", "Needs you: Does single sign-on ship?", "inbox", "Does single sign-on ship in 2.0? I need a yes or no to finish the announcement.", null, 0, { human: true, project: P.launch, asker: "Quill", src: "t09", agoh: -2 }],
+    ["m16", "Needs you: Updated logo files", "inbox", "Design has not sent the updated logo files. Can you ask them?", null, 0, { human: true, project: P.launch, asker: "Tern", src: "t26", agoh: -5 }],
+    ["m17", "Needs you: Newsletter order", "inbox", "Should the newsletter go to paying customers first?", null, 0, { human: true, asker: "Marlow", agoh: -1 }],
   ];
   M.forEach(([id, title, status, details, due, priority, x]) => tasks.push({
     id, project_id: x.project ?? null, title, details, status, due: due === null ? null : dayStr(due), priority, claimed_by: null, claim_expires: null, owner: null,
+    asked_by: x.asker ?? null, source_task: x.src ?? null, created_at: at(0, x.agoh ?? -48),
     level: "personal", sprint_id: null, updated_at: at(x.done ?? -2), needs_human: !!x.human, completed_at: x.done ? at(x.done) : null, private: false,
     repeat: x.repeat ?? null, place: x.place ?? null, minutes: x.min ?? null, energy: x.energy ?? null }));
 
@@ -279,6 +283,7 @@ export function demoClient() {
       neq: (k, v) => ((r = r.filter((x) => x[k] !== v)), b),
       not: (k, op, v) => { if (op === "in") { const s = String(v).replace(/[()]/g, "").split(","); r = r.filter((x) => !s.includes(x[k])); } return b; },
       or: (s) => { const cs = String(s).split(",").map((c) => c.split(".")); r = r.filter((x) => cs.some(([k, op, v]) => op === "lte" ? x[k] != null && x[k] <= v : op === "eq" ? String(x[k]) === v : false)); return b; },
+      in: (k, vs) => ((r = r.filter((x) => vs.includes(x[k]))), b),
       lte: (k, v) => ((r = r.filter((x) => x[k] != null && x[k] <= v)), b),
       gte: (k, v) => ((r = r.filter((x) => x[k] >= v)), b),
       order: (k, o = {}) => {
