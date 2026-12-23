@@ -3,12 +3,10 @@
 // who is not signed in; "demo" is the separate public read-only demo and never offers sign-in.
 const CONF = window.QP ?? { mode: "app", defaultProject: "demo" };
 const DEMO = CONF.mode === "demo";
-const PROJECTS = {
-  demo: ["https://tjyhrwoqlwvnmgggckqd.supabase.co", "sb_publishable_z3DPw4_lxLtSmxI88DEfRg_1W7PUOvE"],
-  personal: ["https://grwryedteipeouqeiqho.supabase.co", "sb_publishable_JCP1FQexcjDoCGLp7g7vTA_2-jZoZqd"],
-};
+const PROJECTS = window.QP_PROJECTS ?? {};   // addresses and public keys live in web/projects.js
 const which = DEMO ? "demo" : (new URLSearchParams(location.search).get("project") ?? CONF.defaultProject);
-const [url, key] = PROJECTS[which] ?? PROJECTS.demo;
+const [url, key] = (Object.hasOwn(PROJECTS, which) && Array.isArray(PROJECTS[which]) ? PROJECTS[which] : PROJECTS.demo) ?? [];
+if (!DEMO && (!url || !key)) { document.getElementById("main").innerHTML = '<p class="mut" style="padding:1rem">This copy is not set up: web/projects.js is missing or has no address for this project.</p>'; throw new Error("no project address"); }
 // The public demo never contacts a database: it draws these same screens from sample data (demo-data.js).
 const sb = DEMO ? (await import("./demo-data.js")).demoClient() : window.supabase.createClient(url, key);
 const $ = (id) => document.getElementById(id);
@@ -197,7 +195,7 @@ function botReqs(reqs, srcT, pjn) {
 }
 function taskRow(t, pjn) {
   const key = "t" + t.id;
-  const meta = [esc(pjn?.[t.project_id] ?? "Inbox"), t.due ? V.fmtDue(t.due) : "", t.minutes ? `${t.minutes} min` : "", esc(t.place), t.energy ? `${esc(t.energy)} energy` : "", t.needs_human ? "asked by a bot" : ""].filter(Boolean).join(" · ");
+  const meta = [esc(pjn?.[t.project_id] ?? "Inbox"), t.due ? V.fmtDue(t.due) : "", t.repeat ? "↻ " + esc(V.repLabel(t)) : "", t.minutes ? `${t.minutes} min` : "", esc(t.place), t.energy ? `${esc(t.energy)} energy` : "", t.needs_human ? "asked by a bot" : ""].filter(Boolean).join(" · ");
   INFO[key] = { title: t.title, html: `<p class="mut">${meta}</p>${t.details ? `<div class="pre">${esc(t.details)}</div>` : ""}${t.needs_human && t.source_task ? '<label class="mut">Answer for the bot (optional)<textarea id="sh_a" rows="2" maxlength="2000"></textarea></label>' : ""}`, acts: `<div class="acts"><button data-go="tasks">Open in Tasks</button><button class="yes" data-act="t-done" data-id="${esc(t.id)}">Mark done</button></div>` };
   return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(t.title)}</b><small>${meta}</small></button>${infoBtn(key)}</div>`;
 }
@@ -253,7 +251,7 @@ async function drawView() {
     const [pp, rv, me, io, br, pj, ua, cs] = await Promise.all([
       sb.from("proposals").select("id,bot,title,body,kind,preview_url,status,created_at").eq("status", "pending").order("created_at", { ascending: false }),
       sb.from("tasks").select("id,title,details,done_test,claimed_by,project_id,updated_at").eq("status", "review").order("updated_at"),
-      sb.from("tasks").select("id,title,details,status,place,minutes,energy,needs_human,source_task,due,project_id").eq("level", "personal").not("status", "in", "(done,dropped,someday)").or(`due.lte.${V.ymd(0)},needs_human.eq.true`).order("due").limit(30),
+      sb.from("tasks").select("id,title,details,status,place,minutes,energy,needs_human,source_task,due,project_id,repeat").eq("level", "personal").not("status", "in", "(done,dropped,someday)").or(`due.lte.${V.ymd(0)},needs_human.eq.true`).order("due").limit(30),
       sb.rpc("is_owner"), sb.from("daily_briefs").select("day,bot,body").order("day", { ascending: false }).limit(1),
       sb.from("projects").select("id,name,private"), sb.rpc("owner_usage_alerts"), sb.rpc("owner_chief_status")]);
     const owner = DEMO || (!pp.error && io.data === true);
@@ -679,7 +677,8 @@ async function auth() {
     $("nav").innerHTML = ""; document.body.classList.add("signedout");
     $("main").innerHTML = `<div id="signin"><img src="icons/icon-192.png" alt="Quorumplane" width="96" height="96">
       <input id="e" type="email" placeholder="Email" autocomplete="username"><input id="p" type="password" placeholder="Password" autocomplete="current-password">
-      <button id="go">Sign in</button><p class="mut" id="msg"></p></div>`;
+      <button id="go">Sign in</button><p class="mut" id="msg"></p>
+      <p class="mut" style="font-size:.85rem">No account yet? The owner's login is made in your own Supabase project (Authentication, Users) and then marked as the owner. Steps: <a href="https://github.com/rseitzberg/quorumplane/blob/main/docs/SETUP.md" target="_blank" rel="noopener">docs/SETUP.md</a>.</p></div>`;
     $("go").onclick = async () => { const { error } = await sb.auth.signInWithPassword({ email: $("e").value, password: $("p").value });
       if (error) $("msg").textContent = error.message; else location.reload(); };
   }

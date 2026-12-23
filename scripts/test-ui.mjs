@@ -249,6 +249,28 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   const today = await p.locator("main").innerText();
   check(pre + "Today shows Decide and In review", today.includes("Decide") && today.includes("In review"));
   await shot(p, `${dname}-today`);
+  // ---- repeating tasks: one copy, next date after finishing, honest Undo ----
+  { const day = (n) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return d.toLocaleDateString("en-CA"); };
+    const [rt] = await rest("tasks", "POST", [{ title: `Water plants ${dname}`, kind: "task", level: "personal", owner: "robert", status: "next", due: day(-3), repeat_rule: { unit: "day", interval: 1, anchor: day(-3) }, repeat_mode: "schedule" }]);
+    await p.goto(BASE + "#tasks"); await p.reload(); await p.waitForTimeout(1200);
+    const row = p.locator(".tk", { hasText: `Water plants ${dname}` });
+    check(pre + "a repeating task shows its rule in the row", (await row.innerText()).includes("Daily"), (await row.count()) + " rows: " + (await row.first().evaluate((e) => e.outerHTML.length)));
+    await row.locator(".ck").tap(); await p.waitForSelector("#toast", { timeout: 5000 }); await p.waitForTimeout(300);
+    let rr = await db("tasks", `id=eq.${rt.id}`);
+    check(pre + "finishing a repeating task keeps one open copy with the next date", rr.length === 1 && rr[0].status !== "done" && rr[0].due === day(1), JSON.stringify(rr[0]).slice(0, 200));
+    const tt = await p.locator("#toast").innerText();
+    check(pre + "the message says when it is next due and what was skipped", /Next due tomorrow/.test(tt) && /Skipped [1-9]\d* missed days/.test(tt), tt);
+    await p.locator("#toast [data-undo]").tap(); await p.waitForTimeout(700);
+    rr = await db("tasks", `id=eq.${rt.id}`); check(pre + "Undo puts the old date back", rr[0].due === day(-3), String(rr[0].due));
+    await p.locator(".tk", { hasText: `Water plants ${dname}` }).locator("[data-detail]").tap(); await p.waitForSelector("[data-rep]");
+    await p.locator("[data-rep=custom]").tap(); await p.waitForTimeout(500);
+    await p.fill("[data-rn]", "2"); await p.selectOption("[data-ru]", "month"); await p.waitForTimeout(700);
+    rr = await db("tasks", `id=eq.${rt.id}`); check(pre + "a custom rule (every 2 months) is saved", rr[0].repeat_rule?.unit === "month" && rr[0].repeat_rule?.interval === 2, JSON.stringify(rr[0].repeat_rule));
+    check(pre + "the sheet previews the next dates", (await p.locator("#repnext").innerText()).startsWith("Next:"));
+    await p.tap("[data-rstop]"); await p.waitForTimeout(600);
+    rr = await db("tasks", `id=eq.${rt.id}`); check(pre + "Stop repeating clears the rule and keeps the date", rr[0].repeat_rule === null && rr[0].due === day(-3), JSON.stringify(rr[0]).slice(0, 160));
+    await p.tap(".sheet [data-close]"); await rest(`tasks?id=eq.${rt.id}`, "PATCH", { status: "dropped" }, "return=minimal"); }
+  await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1000);
   // ---- requests from bots ("Bots need you") ----
   { const ob = `other-${dname}`;
     const [r1, r2] = await rest("tasks", "POST", [
@@ -338,6 +360,29 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   await p.context().close();
 }
 
+// ---- the one address file: both consent pages must reach the project they are named for ----
+for (const [file, host, name] of [["consent.html", "tjyhrwoqlwvnmgggckqd.supabase.co", "demo"], ["consent-personal.html", "grwryedteipeouqeiqho.supabase.co", "personal"]]) {
+  const ctx = await browser.newContext(), page = await ctx.newPage(), hosts = new Set(), errs = [];
+  await ctx.addInitScript(([k, v]) => localStorage.setItem(k, v), [`sb-${host.split(".")[0]}-auth-token`, JSON.stringify({ access_token: "x.y.z", refresh_token: "r", token_type: "bearer", expires_in: 1, expires_at: 1, user: { id: "u" } })]);   // an expired sign-in only the right project's client will find, so it asks that project to refresh it
+  await ctx.route((u) => u.hostname.endsWith("supabase.co"), (r) => { hosts.add(new URL(r.request().url()).hostname); r.abort(); });
+  page.on("pageerror", (e) => errs.push(e.message));
+  await page.goto(BASE.replace("/app/index.html", `/oauth/${file}?authorization_id=test`)); await page.waitForTimeout(1500);
+  check(`${name} consent page reads web/projects.js and reaches its own project`, hosts.has(host) && hosts.size === 1 && errs.length === 0, [...hosts].join() + errs.join());
+  await ctx.close();
+}
+{ const ctx = await browser.newContext(), page = await ctx.newPage(), hosts = new Set();
+  await ctx.addInitScript(([k, v]) => localStorage.setItem(k, v), ["sb-tjyhrwoqlwvnmgggckqd-auth-token", JSON.stringify({ access_token: "x.y.z", refresh_token: "r", token_type: "bearer", expires_in: 1, expires_at: 1, user: { id: "u" } })]);
+  await ctx.route((u) => u.hostname.endsWith("supabase.co"), (r) => { hosts.add(new URL(r.request().url()).hostname); r.abort(); });
+  await page.goto(BASE + "?project=demo"); await page.waitForTimeout(1500);
+  check("the app with ?project=demo still reaches the demo project", hosts.has("tjyhrwoqlwvnmgggckqd.supabase.co") && !hosts.has("grwryedteipeouqeiqho.supabase.co"), [...hosts].join()); await ctx.close(); }
+{ const ctx = await browser.newContext(), page = await ctx.newPage(); await ctx.route("**/projects.js", (r) => r.abort());
+  await page.goto(BASE.replace("/app/index.html", "/oauth/consent.html?authorization_id=test")); await page.waitForTimeout(800);
+  check("a consent page without projects.js says it is not set up", (await page.locator("#app").innerText()).includes("not set up"), await page.locator("#app").innerText());
+  await page.goto(BASE); await page.waitForTimeout(800);
+  check("the app without projects.js says it is not set up", (await page.locator("main").innerText()).includes("not set up"), await page.locator("main").innerText()); await ctx.close(); }
+{ const ctx = await browser.newContext(), page = await ctx.newPage(), errs = []; page.on("pageerror", (e) => errs.push(e.message));
+  await page.goto(BASE.replace("/app/index.html", "/oauth/consent.html?authorization_id=test&project=constructor")); await page.waitForTimeout(800);
+  check("a made-up ?project= falls back to the default instead of failing", errs.length === 0, errs.join()); await ctx.close(); }
 await browser.close(); server.close();
 console.log(fails.length ? `\n${fails.length} failed:\n- ${fails.join("\n- ")}` : "\nAll checks passed.");
 process.exit(fails.length ? 1 : 0);

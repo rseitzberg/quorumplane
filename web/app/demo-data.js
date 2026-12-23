@@ -101,7 +101,8 @@ export function sampleData() {
     id, project_id: x.project ?? null, title, details, status, due: due === null ? null : dayStr(due), priority, claimed_by: null, claim_expires: null, owner: null,
     asked_by: x.asker ?? null, source_task: x.src ?? null, created_at: at(0, x.agoh ?? -48),
     level: "personal", sprint_id: null, updated_at: at(x.done ?? -2), needs_human: !!x.human, completed_at: x.done ? at(x.done) : null, private: false,
-    repeat: x.repeat ?? null, place: x.place ?? null, minutes: x.min ?? null, energy: x.energy ?? null }));
+    repeat: x.repeat ?? null, repeat_mode: x.repeat ? "schedule" : null,
+    repeat_rule: x.repeat ? { unit: x.repeat === "monthly" ? "month" : x.repeat === "daily" ? "day" : "week", interval: 1, ...(x.repeat === "weekly" ? { weekdays: [1] } : {}), anchor: due === null ? dayStr(0) : dayStr(due) } : null, place: x.place ?? null, minutes: x.min ?? null, energy: x.energy ?? null }));
 
   const sprints = [
     { id: "s-launch", project_id: P.launch, goal: "Everything marketing owns is ready for the launch-day freeze.", ends_at: at(4), state: "active" },
@@ -192,6 +193,16 @@ function demoRpc(D, fn, a) {
   const evFor = (pred) => D.events.filter(pred).slice().reverse().map((e) => ({ id: e.id, at: e.at, actor: e.actor, kind: e.kind, task_id: null, task_title: e.payload?.title ?? null, payload: e.payload }));
   const page = (evs, before) => { const l = evs.filter((e) => before == null || e.id < before).slice(0, 30); return ok({ events: l, next_before: l.length === 30 ? l[l.length - 1].id : null }); };
   switch (fn) {
+    case "owner_next_due": {   // the "Next: ..." preview for a rule, in plain JavaScript
+      const r = a.p_rule, from = new Date((a.p_due ?? dayStr(0)) + "T12:00:00");
+      if (!r) return ok({ next_due: null, skipped: 0 });
+      const d = new Date(from); d.setDate(d.getDate() + 1);
+      if (r.unit === "day") d.setDate(from.getDate() + (r.interval ?? 1));
+      else if (r.unit === "week") { for (let i = 0; i < 400; i++) { const dw = (d.getDay() + 6) % 7 + 1, wk = Math.floor((d - new Date(r.anchor + "T12:00:00")) / 864e5 / 7); if ((r.weekdays ?? [dw]).includes(dw) && wk % (r.interval ?? 1) === 0) break; d.setDate(d.getDate() + 1); } }
+      else if (r.unit === "month") { d.setTime(from.getTime()); d.setMonth(d.getMonth() + (r.interval ?? 1)); }
+      else { d.setTime(from.getTime()); d.setFullYear(d.getFullYear() + (r.interval ?? 1)); }
+      return ok({ next_due: d.toLocaleDateString("en-CA"), skipped: 0 });
+    }
     case "owner_projects_list": return ok(D.projects.map((p) => { const ts = D.tasks.filter((t) => t.project_id === p.id && t.level === "project");
       return { id: p.id, name: p.name, area: p.name.split(" - ")[0], state: p.state, private: false, last_touched: at(0), created_at: at(-30), open_tasks: ts.filter(open).length, in_review: ts.filter((t) => t.status === "review").length,
         blocked: ts.filter((t) => t.status === "blocked").length, done_this_week: ts.filter((t) => t.status === "done" && new Date(t.completed_at) > Date.now() - 7 * DAY).length,

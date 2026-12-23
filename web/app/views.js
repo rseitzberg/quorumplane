@@ -26,6 +26,48 @@ export function fmtDue(d) {
   const lab = n === 0 ? "Today" : n === 1 ? "Tomorrow" : n > 1 && n < 7 ? dt.toLocaleDateString("en-US", { weekday: "short" }) : dt.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(dt.getFullYear() !== t0.getFullYear() ? { year: "numeric" } : {}) });
   return n < 0 ? `<span class="od">Overdue · ${esc(lab)}</span>` : esc(lab);
 }
+// ---------- repeating tasks ----------
+const personal0 = (t) => t.level === "personal";
+const WD = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], UNITS = ["day", "week", "month", "year"];
+// A rule in words: "Daily", "Weekdays", "Every 2 weeks". Falls back to the old short label.
+export function repLabel(t) {
+  const r = t?.repeat_rule;
+  if (!r) return t?.repeat ? ({ daily: "Daily", weekdays: "Weekdays", weekly: "Weekly", monthly: "Monthly", yearly: "Yearly" }[t.repeat] ?? "Repeats") : "";
+  const n = r.interval ?? 1, w = (r.weekdays ?? []).slice().sort().join("");
+  if (r.unit === "week" && n === 1 && w === "12345") return "Weekdays";
+  if (n === 1) return { day: "Daily", week: "Weekly", month: "Monthly", year: "Yearly" }[r.unit] ?? "Repeats";
+  return `Every ${n} ${r.unit}s`;
+}
+const dlong = (d) => new Date(d + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+// A short message at the bottom with an Undo button. It is announced to screen readers and waits 10 seconds.
+let toastT;
+export function toast(msg, undo) {
+  document.getElementById("toast")?.remove(); clearTimeout(toastT);
+  const el = document.createElement("div"); el.id = "toast"; el.className = "toast"; el.setAttribute("role", "status"); el.setAttribute("aria-live", "polite");
+  el.innerHTML = `<span>${msg}</span>${undo ? '<button data-undo>Undo</button>' : ""}`; document.body.appendChild(el);
+  el.querySelector("[data-undo]")?.addEventListener("click", async () => { clearTimeout(toastT); el.remove(); await undo(); });
+  toastT = setTimeout(() => el.remove(), 10000);
+}
+// Finish a task. A repeating one stays open with its next date, says so, and offers Undo while nothing else has changed.
+async function finishTask(id, answer, after) {
+  const args = { p_id: id, ...(answer ? { p_answer: answer } : {}), p_today: ymd(0) };
+  let r = await sb.rpc("owner_complete_task", args);
+  if (r.error && missing(r.error)) { delete args.p_today; r = await sb.rpc("owner_complete_task", args); }
+  if (r.error && answer && missing(r.error)) { delete args.p_answer; r = await sb.rpc("owner_complete_task", args); }
+  if (r.error) { err(r.error); return false; }
+  const o = r.data;
+  if (o && typeof o === "object" && o.next_due) repeatToast(id, "Done", o, after);
+  return true;
+}
+function repeatToast(id, verb, o, after) {
+  const when = o.next_due === ymd(0) ? "<b>today</b>" : o.next_due === ymd(1) ? "<b>tomorrow</b>" : `<b>${esc(dlong(o.next_due))}</b>`;
+  toast(`${verb}. Next due ${when}.${o.skipped ? ` Skipped ${o.skipped} missed ${o.skipped === 1 ? "day" : "days"}.` : ""}`, async () => {
+    const u = await sb.rpc("owner_undo_complete", { p_id: id, p_version: o.version ?? null });
+    if (u.error) toast(/changed_since_finish/.test(u.error.message ?? "") ? "This task has changed since, so it can't be undone." : "Could not undo.");
+    else { toast("Undone."); after?.(); }
+  });
+  after?.();
+}
 const err = (e) => alert(e?.message === "status_path_refused" ? "That task has already moved on." : e?.message === "connection_has_project_bots" ? "A connection that has project bots cannot be an observer. Set the role on a project bot instead." : (e?.message ?? String(e)));
 
 // A layer is a sheet over the current screen (bottom sheet on a phone, side panel on a wide screen).
@@ -302,11 +344,24 @@ export async function taskDetail(id, after) {
   const nrows = DEMO || t.status !== "review" ? [] : ((await sb.from("events").select("actor,payload,at").eq("kind", "note").eq("task_id", id).order("id", { ascending: false }).limit(3)).data ?? []);
   let bots = []; if (t.project_id) { const b = await sb.from("bots").select("id,name,display_name,lane_projects,paused"); bots = (b.data ?? []).filter((x) => (x.lane_projects ?? []).includes(t.project_id)); }
   const personal = t.level === "personal", sub = kids.data ?? [], PRI = ["none", "low", "medium", "high"];
+  const repeatOn = personal0(t) && "repeat_rule" in t;   // personal tasks only, and only on a database that has repeating rules
+  let repRule = t.repeat_rule ?? null, repMode = t.repeat_mode ?? "schedule", due = t.due;
+  const kindOf = (r) => { if (!r) return "never"; const w = (r.weekdays ?? []).slice().sort().join(""), n = r.interval ?? 1;
+    if (n === 1 && r.unit === "day") return "daily"; if (n === 1 && r.unit === "week" && w === "12345") return "weekdays"; if (n === 1 && r.unit === "week" && w.length === 1) return "weekly";
+    if (n === 1 && r.unit === "month") return "monthly"; return "custom"; };
+  let repKind = kindOf(repRule);
   el.innerHTML = `<div class="phead"><h3>Task</h3><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>
     ${t.status === "review" ? `<div class="rvbox"><p class="mut">Waiting for your review</p>${t.done_test ? `<p><span class="mut">Done when:</span> ${esc(t.done_test)}</p>` : ""}${noteHtml(nrows)}<label class="fld">If sending back, what should the bot change? (optional)<textarea data-rvc rows="2"></textarea></label><div class="acts"><button data-rv="send_back">Send back</button><button class="yes" data-rv="approve">Approve</button></div></div>` : ""}
     <label class="fld">Title <input data-f="title" value="${esc(t.title)}" maxlength="200"></label>
     <div class="fld">Due <span class="seg qdue" role="group"><button data-qd="0" aria-pressed="${t.due === ymd(0)}">Today</button><button data-qd="1" aria-pressed="${t.due === ymd(1)}">Tomorrow</button><button data-qd="none" aria-pressed="${!t.due}">No date</button></span>
       <label class="fld dpick">Pick a date <input type="date" data-f="due" value="${esc(t.due ?? "")}"></label></div>
+${repeatOn ? `<div class="fld" id="repbox">Repeat <span class="chips" role="group">${[["never", "Never"], ["daily", "Daily"], ["weekdays", "Weekdays"], ["weekly", "Weekly"], ["monthly", "Monthly"], ["custom", "Custom…"]].map(([k, l]) => `<button class="chip" data-rep="${k}" aria-pressed="${k === repKind}">${l}</button>`).join("")}</span>
+      <div id="repcustom" ${repKind === "custom" ? "" : "hidden"}><div class="rrow"><label>Every <input type="number" min="1" max="99" data-rn value="${repRule?.interval ?? 2}" aria-label="Every how many"></label>
+        <select data-ru aria-label="Unit">${UNITS.map((u) => `<option value="${u}" ${u === (repRule?.unit ?? "week") ? "selected" : ""}>${u}s</option>`).join("")}</select></div>
+        <div id="repdays" ${(repRule?.unit ?? "week") === "week" ? "" : "hidden"}>On <span class="chips">${WD.map((d, i) => `<button class="dow" data-rdow="${i + 1}" aria-pressed="${(repRule?.weekdays ?? []).includes(i + 1)}" aria-label="${d}">${d[0]}</button>`).join("")}</span></div></div>
+      <div id="repmode" ${repRule ? "" : "hidden"}>${seg("rmode", [["schedule", "On a schedule"], ["after_done", "After I finish it"]], repMode)}</div>
+      <p class="mut" id="repnext" ${repRule ? "" : "hidden"}></p>
+      <div class="acts" id="repacts" ${repRule ? "" : "hidden"}><button data-rskip>Skip this one</button><button data-rstop>Stop repeating</button></div></div>` : ""}
     <label class="fld">Project <select data-f="project_id"><option value="">None: stays in your Inbox</option>${projs.map((p) => `<option value="${p.id}" ${p.id === t.project_id ? "selected" : ""}>${esc(p.name)}${p.private ? " 🔒" : ""}</option>`).join("")}</select></label>
     <p class="mut pnote">A task in a project can be seen by the bots that work on that project. Without one it stays in your Inbox, which only your chief of staff can see. Private hides it from every bot.</p>
     <label class="fld">Notes <textarea data-f="details" rows="3" placeholder="Notes">${esc(t.details ?? "")}</textarea></label>
@@ -318,39 +373,74 @@ export async function taskDetail(id, after) {
     <div class="bar2"><input data-newsub maxlength="200" placeholder="Add a subtask"><button data-addsub>Add</button></div>
     ${personal && t.needs_human && t.source_task && t.status !== "done" ? '<label class="fld">Answer for the bot (optional) <textarea data-ans rows="2" maxlength="2000"></textarea></label>' : ""}<div class="acts">${t.parent_id ? '<button data-ind="out">⇤ Outdent</button>' : ""}<button data-ind="in">⇥ Indent</button>${personal && t.status !== "done" ? '<button class="yes" data-complete>Mark done</button>' : ""}<button data-drop>Drop</button></div><p class="mut" data-msg></p>`;
   const msg = (m) => { el.querySelector("[data-msg]").textContent = m; };
+  const dow = (d) => (new Date(d + "T12:00:00").getDay() + 6) % 7 + 1;
+  const showNext = async () => {   // "Next: Mon, Dec 28 · Wed, Dec 30 · ..." for the rule as chosen
+    const nx = el.querySelector("#repnext"); if (!nx) return;
+    for (const id2 of ["repmode", "repnext", "repacts"]) el.querySelector("#" + id2).hidden = !repRule;
+    if (!repRule) return;
+    const word = repLabel({ repeat_rule: repRule }).toLowerCase();
+    if (repMode === "after_done") { nx.innerHTML = `<b>Next:</b> ${esc(word)}, counted from the day you finish it.`; return; }
+    const out = [due ?? ymd(0)];
+    for (let i = 0; i < 2; i++) { const r = await sb.rpc("owner_next_due", { p_rule: repRule, p_mode: repMode, p_due: out[out.length - 1], p_today: out[out.length - 1] }); if (r.error || !r.data?.next_due) break; out.push(r.data.next_due); }
+    nx.innerHTML = `<b>Next:</b> ${out.map((d) => esc(dlong(d))).join(" · ")}`;
+  };
+  const saveRule = async (rule, mode) => {
+    const ch = { repeat_rule: rule, repeat_mode: rule ? mode : null };
+    if (rule && !due) { due = ymd(0); ch.due = due; }
+    if (rule && !rule.anchor) rule = { ...rule, anchor: due };
+    ch.repeat_rule = rule;
+    if (await upd(ch)) { repRule = rule; repMode = mode; const dp = el.querySelector("[data-f=due]"); if (dp) dp.value = due ?? ""; await showNext(); }
+  };
+  const customRule = () => { const unit = el.querySelector("[data-ru]").value, interval = Math.max(1, Math.min(99, Number(el.querySelector("[data-rn]").value) || 1));
+    const days = [...el.querySelectorAll("[data-rdow][aria-pressed=true]")].map((b) => Number(b.dataset.rdow));
+    const r = { unit, interval, anchor: repRule?.anchor ?? due ?? ymd(0) }; if (unit === "week") r.weekdays = days.length ? days : [dow(r.anchor)]; return r; };
   const upd = async (changes) => { const r = await sb.rpc("owner_update_task", { p_id: id, p_changes: changes }); if (r.error) { err(r.error); return false; } msg("Saved."); after?.(); return true; };
   const closeMe = () => { const s = el.closest(".sheet"); document.querySelector(`.dim[data-l="${s.dataset.l}"]`)?.remove(); s.remove(); after?.(); };
   el.onchange = async (e) => {
     const f = e.target.dataset.f;
     if (f === "title" && e.target.value.trim()) upd({ title: e.target.value });
     else if (f === "details") upd({ details: e.target.value });
-    else if (f === "due") upd({ due: e.target.value });
+    else if (f === "due") { due = e.target.value; upd({ due: e.target.value }); }
     else if (f === "priority") upd({ priority: Number(e.target.value) });
     else if (f === "project_id") upd({ project_id: e.target.value });
+    else if (e.target.dataset.rn !== undefined || e.target.dataset.ru !== undefined) { el.querySelector("#repdays").hidden = el.querySelector("[data-ru]").value !== "week"; repKind = "custom"; await saveRule(customRule(), repMode); }
     else if (e.target.dataset.assign !== undefined) { const r = await sb.rpc("owner_assign_task", { p_id: id, p_bot: e.target.value || null }); if (r.error) err(r.error); else { msg("Assigned."); after?.(); } }
   };
   el.onclick = async (e) => {
     const q = (s) => e.target.closest(s);
     if (q("[data-rv]")) { const r = await sb.rpc("owner_review_task", { p_id: id, p_decision: q("[data-rv]").dataset.rv, p_comment: el.querySelector("[data-rvc]").value.trim() || null }); if (r.error) err(r.error); else closeMe(); }
-    else if (q("[data-qd]")) { const k = q("[data-qd]").dataset.qd, d = k === "none" ? "" : ymd(Number(k)); if (await upd({ due: d })) { el.querySelector("[data-f=due]").value = d; el.querySelectorAll("[data-qd]").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.qd === "none" ? "" : ymd(Number(b.dataset.qd))) === d))); } }
+    else if (q("[data-rep]")) { const k = q("[data-rep]").dataset.rep; repKind = k; el.querySelectorAll("[data-rep]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.rep === k)));
+      el.querySelector("#repcustom").hidden = k !== "custom";
+      const a = due ?? ymd(0), P = { daily: { unit: "day", interval: 1 }, weekdays: { unit: "week", interval: 1, weekdays: [1, 2, 3, 4, 5] }, weekly: { unit: "week", interval: 1, weekdays: [dow(a)] }, monthly: { unit: "month", interval: 1 } };
+      if (k === "never") { const r = await sb.rpc("owner_stop_repeat", { p_id: id }); if (r.error && !/not_repeating/.test(r.error.message ?? "")) err(r.error); else { repRule = null; msg("Saved."); after?.(); await showNext(); } }
+      else if (k === "custom") { el.querySelectorAll("[data-rdow]").forEach((b) => b.setAttribute("aria-pressed", String(repRule?.weekdays ? repRule.weekdays.includes(Number(b.dataset.rdow)) : Number(b.dataset.rdow) === dow(a)))); await saveRule(customRule(), repMode); }
+      else await saveRule({ ...P[k], anchor: a }, repMode); }
+    else if (q("[data-rdow]")) { const b = q("[data-rdow]"); b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true")); repKind = "custom"; await saveRule(customRule(), repMode); }
+    else if (q("[data-rmode]")) { const m = q("[data-rmode]").dataset.rmode; el.querySelectorAll("[data-rmode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.rmode === m))); await saveRule(repRule, m); }
+    else if (q("[data-rskip]")) { const r = await sb.rpc("owner_skip_task", { p_id: id, p_today: ymd(0) }); if (r.error) err(r.error); else { due = r.data.next_due; const dp = el.querySelector("[data-f=due]"); if (dp) dp.value = due; repeatToast(id, "Skipped", r.data, after); await showNext(); } }
+    else if (q("[data-rstop]")) { const r = await sb.rpc("owner_stop_repeat", { p_id: id }); if (r.error) err(r.error); else { repRule = null; repKind = "never"; el.querySelectorAll("[data-rep]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.rep === "never"))); el.querySelector("#repcustom").hidden = true; msg("This task no longer repeats."); after?.(); await showNext(); } }
+    else if (q("[data-qd]")) { const k = q("[data-qd]").dataset.qd, d = k === "none" ? "" : ymd(Number(k)); if (await upd({ due: d })) { due = d; el.querySelector("[data-f=due]").value = d; el.querySelectorAll("[data-qd]").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.qd === "none" ? "" : ymd(Number(b.dataset.qd))) === d))); } }
     else if (q("[data-f=private]")) { const on = q("[data-f=private]").getAttribute("aria-checked") !== "true"; if (await upd({ private: on })) q("[data-f=private]").setAttribute("aria-checked", String(on)); }
     else if (q("[data-who]")) { const bot = q("[data-who]").dataset.who === "bot"; el.querySelectorAll("[data-who]").forEach((b) => b.setAttribute("aria-pressed", String(b === q("[data-who]")))); el.querySelector("[data-assign]").hidden = !bot;
       if (!bot) { const r = await sb.rpc("owner_assign_task", { p_id: id, p_bot: null }); if (r.error) err(r.error); else { msg("Assigned to you."); after?.(); } } }
     else if (q("[data-addsub]")) { const v = el.querySelector("[data-newsub]").value.trim(); if (!v) return; const r = await sb.rpc("owner_add_subtask", { p_parent: id, p_title: v, p_details: null }); if (r.error) err(r.error); else { closeMe(); taskDetail(id, after); } }
     else if (q("[data-open-task]")) { closeMe(); taskDetail(q("[data-open-task]").dataset.openTask, after); }
     else if (q("[data-ind]")) { const r = await sb.rpc(q("[data-ind]").dataset.ind === "in" ? "owner_indent_task" : "owner_outdent_task", { p_id: id }); if (r.error) err(r.error); else { msg(q("[data-ind]").dataset.ind === "in" ? "Now a subtask of the task above." : "Moved out one level."); after?.(); } }
-    else if (q("[data-complete]")) { const ans = el.querySelector("[data-ans]")?.value.trim(); let r = await sb.rpc("owner_complete_task", ans ? { p_id: id, p_answer: ans } : { p_id: id }); if (ans && r.error && missing(r.error)) r = await sb.rpc("owner_complete_task", { p_id: id }); if (r.error) err(r.error); else closeMe(); }
+    else if (q("[data-complete]")) { const ans = el.querySelector("[data-ans]")?.value.trim(); if (await finishTask(id, ans, after)) closeMe(); }
     else if (q("[data-drop]")) { if (confirm("Drop this task?") && await upd({ status: "dropped" })) closeMe(); }
   };
+  if (repeatOn) showNext();
 }
 
 // ---------- tasks (Reminders style) ----------
 let selected = null, lastGroup = "", inboxAll = false, quickPrivate = false, doneOpen = new Set(), collapsed = new Set(JSON.parse(pref("tcol", "[]")));
 export async function drawTasks(main) {
-  const [tr, pr, bt] = await Promise.all([
-    sb.from("tasks").select("id,title,status,due,priority,project_id,private,completed_at,needs_human,parent_id,sort_order,assigned_to,created_at").eq("level", "personal").neq("status", "dropped").limit(600),
+  const TCOLS = "id,title,status,due,priority,project_id,private,completed_at,needs_human,parent_id,sort_order,assigned_to,created_at,repeat";
+  let [tr, pr, bt] = await Promise.all([
+    sb.from("tasks").select(TCOLS + ",repeat_rule").eq("level", "personal").neq("status", "dropped").limit(600),
     sb.from("projects").select("id,name,private").order("name"),
     sb.from("tasks").select("project_id").eq("level", "project").not("status", "in", "(done,dropped,someday)").limit(1000)]);
+  if (tr.error && missing(tr.error)) tr = await sb.from("tasks").select(TCOLS).eq("level", "personal").neq("status", "dropped").limit(600);   // a database before repeating rules
   const botOpen = {}; for (const t of (bt?.data ?? [])) botOpen[t.project_id] = (botOpen[t.project_id] ?? 0) + 1;
   if (tr.error) return missing(tr.error) ? false : (main.innerHTML = `<p class="mut"><b>Could not load your tasks.</b> ${esc(String(tr.error.message ?? "").slice(0, 140))}. Reload the page; if it keeps happening, sign out and sign in again. (Signed in with the wrong login? Use the owner login.)</p>`, true);
   if (pr.error) return false;
@@ -369,13 +459,13 @@ export async function drawTasks(main) {
   // Finished tasks wait behind one quiet line at the end of each list, as in Reminders.
   const doneBlock = (g) => { const d = doneIn(g); if (!d.length) return ""; const o = doneOpen.has(gk(g));
     return `<button class="cmp" data-donefold="${gk(g)}" aria-expanded="${o}">Completed · ${d.length} <span class="chev">${o ? "▾" : "▸"}</span></button>${o ? d.map((t) => row(t, 0)).join("") : ""}`; };
-  const meta = (t) => t.status === "done" ? "" : [fmtDue(t.due), t.assigned_to ? "bot: " + who(t.assigned_to) : "", t.needs_human ? "asked by a bot" : ""].filter(Boolean).join(" · ");
+  const meta = (t) => t.status === "done" ? "" : [fmtDue(t.due), t.repeat_rule || t.repeat ? "↻ " + esc(repLabel(t)) : "", t.assigned_to ? "bot: " + who(t.assigned_to) : "", t.needs_human ? "asked by a bot" : ""].filter(Boolean).join(" · ");
   const row = (t, lvl) => `<div class="tk ${t.status === "done" ? "done" : ""} ${selected === t.id ? "sel" : ""}" data-id="${t.id}" data-pid="${t.project_id ?? ""}" style="margin-left:${lvl * 26}px">
     <button class="ck ${t.status === "done" ? "on" : ""}" data-check="${t.id}" aria-label="${t.status === "done" ? "Done, tap to reopen" : "Mark done"}"></button>
     <button class="rt" data-select="${t.id}"><b>${esc(t.title)}</b>${t.private ? lock : ""}<small>${meta(t)}</small></button>
     <button class="info" data-detail="${t.id}" aria-label="Details">i</button><span class="h" data-drag="${t.id}" role="button" aria-label="Drag to reorder" title="Drag to reorder">⋮⋮</span></div>${(kids.get(t.id) ?? []).sort(ord).map((k) => row(k, lvl + 1)).join("")}`;
   const sel = all.find((t) => t.id === selected);
-  main.innerHTML = `<div class="tlist">${groups.map((g) => { const ts0 = tops(g), ts = g.key === "inbox" ? ts0.slice().sort((x, y) => String(y.created_at).localeCompare(String(x.created_at))).slice(0, inboxAll ? 9999 : 10) : ts0, c = cnt(g), col = collapsed.has(gk(g));
+  main.innerHTML = `<div class="tlist">${all.length ? "" : '<p class="mut" style="margin:.4rem .2rem .8rem">No tasks yet. Type your first one in the box at the bottom and tap Add.</p>'}${groups.map((g) => { const ts0 = tops(g), ts = g.key === "inbox" ? ts0.slice().sort((x, y) => String(y.created_at).localeCompare(String(x.created_at))).slice(0, inboxAll ? 9999 : 10) : ts0, c = cnt(g), col = collapsed.has(gk(g));
       return `<div class="grp" data-gid="${g.id ?? ""}" data-gkey="${gk(g)}"><button class="gh" data-fold="${gk(g)}" aria-expanded="${!col}"><span class="chev">${col ? "▸" : "▾"}</span><b>${esc(g.name)}</b>${g.private ? lock : ""}<span class="n">${c || (!g.key && botOpen[g.id] ? `<span class="mut">${botOpen[g.id]} bot task${botOpen[g.id] > 1 ? "s" : ""}</span>` : "")}</span></button>${col || (!g.key && !ts.length && botOpen[g.id] && !doneIn(g).length) ? "" : (g.key === "inbox" ? '<p class="mut gnote">New tasks land here. Your chief of staff can see them and sorts them into projects, and asks you when unsure.</p>' : g.key === "private" ? '<p class="mut gnote">No bot can see these.</p>' : "") + ts.map((t) => row(t, 0)).join("") + (g.key === "inbox" && ts0.length > ts.length ? `<button class="more" data-inboxmore>Show ${ts0.length - ts.length} more</button>` : "") + doneBlock(g) || (botOpen[g.id] ? `<p class="mut empty">Nothing of yours here. ${botOpen[g.id]} bot task${botOpen[g.id] > 1 ? "s are" : " is"} open in this project: <button class="lnk" data-goto="projects/${g.id}/board">see the board</button>.</p>` : '<p class="mut empty">Nothing here. Add a task below, or drag one in.</p>')}</div>`; }).join("")}</div>
     <div class="dock">${sel ? `<div class="tools"><button data-ind="in">⇥ Indent</button><button data-ind="out">⇤ Outdent</button><button data-moveto>Move to…</button><button data-up>Move up</button><button data-down>Move down</button><button data-priv>${sel.private ? "Make visible" : `${"🔒"} Make private`}</button></div>` : ""}
       <div class="quick"><input id="qadd" placeholder="New task" maxlength="200" aria-label="New task"><button class="lockb lk" role="switch" data-lockq aria-checked="${quickPrivate}" aria-label="Add as private: no bot can see it" title="Private: no bot can see it"><span class="lk-o">${OPEN}</span><span class="lk-c">${LOCKED}</span></button><button class="yes" data-add>Add</button></div></div>`;
@@ -391,7 +481,7 @@ export async function drawTasks(main) {
   const flat = () => [...main.querySelectorAll(".tk")].map((e) => e.dataset.id);
   main.onclick = async (e) => {
     const q = (s) => e.target.closest(s);
-    if (q("[data-check]")) { const id = q("[data-check]").dataset.check, t = all.find((x) => x.id === id); const r = t.status === "done" ? await sb.rpc("owner_update_task", { p_id: id, p_changes: { status: "next" } }) : await sb.rpc("owner_complete_task", { p_id: id }); if (r.error) err(r.error); else rerender(); }
+    if (q("[data-check]")) { const id = q("[data-check]").dataset.check, t = all.find((x) => x.id === id); if (t.status === "done") { const r = await sb.rpc("owner_update_task", { p_id: id, p_changes: { status: "next" } }); if (r.error) err(r.error); else rerender(); } else { await finishTask(id, null, rerender); rerender(); } }
     else if (q("[data-detail]")) taskDetail(q("[data-detail]").dataset.detail, rerender);
     else if (q("[data-select]")) { selected = selected === q("[data-select]").dataset.select ? null : q("[data-select]").dataset.select; rerender(); }
     else if (q("[data-fold]")) { const k = q("[data-fold]").dataset.fold; collapsed.has(k) ? collapsed.delete(k) : collapsed.add(k); setPref("tcol", JSON.stringify([...collapsed])); rerender(); }
