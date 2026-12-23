@@ -338,6 +338,21 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   await p.context().close();
 }
 
+// ---- the one address file: both consent pages must reach the project they are named for ----
+for (const [file, host, name] of [["consent.html", "tjyhrwoqlwvnmgggckqd.supabase.co", "demo"], ["consent-personal.html", "grwryedteipeouqeiqho.supabase.co", "personal"]]) {
+  const ctx = await browser.newContext(), page = await ctx.newPage(), hosts = new Set(), errs = [];
+  await ctx.addInitScript(([k, v]) => localStorage.setItem(k, v), [`sb-${host.split(".")[0]}-auth-token`, JSON.stringify({ access_token: "x.y.z", refresh_token: "r", token_type: "bearer", expires_in: 1, expires_at: 1, user: { id: "u" } })]);   // an expired sign-in only the right project's client will find, so it asks that project to refresh it
+  await ctx.route((u) => u.hostname.endsWith("supabase.co"), (r) => { hosts.add(new URL(r.request().url()).hostname); r.abort(); });
+  page.on("pageerror", (e) => errs.push(e.message));
+  await page.goto(BASE.replace("/app/index.html", `/oauth/${file}?authorization_id=test`)); await page.waitForTimeout(1500);
+  check(`${name} consent page reads web/projects.js and reaches its own project`, hosts.has(host) && hosts.size === 1 && errs.length === 0, [...hosts].join() + errs.join());
+  await ctx.close();
+}
+{ const ctx = await browser.newContext(), page = await ctx.newPage(), hosts = new Set();
+  await ctx.addInitScript(([k, v]) => localStorage.setItem(k, v), ["sb-tjyhrwoqlwvnmgggckqd-auth-token", JSON.stringify({ access_token: "x.y.z", refresh_token: "r", token_type: "bearer", expires_in: 1, expires_at: 1, user: { id: "u" } })]);
+  await ctx.route((u) => u.hostname.endsWith("supabase.co"), (r) => { hosts.add(new URL(r.request().url()).hostname); r.abort(); });
+  await page.goto(BASE + "?project=demo"); await page.waitForTimeout(1500);
+  check("the app with ?project=demo still reaches the demo project", hosts.has("tjyhrwoqlwvnmgggckqd.supabase.co") && !hosts.has("grwryedteipeouqeiqho.supabase.co"), [...hosts].join()); await ctx.close(); }
 await browser.close(); server.close();
 console.log(fails.length ? `\n${fails.length} failed:\n- ${fails.join("\n- ")}` : "\nAll checks passed.");
 process.exit(fails.length ? 1 : 0);

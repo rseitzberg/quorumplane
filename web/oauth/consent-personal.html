@@ -10,14 +10,13 @@
 </style></head><body>
 <h1>Approve a bot</h1>
 <div id="app">Loading…</div>
+<script src="../projects.js"></script>
 <script src="../vendor/supabase-js-2.121.0.js"></script>
 <script type="module">
 // Consent page for the OAuth server. Only needs the project URL and publishable key (both public).
 // This copy defaults to the PERSONAL project (the demo uses consent.html).
 const { createClient } = window.supabase;
-const PROJECTS = {
-  demo: ["https://tjyhrwoqlwvnmgggckqd.supabase.co", "sb_publishable_z3DPw4_lxLtSmxI88DEfRg_1W7PUOvE"],
-  personal: ["https://grwryedteipeouqeiqho.supabase.co", "sb_publishable_JCP1FQexcjDoCGLp7g7vTA_2-jZoZqd"],
+const PROJECTS = { ...window.QP_PROJECTS,   // addresses and public keys live in web/projects.js
   local: ["http://127.0.0.1:54321", new URLSearchParams(location.search).get("key") ?? ""],
 };
 const q = new URLSearchParams(location.search);
