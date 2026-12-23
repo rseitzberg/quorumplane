@@ -345,5 +345,11 @@ check(JSON.stringify((await call(GROK, "standup_facts")).data).includes("draft t
 const PLo = await OLD.change(CLAUDE, "set_plan", { line: "x", project_id: PID }, OB);
 check(PLo.isError && PLo.text.includes("observer_read_only"), "17 an observer cannot set a plan");
 
+
+// 18. waking projects: with nothing set up the tick sends nothing, and a stranger calling it learns nothing
+const WT = await fetch(URL.replace(/\/mcp$/, "/mcp/wake-tick"), { method: "POST" });
+const WTj = await WT.json();
+check(WT.ok && WTj.sent === 0 && Object.keys(WTj).length === 1, "18 the wake tick with nothing set up sends nothing and says only a count");
+
 console.log(bad ? `FAIL (${bad} of ${n})` : `PASS (${n} checks)`);
 process.exit(bad ? 1 : 0);

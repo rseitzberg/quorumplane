@@ -38,3 +38,21 @@ Limits (from the docs): 30 fires an hour per task, 100 an hour per account; fire
 6. **Cost of a wake that finds nothing.** One cold Claude session: project instructions, the tool list and one
    `my_brief` call, then it stops. The token cost is not documented and not measured yet; the test should read the
    usage page before and after one wake to get a number. The limits above exist so empty wakes stay rare.
+
+## As built (branch claude/wake-projects)
+
+The wake test passed on 2026-12-23: an API trigger on a scheduled task owned by a project opened a new thread in that
+project, and its bot claimed the waiting task. The design above is now built, with these differences:
+
+- **Where the URL and token live.** In Supabase Vault (encrypted), not in a function secret. The owner pastes them once on the
+  bot's page; `owner_set_wake` is write-only and nothing ever returns them. Only `wake_claim`, callable by the rules server alone,
+  decrypts them, for one call. No bot tool, screen or log shows them. Removing the setup deletes the secret.
+- **What wakes a bot.** A task assigned to it (status next) or an answer to something it asked. Never a paused bot, a bot under a
+  usage block, a bot whose project is parked or closed, or a bot with no waiting work.
+- **Grouping.** After the first change, wait 10 minutes (setting `wake_group_seconds`), then send one wake for everything waiting.
+- **Limits, all adjustable by the owner.** 3 wakes per bot per 24 hours (`owner_set_wake`), 10 across all projects
+  (`owner_set_wake_limits`). After two wakes in a row in which the bot wrote nothing, at most one wake a day until it does.
+- **Sending.** A database job calls the rules server every 2 minutes (`/wake-tick`); it sends the fixed text "There is waiting work in
+  Quorumplane." to the stored fire address (checked to be Anthropic's), and records only the HTTP status and counts (`wake_log`).
+- **Not built yet.** The screen for pasting the URL and token (redesign thread), an owner alert when a project wakes twice with nothing
+  to do, and app-managed schedules (these should reuse the same caps).
