@@ -316,7 +316,7 @@ check(META.every((x) => tl.some((t) => t.name === x)), "the three discovery tool
 const ro = (name) => tl.find((t) => t.name === name)?.annotations?.readOnlyHint;
 check(ro("my_brief") === true && ro("read_action") === true && ro("claim_task") === false && ro("change_action") === false, "read-only and changing tools are marked apart");
 const la = JSON.parse((await call(one, "list_actions")).text);
-check(la.actions.length === named.length && la.actions.every((a) => a.mode === "read" || a.mode === "change") && !!la.tools_version, "list_actions lists every current action with its mode");
+check(la.actions.length === named.length + 3 && named.every((t) => la.actions.some((a) => a.name === t.name)) && ["add_list_template", "update_list_template", "my_list_templates"].every((x) => la.actions.some((a) => a.name === x)) && la.actions.every((a) => a.mode === "read" || a.mode === "change") && !!la.tools_version, "list_actions lists every current action with its mode (the three list-template actions are only here, not in the menu)");
 check(la.actions.find((a) => a.name === "list_projects")?.mode === "read" && la.actions.find((a) => a.name === "claim_task")?.mode === "change", "modes are right for a read and a change");
 const brief = (await call(one, "my_brief")).text;
 check(brief.includes("tools_version") && brief.includes("list_actions") && brief.includes(la.tools_version), "my_brief carries the tools version and points to list_actions");
@@ -372,6 +372,17 @@ const reqd = await call(cos, "change_action", { action: "request_capability_repo
 check(!reqd.isError && reqd.text.includes("E2E pasted chat") === false, "requests only cover chats that are due");
 check((await call(cos, "change_action", { action: "prove_capability", arguments: { subject: "e2e-cos", item: "web", task_id: "e2e00000-0000-4000-8000-000000000001" } })).text.includes("cannot_prove_own_capability"), "the chief cannot prove its own entry");
 
+
+// ---- list templates: a project bot adds a template, the chief of staff adds an item to an open list, a project bot cannot read lists
+const lt = await call(one, "add_list_template", { name: "E2E packing", project_id: P.replace(/'/g, ""), items: [{ name: "Charger" }, { name: "Toothbrush" }] });
+check(!lt.isError && lt.text.includes("template"), "a project bot adds a list template");
+check((await call(one, "my_list_templates")).text.includes("E2E packing"), "and sees it among its own templates");
+check((await call(two, "update_list_template", { template_id: JSON.parse(lt.text).data.template, name: "hijack" })).isError, "another bot cannot change it");
+check((await call(one, "open_lists")).isError, "a project bot cannot read the owner's lists");
+await sql(`insert into public.lists (id, name, use_quantities) values ('e2e00000-0000-4000-8000-0000000000f1', 'E2E trip', false) on conflict do nothing;`);
+const ai = await call(cos, "add_list_item", { list_id: "e2e00000-0000-4000-8000-0000000000f1", name: "Dog leash" });
+check(!ai.isError && (await call(cos, "open_lists")).text.includes("Dog leash"), "the chief of staff adds an item to an open list and reads it back");
+await sql(`delete from public.lists where id = 'e2e00000-0000-4000-8000-0000000000f1'; delete from public.list_templates where name = 'E2E packing';`);
 
 console.log(bad === 0 ? `PASS (${n} checks)` : `FAIL (${bad} of ${n})`);
 process.exit(bad === 0 ? 0 : 1);

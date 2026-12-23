@@ -183,6 +183,33 @@ export function sampleData() {
 }
 
 // Answers to the owner_* reads the redesigned screens use, built from the sample data.
+
+// Lists demo (read-only): two stores, a packing list and a template a bot made. All invented.
+const LISTS_DEMO = (() => {
+  const it = (n, section, qty) => ({ name: n, section, qty });
+  const T = {
+    "t-heb": { name: "H-E-B", use_quantities: true, use_sections: true, created_by: "owner", project: null, items: [it("Bananas", "Produce", 1), it("Baby spinach", "Produce", 1), it("Lemons", "Produce", 3), it("Sourdough", "Bakery", 1), it("Milk, 1 gal", "Dairy and eggs", 1), it("Eggs, dozen", "Dairy and eggs", 1), it("Greek yogurt", "Dairy and eggs", 2), it("Pasta", "Pantry", 2), it("Olive oil", "Pantry", 1)] },
+    "t-wal": { name: "Walmart", use_quantities: true, use_sections: true, created_by: "owner", project: null, items: [it("Paper towels", "Household", 1), it("Dish soap", "Household", 1), it("Batteries, AA", "Electronics", 1)] },
+    "t-pack": { name: "Weekend packing", use_quantities: false, use_sections: false, created_by: "owner", project: null, items: ["Phone charger", "Toothbrush", "Rain jacket", "Running shoes", "Sunglasses", "Swimsuit"].map((n) => it(n, null, null)) },
+    "t-launch": { name: "Launch-day checklist", use_quantities: false, use_sections: true, created_by: "Marlow", project: "Launch - Tidepool 2.0", items: [it("Landing page live", "Before", null), it("Demo video published", "Before", null), it("Announcement scheduled", "Before", null), it("Post in the customer channel", "During", null), it("Reply to first comments", "During", null), it("Send the results summary", "After", null)] },
+  };
+  Object.entries(T).forEach(([k, t]) => { t.id = k; t.hidden = false; t.items.forEach((x, i) => { x.id = k + "-" + i; }); });
+  const L = {
+    "l-heb": { name: "H-E-B · Sat", status: "open", tpl: "t-heb", items: [["Bananas", 0], ["Baby spinach", 0], ["Lemons", 0], ["Sourdough", 0], ["Milk, 1 gal", 0], ["Eggs, dozen", 0], ["Pasta", 1], ["Olive oil", 1], ["Birthday candles", 0, true]] },
+    "l-pack": { name: "Packing · Austin trip", status: "open", tpl: "t-pack", items: [["Phone charger", 1], ["Toothbrush", 1], ["Rain jacket", 0], ["Running shoes", 0], ["Sunglasses", 1]] },
+    "l-old": { name: "H-E-B · last week", status: "done", tpl: "t-heb", items: [["Bananas", 1], ["Milk, 1 gal", 1], ["Eggs, dozen", 1]] },
+  };
+  const build = (id) => { const l = L[id]; if (!l) return null; const t = T[l.tpl];
+    return { id, name: l.name, status: l.status, use_quantities: t.use_quantities, template_id: t.id, created_at: at(l.status === "open" ? -1 : -8), finished_at: l.status === "done" ? at(-7) : null,
+      items: l.items.map(([n, c, extra], i) => { const m = t.items.find((x) => x.name === n); return { id: id + "-" + i, name: n, section: m?.section ?? null, qty: m?.qty && m.qty > 1 ? m.qty : null, checked: !!c, checked_at: null, extra: !!extra, added_by: "owner" }; }) }; };
+  return {
+    overview: () => ({ lists: Object.keys(L).map((id) => { const b = build(id); return { id, name: b.name, status: b.status, created_at: b.created_at, finished_at: b.finished_at, total: b.items.length, left: b.items.filter((x) => !x.checked).length }; }),
+      templates: Object.values(T).map((t) => ({ id: t.id, name: t.name, created_by: t.created_by, project: t.project, hidden: false, use_quantities: t.use_quantities, use_sections: t.use_sections, items: t.items.length, sections: new Set(t.items.map((x) => x.section).filter(Boolean)).size })) }),
+    template: (id) => (T[id] ? { data: T[id], error: null } : { data: null, error: { message: "template_not_found" } }),
+    list: (id) => { const b = build(id); return b ? { data: b, error: null } : { data: null, error: { message: "list_not_found" } }; },
+  };
+})();
+
 function demoRpc(D, fn, a) {
   const row = (t) => ({ id: t.id, title: t.title, status: t.status, parent_id: t.parent_id, section_id: t.section_id, sort_order: t.sort_order, assigned_to: t.assigned_to, claimed_by: t.claimed_by, due: t.due,
     priority: t.priority, private: t.private, hidden: t.private, level: t.level, needs_human: t.needs_human, kind: "task", project_id: t.project_id, created_at: t.created_at, updated_at: t.updated_at,
@@ -205,6 +232,9 @@ function demoRpc(D, fn, a) {
       { key: "role:reviewer", version: 1, body: "Check the work against the task. Approve small things yourself; send anything public to the owner.", changed_by: "owner", at: new Date(Date.now() - 9 * 864e5).toISOString() },
       { key: "role:chief_of_staff", version: 1, body: "Sort the Inbox, keep the projects moving, and ask the owner when unsure.", changed_by: "owner", at: new Date(Date.now() - 9 * 864e5).toISOString() }] });
     case "owner_get_daily_limits": return ok({ tasks: { per_bot: 10, shared: 40, used_today: 31 }, entries: { per_bot: 20, shared: 60, used_today: 17 }, requests: { per_bot: 10, shared: 30, used_today: 6 } });
+    case "owner_lists_overview": return ok(LISTS_DEMO.overview());
+    case "owner_get_template": return LISTS_DEMO.template(a.p_id);
+    case "owner_get_list": return LISTS_DEMO.list(a.p_id);
     case "owner_wake_limits": return ok({ global_daily_cap: 10, group_seconds: 600 });
     case "owner_set_wake_limits": return ok({ ok: true });
     case "owner_set_daily_limits": return ok({ saved: true });

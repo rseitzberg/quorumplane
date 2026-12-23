@@ -87,6 +87,9 @@ Today (what needs you, the daily standup, bots needing attention), Projects, Bot
 and wake setup), Tasks (inbox, sections, subtasks, repeating tasks), Approvals, Knowledge, Rules, Activity, Dashboards and
 Settings (look, daily limits, notifications). `web/demo/` is a view-only copy with fictional data bundled in the page.
 
+## Lists and list templates
+Owner-only lists made from reusable templates (stores, packing, any checklist). Tables: `list_templates`, `list_template_items`, `lists`, `list_items`; none is readable by the app directly, only through owner functions. Bot tools: `add_list_template` and `update_list_template` (a bot edits only its own templates), `my_list_templates`, and, for the chief of staff only, `open_lists` and `add_list_item`. Project bots never see the owner's lists. Details and the no-signal design are in docs/LISTS.md.
+
 ## What each release added
 
 - **v0.9.0:** daily standup (`standup_windows`, `bot_plans`, `standup_facts`, `owner_standup`; the daily message that pings the

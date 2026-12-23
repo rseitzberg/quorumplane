@@ -300,8 +300,33 @@ main button.yes,main .bar2 button{min-height:44px}
 /* first-run steps */
 #firstrun .step{display:flex;gap:.7rem;margin:.7rem 0 0;align-items:flex-start}#firstrun .tick{flex:none;width:28px;height:28px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font-weight:700;font-size:.85rem}#firstrun .tick.on{background:var(--go);border-color:var(--go);color:#fff}
 
+/* lists and list templates */
+.l-sec{font-size:.78rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);margin:.9rem .2rem .2rem;display:flex;align-items:center;gap:.4rem}
+.l-row{display:flex;align-items:center;gap:.5rem;min-height:56px;border-bottom:1px solid var(--line);padding:.2rem}.l-row.l-dim{opacity:.6}.l-row.l-dim .l-t{text-decoration:line-through}
+.l-t{flex:1 1 10rem;font-size:1.05rem;min-width:0}.l-row.l-tpl{flex-wrap:wrap;justify-content:flex-end}.l-t small{display:block;color:var(--mute);font-size:.8rem;text-decoration:none}
+.l-main{all:unset;display:flex;align-items:center;flex:1;min-height:56px;cursor:pointer;gap:.5rem}.l-go{color:var(--mute);font-size:1.4rem}
+.l-box{flex:none;width:30px;height:30px;min-height:30px!important;padding:0!important;border-radius:8px;border:2px solid var(--mute);background:none;display:grid;place-items:center;font-weight:700;color:var(--goink)}.l-box.on{background:var(--go);border-color:var(--go)}
+.l-box{position:relative}.l-box::after{content:"";position:absolute;inset:-8px}
+.l-step{display:flex;align-items:center;flex:none}.l-step button{width:44px;height:44px;border-radius:50%;font-size:1.3rem;padding:0}.l-step b{min-width:1.6rem;text-align:center}
+.l-chip{background:var(--chip);border-radius:99px;padding:.15rem .6rem;font-size:.8rem;color:var(--mute);display:inline-block;flex:none}
+.l-pri{min-height:44px;border-radius:12px;padding:0 1rem;background:var(--go);color:var(--goink);border:0;font-weight:700}.l-pri:disabled{opacity:.5}
+.l-wide{width:100%;min-height:52px;border-radius:14px;font-size:1.05rem}
+.l-sm{min-height:44px;border-radius:12px;padding:0 .8rem;flex:none}
+.l-acts{display:flex;gap:.5rem;flex-wrap:wrap;margin:.9rem 0}.l-acts button{min-height:44px}
+.l-add{display:flex;gap:.5rem;margin:.6rem 0}.l-add input{flex:1;min-height:48px;font-size:16px;border-radius:10px}.l-add button{min-height:48px;border-radius:10px;padding:0 1rem}
+.l-bar{position:sticky;bottom:0;padding:.7rem 0 calc(.7rem + env(safe-area-inset-bottom));background:var(--paper);border-top:1px solid var(--line);margin-top:.6rem}
+.l-back{background:none;border:0;color:var(--go);min-height:44px;padding:0;font-size:1rem}
+.l-h{font-size:1.2rem;margin:.2rem 0 .4rem}.l-pad{margin:.3rem .2rem;font-size:.9rem}
+.l-off{background:var(--chip);border-radius:10px;padding:.5rem .7rem;font-size:.85rem;color:var(--mute);margin:.3rem 0}
+.l-mv{display:inline-flex;flex:none}.l-mv button{min-height:44px;min-width:36px;padding:0;border:0;background:none;color:var(--mute)}
+.l-in{flex:1;min-width:0;min-height:44px}.l-q{width:4.2rem;min-height:44px}.l-sc{width:7rem;min-height:44px}
+.l-sw{display:flex;gap:1rem;flex-wrap:wrap;margin:.4rem 0}.l-sw label{display:flex;align-items:center;gap:.4rem;min-height:44px}
+.l-row.l-ed{flex-wrap:wrap;padding:.4rem .2rem}.l-ed .l-in{flex:1 1 0}.l-ext{flex-basis:100%;display:flex;gap:.5rem;padding-left:4.8rem}.l-ext .l-sc{flex:1}
 /* tap size: rules rows */
 #main details.t>summary,details.t>summary{min-height:44px;display:flex;align-items:center;flex-wrap:wrap;gap:.3rem}
 /* a shadow at the edge of a sideways-scrolling strip shows there is more to swipe to */
 .kb,.ptabs{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent);padding-right:30px}
 .foot #who{white-space:normal;overflow-wrap:anywhere}
+.l-grip{flex:none;width:32px;min-height:44px;display:grid;place-items:center;color:var(--mute);font-size:1.3rem;letter-spacing:-.2em;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.l-ghost{opacity:.4;background:var(--chip)}.l-run{margin:0}.l-srn{flex:1;min-width:0;min-height:44px;font-weight:700;text-transform:uppercase;font-size:.8rem!important}
+.l-sec .l-srn{border:0;background:none}.l-items{min-height:8px}
