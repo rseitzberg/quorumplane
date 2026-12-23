@@ -126,6 +126,10 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   check(pre + "complete saves", rows[0].status === "done", rows[0].status);
   await p.reload(); await p.waitForTimeout(900);
   check(pre + "done task is hidden after reload", !(await p.locator("main").innerText()).includes(`Replace filter ${dname}`));
+  check(pre + "finished tasks wait behind a quiet Completed line", (await p.locator("[data-donefold]").count()) >= 1);
+  await p.locator("[data-donefold]").first().tap(); await settle(p);
+  check(pre + "opening Completed shows the finished task", (await p.locator("main").innerText()).includes(`Replace filter ${dname}`));
+  await p.locator("[data-donefold]").first().tap(); await settle(p);
   // edit in the sheet
   await p.locator(".tk", { hasText: `Call installer ${dname}` }).locator("[data-detail]").tap(); await p.waitForSelector(".sheet [data-f=title]");
   await p.fill(".sheet [data-f=title]", `Call two installers ${dname}`); await p.locator(".sheet [data-f=title]").blur();

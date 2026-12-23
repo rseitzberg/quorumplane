@@ -341,7 +341,7 @@ export async function taskDetail(id, after) {
 }
 
 // ---------- tasks (Reminders style) ----------
-let selected = null, lastGroup = "", inboxAll = false, quickPrivate = false, showDone = false, collapsed = new Set(JSON.parse(pref("tcol", "[]")));
+let selected = null, lastGroup = "", inboxAll = false, quickPrivate = false, doneOpen = new Set(), collapsed = new Set(JSON.parse(pref("tcol", "[]")));
 export async function drawTasks(main) {
   const [tr, pr, bt] = await Promise.all([
     sb.from("tasks").select("id,title,status,due,priority,project_id,private,completed_at,needs_human,parent_id,sort_order,assigned_to,created_at").eq("level", "personal").neq("status", "dropped").limit(600),
@@ -350,8 +350,8 @@ export async function drawTasks(main) {
   const botOpen = {}; for (const t of (bt?.data ?? [])) botOpen[t.project_id] = (botOpen[t.project_id] ?? 0) + 1;
   if (tr.error) return missing(tr.error) ? false : (main.innerHTML = `<p class="mut">Sign in as the owner to manage your tasks.</p>`, true);
   if (pr.error) return false;
-  const projs = pr.data ?? [], all = tr.data ?? [], weekAgo = Date.now() - 7 * 864e5;
-  const vis = all.filter((t) => t.status !== "done" || (showDone && t.completed_at && new Date(t.completed_at) > weekAgo));
+  const projs = pr.data ?? [], all = tr.data ?? [];
+  const monthAgo = Date.now() - 30 * 864e5, vis = all.filter((t) => t.status !== "done"), doneIn = (g) => all.filter((t) => t.status === "done" && inG(t, g) && !t.parent_id && t.completed_at && new Date(t.completed_at) > monthAgo).sort((x, y) => String(y.completed_at).localeCompare(String(x.completed_at)));
   const ord = (a, b) => (a.sort_order ?? 9e18) - (b.sort_order ?? 9e18) || String(a.created_at).localeCompare(String(b.created_at));
   const byId = new Map(vis.map((t) => [t.id, t])), kids = new Map();
   for (const t of vis) if (t.parent_id && byId.has(t.parent_id)) (kids.get(t.parent_id) ?? kids.set(t.parent_id, []).get(t.parent_id)).push(t);
@@ -362,15 +362,17 @@ export async function drawTasks(main) {
   const cnt = (g) => vis.filter((t) => inG(t, g) && t.status !== "done").length;
   groups.sort((a, b) => (a.key ? (b.key ? (a.key === "inbox" ? -1 : 1) : -1) : b.key ? 1 : (cnt(b) > 0) - (cnt(a) > 0)));
   const gk = (g) => g.key ?? g.id;
-  const meta = (t) => [fmtDue(t.due), t.assigned_to ? "bot: " + who(t.assigned_to) : "", t.needs_human ? "asked by a bot" : ""].filter(Boolean).join(" · ");
+  // Finished tasks wait behind one quiet line at the end of each list, as in Reminders.
+  const doneBlock = (g) => { const d = doneIn(g); if (!d.length) return ""; const o = doneOpen.has(gk(g));
+    return `<button class="cmp" data-donefold="${gk(g)}" aria-expanded="${o}">Completed · ${d.length} <span class="chev">${o ? "▾" : "▸"}</span></button>${o ? d.map((t) => row(t, 0)).join("") : ""}`; };
+  const meta = (t) => t.status === "done" ? "" : [fmtDue(t.due), t.assigned_to ? "bot: " + who(t.assigned_to) : "", t.needs_human ? "asked by a bot" : ""].filter(Boolean).join(" · ");
   const row = (t, lvl) => `<div class="tk ${t.status === "done" ? "done" : ""} ${selected === t.id ? "sel" : ""}" data-id="${t.id}" data-pid="${t.project_id ?? ""}" style="margin-left:${lvl * 26}px">
-    <button class="ck ${t.status === "done" ? "on" : ""}" data-check="${t.id}" aria-label="${t.status === "done" ? "Done" : "Mark done"}">${t.status === "done" ? "✓" : ""}</button>
+    <button class="ck ${t.status === "done" ? "on" : ""}" data-check="${t.id}" aria-label="${t.status === "done" ? "Done, tap to reopen" : "Mark done"}"></button>
     <button class="rt" data-select="${t.id}"><b>${esc(t.title)}</b>${t.private ? lock : ""}<small>${meta(t)}</small></button>
     <button class="info" data-detail="${t.id}" aria-label="Details">i</button><span class="h" data-drag="${t.id}" role="button" aria-label="Drag to reorder" title="Drag to reorder">⋮⋮</span></div>${(kids.get(t.id) ?? []).sort(ord).map((k) => row(k, lvl + 1)).join("")}`;
   const sel = all.find((t) => t.id === selected);
-  main.innerHTML = `<div class="bar2"><span class="sp"></span><label class="mut"><input type="checkbox" data-showdone ${showDone ? "checked" : ""}> Show done</label></div>
-    <div class="tlist">${groups.map((g) => { const ts0 = tops(g), ts = g.key === "inbox" ? ts0.slice().sort((x, y) => String(y.created_at).localeCompare(String(x.created_at))).slice(0, inboxAll ? 9999 : 10) : ts0, c = cnt(g), col = collapsed.has(gk(g));
-      return `<div class="grp" data-gid="${g.id ?? ""}" data-gkey="${gk(g)}"><button class="gh" data-fold="${gk(g)}" aria-expanded="${!col}"><span class="chev">${col ? "▸" : "▾"}</span><b>${esc(g.name)}</b>${g.private ? lock : ""}<span class="n">${c || (!g.key && botOpen[g.id] ? `<span class="mut">${botOpen[g.id]} bot task${botOpen[g.id] > 1 ? "s" : ""}</span>` : "")}</span></button>${col || (!g.key && !ts.length && botOpen[g.id]) ? "" : (g.key === "inbox" ? '<p class="mut gnote">New tasks land here. Your chief of staff can see them and sorts them into projects, and asks you when unsure.</p>' : g.key === "private" ? '<p class="mut gnote">No bot can see these.</p>' : "") + ts.map((t) => row(t, 0)).join("") + (g.key === "inbox" && ts0.length > ts.length ? `<button class="more" data-inboxmore>Show ${ts0.length - ts.length} more</button>` : "") || (botOpen[g.id] ? `<p class="mut empty">Nothing of yours here. ${botOpen[g.id]} bot task${botOpen[g.id] > 1 ? "s are" : " is"} open in this project: <button class="lnk" data-goto="projects/${g.id}/board">see the board</button>.</p>` : '<p class="mut empty">Nothing here. Add a task below, or drag one in.</p>')}</div>`; }).join("")}</div>
+  main.innerHTML = `<div class="tlist">${groups.map((g) => { const ts0 = tops(g), ts = g.key === "inbox" ? ts0.slice().sort((x, y) => String(y.created_at).localeCompare(String(x.created_at))).slice(0, inboxAll ? 9999 : 10) : ts0, c = cnt(g), col = collapsed.has(gk(g));
+      return `<div class="grp" data-gid="${g.id ?? ""}" data-gkey="${gk(g)}"><button class="gh" data-fold="${gk(g)}" aria-expanded="${!col}"><span class="chev">${col ? "▸" : "▾"}</span><b>${esc(g.name)}</b>${g.private ? lock : ""}<span class="n">${c || (!g.key && botOpen[g.id] ? `<span class="mut">${botOpen[g.id]} bot task${botOpen[g.id] > 1 ? "s" : ""}</span>` : "")}</span></button>${col || (!g.key && !ts.length && botOpen[g.id] && !doneIn(g).length) ? "" : (g.key === "inbox" ? '<p class="mut gnote">New tasks land here. Your chief of staff can see them and sorts them into projects, and asks you when unsure.</p>' : g.key === "private" ? '<p class="mut gnote">No bot can see these.</p>' : "") + ts.map((t) => row(t, 0)).join("") + (g.key === "inbox" && ts0.length > ts.length ? `<button class="more" data-inboxmore>Show ${ts0.length - ts.length} more</button>` : "") + doneBlock(g) || (botOpen[g.id] ? `<p class="mut empty">Nothing of yours here. ${botOpen[g.id]} bot task${botOpen[g.id] > 1 ? "s are" : " is"} open in this project: <button class="lnk" data-goto="projects/${g.id}/board">see the board</button>.</p>` : '<p class="mut empty">Nothing here. Add a task below, or drag one in.</p>')}</div>`; }).join("")}</div>
     <div class="dock">${sel ? `<div class="tools"><button data-ind="in">⇥ Indent</button><button data-ind="out">⇤ Outdent</button><button data-moveto>Move to…</button><button data-up>Move up</button><button data-down>Move down</button><button data-priv>${sel.private ? "Make visible" : `${"🔒"} Make private`}</button></div>` : ""}
       <div class="quick"><input id="qadd" placeholder="New task" maxlength="200" aria-label="New task"><button class="lockb lk" role="switch" data-lockq aria-checked="${quickPrivate}" aria-label="Add as private: no bot can see it" title="Private: no bot can see it"><span class="lk-o">${OPEN}</span><span class="lk-c">${LOCKED}</span></button><button class="yes" data-add>Add</button></div></div>`;
   const rerender = () => C.draw();
@@ -389,6 +391,7 @@ export async function drawTasks(main) {
     else if (q("[data-detail]")) taskDetail(q("[data-detail]").dataset.detail, rerender);
     else if (q("[data-select]")) { selected = selected === q("[data-select]").dataset.select ? null : q("[data-select]").dataset.select; rerender(); }
     else if (q("[data-fold]")) { const k = q("[data-fold]").dataset.fold; collapsed.has(k) ? collapsed.delete(k) : collapsed.add(k); setPref("tcol", JSON.stringify([...collapsed])); rerender(); }
+    else if (q("[data-donefold]")) { const k = q("[data-donefold]").dataset.donefold; doneOpen.has(k) ? doneOpen.delete(k) : doneOpen.add(k); rerender(); }
     else if (q("[data-inboxmore]")) { inboxAll = true; rerender(); }
     else if (q("[data-lockq]")) { quickPrivate = !quickPrivate; q("[data-lockq]").setAttribute("aria-checked", String(quickPrivate)); }
     else if (q("[data-add]")) { const v = main.querySelector("#qadd").value.trim(); if (!v) return; const r = await sb.rpc("owner_add_task", { p_title: v, p_project: null, p_private: quickPrivate }); if (r.error) err(r.error); else rerender(); }
@@ -404,7 +407,6 @@ export async function drawTasks(main) {
       el.onclick = (ev) => { const b = ev.target.closest("[data-to]"); if (!b) return; document.querySelector(".sheet:last-of-type")?.remove(); document.querySelector(".dim:last-of-type")?.remove(); dropTo(sel, b.dataset.to); };
     }
   };
-  main.onchange = (e) => { if (e.target.dataset.showdone !== undefined) { showDone = e.target.checked; rerender(); } };
   main.onkeydown = (e) => { if (e.key === "Enter" && e.target.id === "qadd") main.querySelector("[data-add]").click(); };
   // Drag from the handle (touch, pen and mouse). The row follows the pointer; where it lands decides the move.
   main.querySelectorAll("[data-drag]").forEach((h) => h.addEventListener("pointerdown", (ev) => {
