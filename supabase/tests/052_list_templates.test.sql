@@ -1,6 +1,6 @@
 -- List templates: owner makes a template and a list, bots add and edit their own templates, the chief adds items (made-up data).
 begin;
-select plan(25);
+select plan(27);
 insert into public.owners (user_id) values ('aaaaaaaa-0000-4000-8000-000000000001');
 insert into public.projects (id, name) values ('dddddddd-0000-4000-8000-0000000000e1', 'lt-proj'), ('dddddddd-0000-4000-8000-0000000000e2', 'lt-other');
 insert into public.bots (id, name, platform, role, lane_projects) values
@@ -22,6 +22,12 @@ select is((select count(*)::int from public.list_template_items), 3, 'items were
 select is((select created_by from public.list_templates where name = 'Move-out cleaning'), 'lt-worker', 'the template carries the bot''s name');
 do $$ begin for i in 1..4 loop perform public.add_list_template('cccccccc-0000-4000-8000-0000000000e1', 'dddddddd-0000-4000-8000-0000000000e1', 'filler ' || i, false, false, '[{"name":"a"}]'); end loop; end $$;
 select throws_ok($$select public.add_list_template('cccccccc-0000-4000-8000-0000000000e1', 'dddddddd-0000-4000-8000-0000000000e1', 'one too many', false, false, '[{"name":"a"}]')$$, 'P0001', 'daily_cap_reached', 'the daily limit stops a flood');
+
+-- a bot named like the owner cannot add or edit
+insert into public.bots (id, name, platform, role, lane_projects) values ('cccccccc-0000-4000-8000-0000000000e4', 'owner', 'test', 'worker', array['dddddddd-0000-4000-8000-0000000000e1'::uuid]);
+select throws_ok($$select public.add_list_template('cccccccc-0000-4000-8000-0000000000e4', 'dddddddd-0000-4000-8000-0000000000e1', 'x', false, false, '[{"name":"a"}]')$$, 'P0001', 'role_not_allowed', 'a bot named owner cannot add templates');
+insert into public.list_templates (name, created_by) values ('Owner made', 'owner');
+select throws_ok($$select public.update_list_template('cccccccc-0000-4000-8000-0000000000e4', (select id from public.list_templates where name = 'Owner made'), 'hijack', null)$$, 'P0001', 'template_not_yours', 'a bot named owner cannot edit the owner''s templates');
 
 -- the owner
 select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-000000000001","role":"authenticated"}', true);

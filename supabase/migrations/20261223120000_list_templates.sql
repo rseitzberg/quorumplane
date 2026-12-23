@@ -290,7 +290,7 @@ language plpgsql security definer set search_path = '' as $$
 declare b public.bots; made integer; tid uuid;
 begin
   b := public._bot(p_bot);
-  if b.role = 'observer' then raise exception 'role_not_allowed'; end if;
+  if b.role = 'observer' or b.name = 'owner' then raise exception 'role_not_allowed'; end if;
   if p_name is null or length(btrim(p_name)) = 0 or length(p_name) > 120 then raise exception 'name_size'; end if;
   if p_project is null then
     if cardinality(b.lane_projects) > 0 then raise exception 'out_of_lane'; end if;
@@ -312,7 +312,7 @@ declare b public.bots; t public.list_templates;
 begin
   b := public._bot(p_bot);
   select * into t from public.list_templates where id = p_template for update;
-  if not found or t.created_by <> b.name then raise exception 'template_not_yours'; end if;
+  if not found or t.created_by = 'owner' or t.created_by <> b.name then raise exception 'template_not_yours'; end if;
   if p_name is not null and (length(btrim(p_name)) = 0 or length(p_name) > 120) then raise exception 'name_size'; end if;
   if p_name is not null then update public.list_templates set name = btrim(p_name), updated_at = now() where id = t.id; end if;
   if p_items is not null then perform public._write_template_items(t.id, p_items, t.use_sections, t.use_quantities); end if;
