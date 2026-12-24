@@ -73,6 +73,9 @@ jobs:
       - name: Run the whole start flow as a Claude-like and a Grok-like client
         run: node scripts/test-flow.mjs
 
+      - name: Lists as bots use them (chief adds while the owner ticks; template limits)
+        run: node scripts/test-lists-bots.mjs
+
       - name: Check the push helper
         run: node --experimental-strip-types scripts/test-push.mjs
 
