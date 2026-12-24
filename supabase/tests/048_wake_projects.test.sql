@@ -42,7 +42,8 @@ set local role service_role;
 select public.wake_result((select id from public.wake_log limit 1), 503, false);
 reset role;
 select is((select pending_since is not null from public.bot_wake where bot_id = 'cccccccc-0000-4000-8000-0000000000f1'), true, 'a failed fire queues a retry');
--- daily cap of 2: the second wake is allowed, the third is held
+-- daily cap of 2: the second wake is allowed, the third is held (the first wake got through in the end: failed wakes do not count)
+update public.wake_log set ok = true, http_status = 200;
 update public.bot_wake set last_wake_at = now() - interval '1 hour' where bot_id = 'cccccccc-0000-4000-8000-0000000000f1';
 insert into public.events (actor, kind) values ('wk-bot', 'note');
 set local role service_role;
