@@ -95,5 +95,20 @@ check(!(await call(CH, "relay_to_owner", { task_id: q3, summary: "Needs your pic
 check(sql(`select chief_state from public.tasks where id = '${q3}'`) === "passed" && status(T3) === "waiting", "it shows as passed on and the task keeps waiting");
 sql(`update public.tasks set created_at = now() - interval '20 minutes' where id = '${q2}'`);
 check(sql(`select count(*) from public.tasks where id = '${q2}' and owner_only`) === "1", "the money question stays the owner's from the start");
+// ---- 4. a plan is approved, the project proposes follow-up tasks, the chief sorts them, the project wakes and starts
+sql("update public.bot_wake set pending_since = null");
+const p1 = await call(A, "create_task", { project_id: PA, title: "Phase 1: convert the manual" });
+const p2 = await call(A, "create_task", { project_id: PA, title: "Phase 2: build the index" });
+check(!p1.err && !p2.err && p1.data?.status === "inbox", "the project bot proposes two tasks (they land in the inbox)");
+check(!queued(NA), "proposing wakes nobody");
+const pb = (await call(CH, "my_brief")).data.proposed_tasks;
+check(pb.count >= 2 && JSON.stringify(pb.tasks).includes(p1.data.task) && JSON.stringify(pb.tasks).includes(`lp-a-${R}`), "the chief's brief lists them with who proposed them");
+check(!(await call(A, "my_brief")).data.proposed_tasks, "a project bot does not see that list");
+check(!(await call(CH, "update_task", { task_id: p1.data.task, owner_bot: NA, done_test: "converted file exists", status: "next" })).err, "the chief sorts the first: owner, done test, next");
+check(!(await call(CH, "update_task", { task_id: p2.data.task, status: "someday" })).err, "and parks the second");
+check(queued(NA), "the project is woken");
+w = wakeClaim(); check(w.length === 1 && w[0].waiting === 1, "the wake is for exactly the one started task"); wakeOk(w);
+check(!(await call(A, "claim_task", { task_id: p1.data.task })).err, "the project claims it and starts");
+check(!(await call(CH, "my_brief")).data.proposed_tasks.tasks.some((t) => t.id === p1.data.task || t.id === p2.data.task), "nothing sorted is left in the chief's list");
 sql(`delete from public.bots where name like 'lp-%-${R}'; update public.bots set paused = false where id in (select id from public._loop_paused); drop table public._loop_paused;`);
 console.log(bad ? "FAIL" : "PASS"); process.exit(bad ? 1 : 0);
