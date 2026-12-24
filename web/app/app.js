@@ -283,9 +283,19 @@ function reviewRow(t, pjn, compact = true) {
     <label class="mut">Note for the bot (optional; if sending back, what to change)<textarea id="sh_c" rows="2"></textarea></label>`, acts: decideBtns("r", t.id) };
   return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(t.title)}</b><small>${[esc(pjn?.[t.project_id] ?? ""), who(t.claimed_by)].filter(Boolean).join(" · ")}</small></button>${infoBtn(key)}${compact ? "" : decideBtns("r", t.id)}</div>`;
 }
+// What bots have asked of the owner (needs-you tasks) and the tasks they hold up. Today and Approvals both read it, so they agree.
+async function loadBotReqs(owner) {
+  if (!owner) return { reqs: [], srcT: {} };
+  let rq = await sb.from("tasks").select("id,title,details,asked_by,source_task,project_id,created_at").eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)").order("created_at");
+  if (rq.error) rq = await sb.from("tasks").select("id,title,details,source_task,project_id,created_at").eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)").order("created_at");
+  const reqs = rq.error ? [] : rq.data ?? [];
+  const srcIds = [...new Set(reqs.map((x) => x.source_task).filter(Boolean))];
+  const srcT = srcIds.length ? Object.fromEntries(((await sb.from("tasks").select("id,title,project_id").in("id", srcIds)).data ?? []).map((x) => [x.id, x])) : {};
+  return { reqs, srcT };
+}
 const FLAG = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>';
 // "Bots need you": what bots have asked of the owner. One request from a bot is a plain row; two or more fold under the bot's name.
-function botReqs(reqs, srcT, pjn) {
+function botReqs(reqs, srcT, pjn, plainTitle = "") {
   if (!reqs.length) return "";
   // The title the bot stored ("Needs you: Two decisions: ..."), without the prefix; the full text goes under it in the sheet, once.
   const first = (t) => String(t.title ?? "").replace(/^Needs you:\s*/i, "").trim() || String(t.details ?? "").split("\n")[0].trim() || "A bot needs you";
@@ -299,7 +309,7 @@ function botReqs(reqs, srcT, pjn) {
   };
   const groups = {}; for (const t of reqs) (groups[t.asked_by ?? ""] ??= []).push(t);
   const body = Object.entries(groups).map(([bot, ts]) => ts.length === 1 ? row(ts[0]) : `<div class="grp2"><button class="bar" data-qfold aria-expanded="false"><span style="flex:1"><b>${bot ? who(bot) : "A bot"}</b><small class="ask">needs ${ts.length} things from you</small></span><span class="chev" aria-hidden="true">▸</span></button><div class="sub" hidden>${ts.map(row).join("")}</div></div>`).join("");
-  return heading("r", FLAG, "Bots need you", reqs.length, "approvals") + body;
+  return (plainTitle ? `<h2>${esc(plainTitle)} (${reqs.length})</h2>` : heading("r", FLAG, "Bots need you", reqs.length, "approvals")) + body;
 }
 // What the chief of staff answered or passed on for you in the last week. Its answers are marked as its own, never yours; Correct tells the bot.
 function chiefAnswers(list) {
@@ -396,11 +406,7 @@ async function drawView() {
       : "";
     const pushOk = why === "";
     // Requests from bots (needs-you items) have their own section, so Your tasks leaves them out.
-    let rq = owner ? await sb.from("tasks").select("id,title,details,asked_by,source_task,project_id,created_at").eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)").order("created_at") : { data: [] };
-    if (rq.error && owner) rq = await sb.from("tasks").select("id,title,details,source_task,project_id,created_at").eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)").order("created_at");
-    const reqs = rq.error ? [] : rq.data ?? [];
-    const srcIds = [...new Set(reqs.map((x) => x.source_task).filter(Boolean))];
-    const srcT = srcIds.length ? Object.fromEntries(((await sb.from("tasks").select("id,title,project_id").in("id", srcIds)).data ?? []).map((x) => [x.id, x])) : {};
+    const { reqs, srcT } = await loadBotReqs(owner);
     const needN = (t) => (t.needs_human ? 0 : 1);
     const mine = (me.data ?? []).filter((t) => !t.needs_human).slice().sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : 0) || needN(a) - needN(b));
     // Everything waiting on Robert goes under Decide: proposals, projects asking to join, records to confirm.
@@ -604,13 +610,13 @@ async function drawView() {
   } else if (view === "approvals") {
     const r = await sb.from("proposals").select("id,bot,title,body,kind,preview_url,status,created_at,decided_at").order("created_at", { ascending: false }).limit(40);
     if (r.error || (!r.data.length && !(await isOwner()))) return stateMsg(main, r, "approvals", "");
-    const pend = r.data.filter((x) => x.status === "pending"), done = r.data.filter((x) => x.status !== "pending");
+    const pend = r.data.filter((x) => x.status === "pending"), done = r.data.filter((x) => x.status !== "pending"); let pj3x = null;
     const card = (x) => proposalRow(x, true);
     // Projects asking to join: one tap creates the project and its project bot, or links to ones that exist.
     let fin = "", fwork = "", fdone = "";
     if (!DEMO) {
       const [jr, bl, pj3] = await Promise.all([sb.rpc("owner_join_requests"), sb.from("bots").select("id,name,display_name,parent_bot"), sb.from("projects").select("id,name,private").order("name")]);
-      const reqs = jr.error ? [] : (jr.data ?? []); for (const k in JOINS) delete JOINS[k];
+      const reqs = jr.error ? [] : (jr.data ?? []); pj3x = pj3.data; for (const k in JOINS) delete JOINS[k];
       if (reqs.length) {
         const jcard = (q) => joinRow(q, bl.data, pj3.data);
         fin += `<h2>Projects asking to join (${reqs.length})</h2>${reqs.map(jcard).join("")}${reqs.length > 1 ? '<p class="mut">Open a row to read or edit its brief first. This approves every request as it was sent.</p><p><button data-ja="all">Approve all as sent</button></p>' : ""}`;
@@ -630,7 +636,8 @@ async function drawView() {
       if (!dn.error && (dn.data ?? []).length) fdone = `<details class="t"><summary><b>Recently finished by bots (${dn.data.length})</b></summary><p class="mut">Closed too early? Reopen it and the task goes back to Next for a bot to pick up.</p>${dn.data.map((t) => `<div>${esc(t.title)} <small class="mut">${esc(pn2[t.project_id] ?? "")} · ${who(t.claimed_by)} · ${ago(t.updated_at)}</small> <button class="mut" data-rv="${t.id}" data-a="reopen">Reopen</button></div>`).join("")}</details>`;
     }
     const rcs = await loadRuleChanges();
-    main.innerHTML = `${fin}<h2>To decide (${pend.length + rcs.length})</h2>${rcs.map(ruleRow).join("")}${pend.map(card).join("") || (rcs.length ? "" : '<p class="mut">Nothing waiting.</p>')}${fwork}${fdone}${done.length ? `<h2>Decided</h2>${done.map(card).join("")}` : ""}`;
+    let qs = ""; if (!DEMO) { const { reqs, srcT } = await loadBotReqs(await isOwner()); qs = botReqs(reqs, srcT, Object.fromEntries((pj3x ?? []).map((x) => [x.id, x.name])), "Questions from bots"); }
+    main.innerHTML = `${qs}${fin}<h2>To approve (${pend.length + rcs.length})</h2>${rcs.map(ruleRow).join("")}${pend.map(card).join("") || (rcs.length ? "" : '<p class="mut">Nothing to approve.</p>')}${fwork}${fdone}${done.length ? `<h2>Decided</h2>${done.map(card).join("")}` : ""}`;
     main.onclick = async (e) => {
       const ja = e.target.dataset?.ja;
       if (ja) {
