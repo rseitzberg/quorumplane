@@ -1,4 +1,4 @@
-// Our own security-key check (supabase/functions/key + migration 20261224260000_key_check.sql), attacked as well as used, on a
+// Our own security-key check (supabase/functions/key + migration 20261226000000_key_check.sql), attacked as well as used, on a
 // local stack WITH the key function served, using Chrome's virtual security keys (CDP WebAuthn). Run after `supabase db reset`:
 //   API_URL=... PUBLISHABLE_KEY=... SECRET_KEY=... node scripts/test-key-check.mjs
 import { chromium } from "playwright";
