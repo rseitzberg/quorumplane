@@ -293,7 +293,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
       check(pre + "a wrong address is refused in plain words", (await p.locator("[data-wmsg]").innerText()).includes("Fire URL"), await p.locator("[data-wmsg]").innerText());
       await p.fill("[data-wurl]", url); await p.fill("[data-wtok]", tok); await p.tap("[data-wsave]"); await p.waitForTimeout(1200);
       const wt = await p.locator("body").innerText();
-      check(pre + "after saving, wake shows as set up with the wakes left today", wt.includes("Wake is set up") && /\d+ of 3 left today/.test(wt), wt.slice(-300));
+      check(pre + "after saving, starting shows as set up with the starts in the last 24 hours and no number to type", wt.includes("Starting is set up") && /\d+ starts? in the last 24 hours/.test(wt) && (await p.locator("[data-wcap]").count()) === 0, wt.slice(-300));
       check(pre + "the address and token are never shown again", !wt.includes("abc123def456") && !wt.includes(tok) && (await p.locator("input[data-wurl], input[data-wtok]").evaluateAll((e) => e.filter((x) => x.value).length)) === 0);
       await p.tap("[data-wremove]"); await p.tap("[data-wremove]"); await p.waitForTimeout(1000);
       check(pre + "Remove (two taps) takes it back to the form", (await p.locator("[data-wurl]").count()) > 0);
@@ -444,6 +444,17 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   await page.locator(".pad summary").first().click(); await page.waitForTimeout(200);
   check("tapping a note opens it", (await page.locator("body").innerText()).includes("short sentences"));
   await ctx.close(); }
+// ---- signed out: only the logo, then the sign-in form; no menu or header at any moment; nothing asked of the database ----
+{ const ctx = await browser.newContext(), page = await ctx.newPage(), hosts = new Set(), seen = []; let sideShown = false;
+  await ctx.route((u) => u.hostname.endsWith("supabase.co"), (r) => { hosts.add(new URL(r.request().url()).hostname); r.abort(); });
+  await page.exposeFunction("__frame", (v) => { if (v) sideShown = true; });
+  await page.addInitScript(() => { const t = setInterval(() => { const s = document.querySelector(".side"), h = document.querySelector(".top"); const vis = (e) => e && e.offsetParent !== null && getComputedStyle(e).display !== "none"; if (vis(s) || vis(h)) window.__frame(true); }, 5); setTimeout(() => clearInterval(t), 4000); });
+  await page.goto(BASE); await page.waitForSelector("#signin"); await page.waitForTimeout(1200);
+  const body = await page.locator("body").innerText();
+  check("signed out: no menu or header is ever shown, only the logo and then the sign-in form", !sideShown, "side or header was visible");
+  check("signed out: the sign-in page has no Supabase or setup note", !/supabase|SETUP\.md|No account yet/i.test(body), body.slice(0, 200));
+  check("signed out: nothing is asked of the database before sign-in", hosts.size === 0, [...hosts].join());
+  await ctx.close(); }
 // ---- the one address file: both consent pages must reach the project they are named for ----
 for (const [file, host, name] of [["consent.html", "tjyhrwoqlwvnmgggckqd.supabase.co", "demo"], ["consent-personal.html", "grwryedteipeouqeiqho.supabase.co", "personal"]]) {
   const ctx = await browser.newContext(), page = await ctx.newPage(), hosts = new Set(), errs = [];
@@ -467,22 +478,66 @@ for (const [file, host, name] of [["consent.html", "tjyhrwoqlwvnmgggckqd.supabas
 { const ctx = await browser.newContext(), page = await ctx.newPage(), errs = []; page.on("pageerror", (e) => errs.push(e.message));
   await page.goto(BASE.replace("/app/index.html", "/oauth/consent.html?authorization_id=test&project=constructor")); await page.waitForTimeout(800);
   check("a made-up ?project= falls back to the default instead of failing", errs.length === 0, errs.join()); await ctx.close(); }
-{ const ctx = await browser.newContext(devices["iPhone 13"]), page = await ctx.newPage(), errs = []; page.on("pageerror", (e) => errs.push(e.message));   // Daily limits (sample numbers in the demo)
+{ const ctx = await browser.newContext(devices["iPhone 13"]), page = await ctx.newPage(), errs = []; page.on("pageerror", (e) => errs.push(e.message));   // Settings: starting, usage and Advanced (sample numbers in the demo)
   await page.goto(BASE.replace("/app/index.html", "/demo/index.html#settings")); await page.waitForTimeout(1500);
-  const st = (await page.locator("main").innerText()).toLowerCase();
-  check("Settings shows the three daily limits with today's use", st.includes("daily limits") && st.includes("new tasks") && st.includes("knowledge entries") && st.includes("requests to you") && st.includes("31 of 40"), st.slice(0, 200) + errs.join());
+  let st = (await page.locator("main").innerText()).toLowerCase();
+  check("Settings shows how often each project's bot starts, with Off, Light and Focus", st.includes("starting your bots") && (await page.locator("[data-proj] [data-pace=light]").count()) >= 1 && (await page.locator("[data-proj] [data-pace=off]").count()) >= 1 && (await page.locator("[data-proj] [data-pace=focus]").count()) >= 1, st.slice(0, 200) + errs.join());
+  check("Settings shows what every bot did in the last 24 hours, counts only", st.includes("what your bots did in the last 24 hours") && st.includes("check-ins") && st.includes("knowledge entries"), st.slice(0, 300));
+  check("a bot with its own routine says it starts on its own", st.includes("starts on its own"), st.slice(0, 300));
+  check("the limits are tucked under Advanced, folded", !st.includes("31 of 40") && (await page.locator("details#adv").count()) === 1 && !(await page.locator("details#adv").getAttribute("open") !== null));
+  await page.tap("#adv > summary"); await page.waitForTimeout(300);
+  st = (await page.locator("main").innerText()).toLowerCase();
+  check("Advanced holds the two switches and the three daily numbers with today's use", st.includes("limit how often projects start") && st.includes("limit what bots add") && st.includes("what each bot may add in a day") && st.includes("new tasks") && st.includes("knowledge entries") && st.includes("requests to you") && st.includes("31 of 40"), st.slice(-500) + errs.join());
   await page.fill("[data-dl=tasks_per_bot]", "50"); await page.tap("[data-dlsave]"); await page.waitForTimeout(300);
   check("one bot cannot be given more than all bots together", (await page.locator("[data-dlmsg]").innerText()).includes("more than all the bots"), await page.locator("[data-dlmsg]").innerText());
   await page.fill("[data-dl=tasks_per_bot]", "12"); await page.tap("[data-dlsave]"); await page.waitForTimeout(300);
   check("valid numbers save", (await page.locator("[data-dlmsg]").innerText()).startsWith("Saved"), await page.locator("[data-dlmsg]").innerText());
+  check("the demo's switches and pace buttons are switched off", (await page.locator("[data-proj] [data-pace=off]").first().isDisabled()) && (await page.locator("[data-sw=starts]").isDisabled()));
   await ctx.close(); }
-if (!OLD_DB) { const p = await open(devices["iPhone 13"], "#settings"); await p.waitForTimeout(800);   // signed in: Daily limits read and save through the real functions
-  check("signed-in Settings shows Daily limits", (await p.locator("main").innerText()).toLowerCase().includes("daily limits") && (await p.locator("[data-dl=tasks_shared]").count()) === 1, p.errors.join());
-  await p.fill("[data-dlwake]", "11"); await p.fill("[data-dl=tasks_shared]", "41"); await p.fill("[data-dl=entries_per_bot]", "21"); await p.tap("[data-dlsave]"); await p.waitForTimeout(800);
+if (!OLD_DB) { const p = await open(devices["iPhone 13"], "#settings"); await p.waitForTimeout(800);   // signed in: starting, usage and the limits read and save through the real functions
+  const tx0 = (await p.locator("main").innerText()).toLowerCase();
+  check("signed-in Settings shows how often projects start, usage and Advanced", tx0.includes("starting your bots") && tx0.includes("what your bots did in the last 24 hours") && (await p.locator("details#adv").count()) === 1, p.errors.join() + tx0.slice(0, 200));
+  const [pj0] = await db("projects", "order=name&limit=1");
+  const row0 = p.locator(`[data-proj="${pj0.id}"]`);
+  await row0.locator("[data-pace=off]").tap(); await p.waitForTimeout(900);
+  check("choosing Off for a project saves it", (await db("projects", `id=eq.${pj0.id}`))[0].wake_pace === "off");
+  check("and the choice shows as pressed, marked as set by you", (await p.locator(`[data-proj="${pj0.id}"] [data-pace=off]`).getAttribute("aria-pressed")) === "true" && (await p.locator(`[data-proj="${pj0.id}"]`).innerText()).includes("Set by you"));
+  await p.goto(BASE + `#projects/${pj0.id}/full`); await p.reload(); await p.waitForTimeout(1500);
+  await shot(p, "project-pace");
+  check("the project page has the same choice, with a way back to following the project", (await p.locator("#pacebox [data-pace=light]").count()) === 1 && (await p.locator("#pacebox [data-pace=follow]").count()) === 1, p.errors.join());
+  await p.locator("#pacebox [data-pace=light]").tap(); await p.waitForTimeout(900);
+  check("choosing Light on the project page saves it", (await db("projects", `id=eq.${pj0.id}`))[0].wake_pace === "light");
+  await p.locator("#pacebox [data-pace=follow]").tap(); await p.waitForTimeout(900);
+  check("Follow the project again clears the choice", (await db("projects", `id=eq.${pj0.id}`))[0].wake_pace === null);
+  await p.goto(BASE + "#settings"); await p.reload(); await p.waitForTimeout(1500);
+  await p.tap("#adv > summary"); await p.waitForTimeout(300);
+  check("both switches start off", (await p.locator("[data-sw=starts]").getAttribute("aria-checked")) === "false" && (await p.locator("[data-sw=writes]").getAttribute("aria-checked")) === "false");
+  await p.locator("[data-sw=starts]").tap(); await p.waitForTimeout(900);
+  check("switching the starts limit on saves it and keeps Advanced open", (await db("deployment_settings", "key=eq.starts_limit_on"))[0].value === "1" && (await p.locator("details#adv").getAttribute("open")) !== null);
+  await p.fill("[data-lightn]", "3"); await p.fill("[data-totaln]", "11"); await p.tap("[data-savestart]"); await p.waitForTimeout(800);
+  check("Light's number and the total save", (await db("deployment_settings", "key=eq.light_starts_per_day"))[0].value === "3" && (await db("deployment_settings", "key=eq.wake_global_daily_cap"))[0].value === "11", await p.locator("[data-startmsg]").innerText());
+  await p.fill("[data-lightn]", "2"); await p.fill("[data-totaln]", "10"); await p.tap("[data-savestart]"); await p.waitForTimeout(600);
+  await p.locator("[data-sw=starts]").tap(); await p.waitForTimeout(900);
+  check("and it can be switched off again", (await db("deployment_settings", "key=eq.starts_limit_on"))[0].value === "0");
+  await p.locator("[data-sw=writes]").tap(); await p.waitForTimeout(900); await p.locator("[data-sw=writes]").tap(); await p.waitForTimeout(900);
+  check("the writes limit switches on and off too", (await db("deployment_settings", "key=eq.writes_limit_on"))[0].value === "0");
+  check("signed-in Advanced shows the daily numbers", (await p.locator("[data-dl=tasks_shared]").count()) === 1 && (await p.locator("[data-dlwake]").count()) === 0, p.errors.join());
+  await p.fill("[data-dl=tasks_shared]", "41"); await p.fill("[data-dl=entries_per_bot]", "21"); await p.tap("[data-dlsave]"); await p.waitForTimeout(800);
   check("Daily limits save", (await p.locator("[data-dlmsg]").innerText()).startsWith("Saved"), await p.locator("[data-dlmsg]").innerText());
-  await p.reload(); await p.waitForTimeout(1500);
-  check("saved limits are still there after a reload", (await p.locator("[data-dl=tasks_shared]").inputValue()) === "41" && (await p.locator("[data-dl=entries_per_bot]").inputValue()) === "21" && (await p.locator("[data-dlwake]").inputValue()) === "11", await p.locator("[data-dl=tasks_shared]").inputValue());
-  await p.fill("[data-dl=tasks_shared]", "40"); await p.fill("[data-dl=entries_per_bot]", "20"); await p.fill("[data-dlwake]", "10"); await p.tap("[data-dlsave]"); await p.waitForTimeout(500);
+  await p.reload(); await p.waitForTimeout(1500); await p.tap("#adv > summary"); await p.waitForTimeout(300);
+  check("saved limits are still there after a reload", (await p.locator("[data-dl=tasks_shared]").inputValue()) === "41" && (await p.locator("[data-dl=entries_per_bot]").inputValue()) === "21", await p.locator("[data-dl=tasks_shared]").inputValue());
+  await p.fill("[data-dl=tasks_shared]", "40"); await p.fill("[data-dl=entries_per_bot]", "20"); await p.tap("[data-dlsave]"); await p.waitForTimeout(500);
+  // an alert about a bot near its limit: on Today and on the Settings dot, gone after "Got it"
+  const [bt0] = await db("bots", "role=eq.worker&limit=1");
+  const [al] = await rest("limit_alerts", "POST", { bot_id: bt0.id, limit_key: "tasks", level: "near", used: 8, cap: 10, text: "Writer is near its limit of 10 new tasks a day (8 used)" });
+  await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1500);
+  check("a bot near a limit shows on Today with its words", (await p.locator("main").innerText()).includes("Writer is near its limit of 10 new tasks a day"), p.errors.join());
+  check("and the menu has a dot on Today and on Settings", (await p.locator('#nav .nav[data-v="today"] .adot').count()) === 1 && (await p.locator('#nav .nav[data-v="settings"] .adot').count()) === 1);
+  await shot(p, "limit-alert-today");
+  await p.locator(`[data-lal="${al.id}"]`).tap(); await p.waitForTimeout(1000);
+  check("Got it clears the alert and the dots", !(await p.locator("main").innerText()).includes("Writer is near its limit") && (await p.locator('#nav .nav[data-v="settings"] .adot').count()) === 0 && (await db("limit_alerts", `id=eq.${al.id}`))[0].acked_at !== null);
+  await p.goto(BASE + "#settings"); await p.reload(); await p.waitForTimeout(1500); await p.locator("h2", { hasText: "Starting your bots" }).scrollIntoViewIfNeeded(); await shot(p, "settings-starting");
+  await p.tap("#adv > summary"); await p.waitForTimeout(300); await shot(p, "settings-advanced");
   await p.context().close(); }
 if (!OLD_DB) { const p = await open(devices["iPhone 13"]);   // an empty project shows the three first-run steps with ticks
   await p.context().route(/\/rest\/v1\/(projects|bots|tasks|proposals|rpc\/owner_join_requests)(\?|$)/, (r) => (["GET", "HEAD"].includes(r.request().method()) || /rpc/.test(r.request().url())) ? r.fulfill({ status: 200, contentType: "application/json", headers: { "content-range": "*/0" }, body: "[]" }) : r.fallback());

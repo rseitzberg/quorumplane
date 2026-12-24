@@ -8,6 +8,7 @@
 import { execFileSync } from "node:child_process";
 const URL = process.env.MCP_URL ?? "http://127.0.0.1:54321/functions/v1/mcp";
 const sql = (q) => execFileSync("docker", ["exec", "-i", "supabase_db_quorumplane", "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-tA"], { encoding: "utf8", input: q }).trim();
+sql(`update public.deployment_settings set value = '1' where key in ('usage_brake_on', 'writes_limit_on', 'starts_limit_on')`);   // the limits are off after a release (migration 20261225000000); this test checks them
 const R = Date.now().toString(36);
 const call = async (t, name, args = {}) => { const r = await fetch(URL, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${t}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) }); const res = (await r.json()).result; const text = res?.content?.[0]?.text ?? ""; return { err: r.status !== 200 || !!res?.isError, text, data: (() => { try { return JSON.parse(text).data; } catch { return null; } })() }; };
 const OWN = "eeeeeeee-0000-4000-8000-0000000000d1", PA = "dddddddd-0000-4000-8000-0000000000d1", PB = "dddddddd-0000-4000-8000-0000000000d2";

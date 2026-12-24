@@ -1,8 +1,10 @@
 -- Waking a project: queueing, grouping, limits, and the secret never leaving (made-up data and a made-up token).
 begin;
+-- the limits are switched off after a release (migration 20261225000000); these tests check them
+update public.deployment_settings set value = '1' where key in ('writes_limit_on', 'starts_limit_on');
 select plan(28);
 insert into public.owners (user_id) values ('aaaaaaaa-0000-4000-8000-000000000001');
-insert into public.projects (id, name, state) values ('dddddddd-0000-4000-8000-0000000000f1', 'wk-proj', 'focus'), ('dddddddd-0000-4000-8000-0000000000f2', 'wk-parked', 'parked');
+insert into public.projects (id, name, state) values ('dddddddd-0000-4000-8000-0000000000f1', 'wk-proj', 'open'), ('dddddddd-0000-4000-8000-0000000000f2', 'wk-parked', 'parked');
 insert into public.bots (id, name, platform, role, lane_projects) values
   ('cccccccc-0000-4000-8000-0000000000f1', 'wk-bot', 'test', 'worker', array['dddddddd-0000-4000-8000-0000000000f1'::uuid]),
   ('cccccccc-0000-4000-8000-0000000000f2', 'wk-parked-bot', 'test', 'worker', array['dddddddd-0000-4000-8000-0000000000f2'::uuid]),

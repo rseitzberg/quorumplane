@@ -1,10 +1,12 @@
 -- Several project bots, each with its own wake setup and tasks assigned together: each wakes only for its own work,
 -- the per-bot and the all-projects caps hold, and the screen can say why a wake is held (made-up data).
 begin;
+-- the limits are switched off after a release (migration 20261225000000); these tests check them
+update public.deployment_settings set value = '1' where key in ('writes_limit_on', 'starts_limit_on');
 select plan(14);
 insert into public.owners (user_id) values ('aaaaaaaa-0000-4000-8000-000000000001');
 insert into public.projects (id, name, state) values
-  ('dddddddd-0000-4000-8000-0000000000a1', 'mp-one', 'focus'), ('dddddddd-0000-4000-8000-0000000000a2', 'mp-two', 'focus'),
+  ('dddddddd-0000-4000-8000-0000000000a1', 'mp-one', 'open'), ('dddddddd-0000-4000-8000-0000000000a2', 'mp-two', 'open'),
   ('dddddddd-0000-4000-8000-0000000000a3', 'mp-three', 'open'), ('dddddddd-0000-4000-8000-0000000000a4', 'mp-four', 'open');
 insert into public.bots (id, name, platform, role, lane_projects) values
   ('cccccccc-0000-4000-8000-0000000000a1', 'mp-bot1', 'claude', 'worker', array['dddddddd-0000-4000-8000-0000000000a1'::uuid]),
@@ -34,7 +36,7 @@ select is((select waiting from claimed where bot = 'cccccccc-0000-4000-8000-0000
 select is((select url from claimed where bot = 'cccccccc-0000-4000-8000-0000000000a2') like '%trig_mp2%', true, 'each wake carries only its own address');
 select is((select count(distinct url)::int from claimed), 3, 'three different addresses, none shared');
 -- caps: bot 1 gets 2 more tasks later; it has had 1 wake today, cap 3
-update public.bot_wake set daily_cap = 1 where bot_id = 'cccccccc-0000-4000-8000-0000000000a1';
+update public.deployment_settings set value = '1' where key = 'light_starts_per_day';   -- Light is one start a day for this test
 insert into public.tasks (title, project_id, status, level, assigned_to, done_test) values ('mp a1c', 'dddddddd-0000-4000-8000-0000000000a1', 'next', 'project', 'mp-bot1', 'x');
 set local role service_role;
 select is(jsonb_array_length(public.wake_claim(10)), 0, 'a bot at its own daily cap is held');
@@ -46,7 +48,7 @@ select is(public.owner_wake_status('cccccccc-0000-4000-8000-0000000000a1')->>'he
 reset role;
 -- the all-projects cap: 3 wakes logged so far; allow only 3 in all, give bot 3 a new task
 update public.deployment_settings set value = '3' where key = 'wake_global_daily_cap';
-update public.bot_wake set daily_cap = 10 where bot_id = 'cccccccc-0000-4000-8000-0000000000a3';
+update public.projects set state = 'focus' where id = 'dddddddd-0000-4000-8000-0000000000a3';   -- focus has no number of its own
 insert into public.tasks (title, project_id, status, level, assigned_to, done_test) values ('mp a3b', 'dddddddd-0000-4000-8000-0000000000a3', 'next', 'project', 'mp-bot3', 'x');
 set local role service_role;
 select is(jsonb_array_length(public.wake_claim(10)), 0, 'the all-projects cap holds every bot');

@@ -96,7 +96,14 @@ async function usageTick(): Promise<Response> {
   await securityTick();
   try {
     const t = await rpc("usage_tick", {});
-    if (t.ok && Array.isArray(t.data)) for (const it of t.data as Json[]) { await notifyOwner({ kind: "usage", title: USAGE_PING[String(it.kind)] ?? USAGE_PING.second }, "grok-usage", 20); sent++; }
+    if (t.ok && Array.isArray(t.data)) {
+      let n = 0;
+      for (const it of t.data as Json[]) {
+        // a bot near or at a limit: its own ping (no wait window, so several in one tick are all sent); this runs on the server's clock, so no bot's limit can hold it back
+        if (it.kind === "limit") { if (await notifyOwner({ kind: "limit", title: String(it.title ?? "") }, "grok-limit-" + (n++), 0)) sent++; continue; }
+        await notifyOwner({ kind: "usage", title: USAGE_PING[String(it.kind)] ?? USAGE_PING.second }, "grok-usage", 20); sent++;
+      }
+    }
     // requests that came in during the quiet window of the first ping get one catch-up alert
     const j = await rpc("joins_unnotified", { p_older_secs: 120 });
     if (j.ok && Number(j.data) > 0) {
@@ -386,6 +393,21 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     schema: { type: "object", properties: { connection_id: { type: "string" }, name: { type: "string" }, role: { type: "string" },
       lane_projects: { type: "array", items: { type: "string" } } }, required: ["connection_id", "name"] },
     args: (a) => ({ p_parent: a.connection_id, p_name: a.name, p_role: a.role ?? "worker", p_lane: a.lane_projects ?? [] }) },
+  { name: "set_bot_limits", rpc: "set_bot_limits",
+    description: "Chief of staff only. Change what another bot may add per day: tasks, entries (knowledge) and requests (to the owner), each 0 to 500 (the fixed ceiling). They count once the owner switches the writes limit on. Never your own. Logged.",
+    schema: { type: "object", properties: { bot_id: { type: "string" }, tasks: { type: "integer" }, entries: { type: "integer" }, requests: { type: "integer" } }, required: ["bot_id"] },
+    args: (a) => ({ p_target: a.bot_id, p_tasks: a.tasks ?? null, p_entries: a.entries ?? null, p_requests: a.requests ?? null }) },
+  { name: "set_project_pace", rpc: "set_project_pace",
+    description: "Chief of staff only. How often a project's bot is started: off (never), light (a few a day), focus (no number of its own) or follow (use the project's state: focus is focus, open is light, parked is off). Logged.",
+    schema: { type: "object", properties: { project_id: { type: "string" }, pace: { type: "string", enum: ["off", "light", "focus", "follow"] } }, required: ["project_id", "pace"] },
+    args: (a) => ({ p_project: a.project_id, p_pace: a.pace }) },
+  { name: "set_limit_switch", rpc: "set_limit_switch",
+    description: "Chief of staff only. Switch the starts limit (Light's number and the total for all projects) or the writes limit (what bots may add) on or off. The fixed ceilings stay either way. Logged.",
+    schema: { type: "object", properties: { kind: { type: "string", enum: ["starts", "writes"] }, on: { type: "boolean" } }, required: ["kind", "on"] },
+    args: (a) => ({ p_kind: a.kind, p_on: a.on }) },
+  { name: "limits_overview", rpc: "limits_overview",
+    description: "Chief of staff only. Counts per bot over the last 24 hours (reads, starts, tasks, entries, requests, data size), the number each is held to, the switches, the ceilings, 7 days of calls, and the alerts from the last two days.",
+    schema: { type: "object", properties: {} }, args: () => ({}) },
   { name: "pause_bot", rpc: "set_paused", description: "Chief of staff only. Pause (true) or resume (false) a bot. Logged.",
     schema: { type: "object", properties: { bot_id: { type: "string" }, paused: { type: "boolean" } }, required: ["bot_id", "paused"] },
     args: (a) => ({ p_target: a.bot_id, p_paused: a.paused }) },
@@ -558,7 +580,7 @@ const json = (body: unknown, status = 200) =>
 // three permanent tools sit beside the named ones: list_actions (everything current, with inputs),
 // read_action (runs a read-only action by name) and change_action (runs an action that changes
 // something). They go through exactly the same code and database checks as the named tools.
-const READ_ONLY = new Set(["observer_overview", "usage_overview", "get_rules", "search_knowledge", "read_entry", "my_brief", "list_tasks", "list_projects", "get_task", "read_memory", "list_bots", "list_entries", "my_list_templates", "open_lists", "brief_facts", "standup_facts", "get_capability_prompt", "list_memory", "list_memory_proposals", "capability_status", "list_capabilities", "capability_changes"]);
+const READ_ONLY = new Set(["observer_overview", "usage_overview", "limits_overview", "get_rules", "search_knowledge", "read_entry", "my_brief", "list_tasks", "list_projects", "get_task", "read_memory", "list_bots", "list_entries", "my_list_templates", "open_lists", "brief_facts", "standup_facts", "get_capability_prompt", "list_memory", "list_memory_proposals", "capability_status", "list_capabilities", "capability_changes"]);
 const mode = (name: string) => (READ_ONLY.has(name) ? "read" : "change");
 const WHATS_NEW = "Actions can be added after you connect. If an action you expect is missing from your tool menu, " +
   "call list_actions, then run it with read_action (reads) or change_action (changes). Your menu may be out of date.";
@@ -567,14 +589,14 @@ const WHATS_NEW = "Actions can be added after you connect. If an action you expe
 // or change_action, with exactly the same database checks, and is refused there for a role that may not use it.
 const CHIEF_ONLY = new Set(["list_memory_proposals", "review_memory_proposal", "list_bots", "update_bot", "create_sub_bot", "pause_bot",
   "file_pasted_capability_report", "capability_status", "list_capabilities", "capability_changes", "request_capability_reports",
-  "dispute_capability", "prove_capability", "usage_overview", "usage_owner_answer", "review_task", "update_task", "brief_facts", "standup_facts", "submit_daily_brief", "propose_sprint", "open_lists", "add_list_item", "chief_answer", "relay_to_owner"]);
+  "dispute_capability", "prove_capability", "usage_overview", "usage_owner_answer", "review_task", "update_task", "brief_facts", "standup_facts", "submit_daily_brief", "propose_sprint", "open_lists", "add_list_item", "chief_answer", "relay_to_owner", "set_bot_limits", "set_project_pace", "set_limit_switch", "limits_overview"]);
 const NOT_CHIEF = new Set(["request_to_join"]);
 const isChief = (role: unknown) => role === "chief_of_staff";
 // The observer role reads and changes nothing: it sees only these tools, and the server refuses every other call it makes.
 const OBSERVER_TOOLS = new Set(["my_brief", "list_tasks", "get_task", "list_projects", "search_knowledge", "read_entry", "list_entries", "get_rules", "observer_overview"]);
 // Occasional actions stay out of the always-loaded menu (it must stay small); they are listed by list_actions and run through
 // read_action / change_action with the same checks.
-const ACTIONS_ONLY = new Set(["add_list_template", "update_list_template", "my_list_templates", "list_entries", "check_entry"]);
+const ACTIONS_ONLY = new Set(["set_bot_limits", "set_project_pace", "set_limit_switch", "limits_overview", "add_list_template", "update_list_template", "my_list_templates", "list_entries", "check_entry"]);
 const visibleTools = (role: unknown) => role === "observer" ? tools.filter((t) => OBSERVER_TOOLS.has(t.name))
   : tools.filter((t) => t.name !== "observer_overview" && (isChief(role) ? !NOT_CHIEF.has(t.name) : !CHIEF_ONLY.has(t.name)));
 const toolsVersions = new Map<string, string>();

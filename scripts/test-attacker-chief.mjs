@@ -152,6 +152,31 @@ for (const t of tables) { const n = sql(`begin; set local role anon; select coun
 if (pubWas) sql(`update public.deployment_settings set value = '${pubWas}' where key = 'public_read'`);
 check(seen.length === 0, `logged out on a personal deployment, no table shows a row (saw: ${seen.join(",")})`);
 
+// ---- 7. limits and pace: the chief may change other bots' numbers up to the ceiling, never its own, and nobody else may
+{ const idOf = (n) => sql(`select id from public.bots where name = '${n}'`), IDA = idOf(NA), IDC = idOf(NC);
+  for (const [tool, args] of [["set_bot_limits", { bot_id: IDA, tasks: 400 }], ["set_project_pace", { project_id: PA, pace: "off" }], ["set_limit_switch", { kind: "writes", on: true }], ["limits_overview", {}]]) {
+    const direct = await call(A, tool, args), viaAction = await call(A, tool === "limits_overview" ? "read_action" : "change_action", { action: tool, arguments: args });
+    check(direct.err && viaAction.err, `a worker cannot use ${tool}, by name or through the action tools`);
+  }
+  check(sql(`select count(*) from public.events where kind in ('bot_limits_changed','project_pace_changed','limit_switch_changed') and actor = '${NA}'`) === "0", "and nothing was changed or logged for the worker");
+  const ok1 = await call(CH, "set_bot_limits", { bot_id: IDA, tasks: 400, entries: 450, requests: 20 });
+  check(!ok1.err && sql(`select daily_create_cap || '/' || entry_cap || '/' || request_cap from public.bots where id = '${IDA}'`) === "400/450/20", "the chief sets another bot's limits");
+  check((await call(CH, "set_bot_limits", { bot_id: IDC, tasks: 400 })).err, "the chief cannot change its own limits");
+  check((await call(CH, "set_bot_limits", { bot_id: IDA, tasks: 501 })).err && (await call(CH, "set_bot_limits", { bot_id: IDA, entries: -1 })).err, "nor go past the ceiling of 500 or below zero");
+  check(sql(`select daily_create_cap from public.bots where id = '${IDA}'`) === "400", "a refused change leaves the number alone");
+  const pc = await call(CH, "set_project_pace", { project_id: PA, pace: "off" });
+  check(!pc.err && sql(`select wake_pace from public.projects where id = '${PA}'`) === "off", "the chief sets a project's pace");
+  check((await call(CH, "set_project_pace", { project_id: PA, pace: "turbo" })).err, "a made-up pace is refused");
+  await call(CH, "set_project_pace", { project_id: PA, pace: "follow" });
+  const sw = await call(CH, "set_limit_switch", { kind: "writes", on: false });
+  check(!sw.err && sql(`select value from public.deployment_settings where key = 'writes_limit_on'`) === "0", "the chief switches a limit (and it can only be starts or writes)");
+  check((await call(CH, "set_limit_switch", { kind: "ceiling", on: false })).err, "there is no switch for the ceilings");
+  const lo = await call(CH, "limits_overview");
+  check(!lo.err && lo.text.includes("ceilings") && lo.text.includes("light_starts"), "the chief reads the counts, switches and ceilings");
+  check(Number(sql(`select count(*) from public.events where kind in ('bot_limits_changed','project_pace_changed','limit_switch_changed') and actor = '${NC}'`)) >= 3, "each change by the chief is logged under its name");
+  check(!lo.text.includes("ak-tok-"), "and the overview carries no secrets");
+}
+
 // ---- cleanup
 for (const kv of (oldCaps || "").split(",")) { const [k, v] = kv.split("="); sql(`update public.deployment_settings set value = '${v}' where key = '${k}'`); }
 sql(`update public.bots set paused = true where name in ('${NA}','${NB}','${NC}'); update public.bots set paused = false where id in (select id from public._atk_paused);`);

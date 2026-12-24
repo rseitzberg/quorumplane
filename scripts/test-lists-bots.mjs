@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 const R = Date.now().toString(36);
 const URL = "http://127.0.0.1:54321/functions/v1/mcp";
 const sql = (q) => execFileSync("docker", ["exec", "-i", "supabase_db_quorumplane", "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-tA"], { encoding: "utf8", input: q }).trim();
+sql(`update public.deployment_settings set value = '1' where key in ('usage_brake_on', 'writes_limit_on', 'starts_limit_on')`);   // the limits are off after a release (migration 20261225000000); this test checks them
 const call = async (t, name, args = {}) => { const r = await fetch(URL, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${t}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) }); const res = (await r.json()).result; return { err: r.status !== 200 || !!res?.isError, text: res?.content?.[0]?.text ?? "" }; };
 sql(`delete from public.lists where id='22222222-0000-4000-8000-0000000000c1'; delete from public.list_templates where id='11111111-0000-4000-8000-0000000000c1' or name like 'Bot packing%' or name like 'T_'; delete from public.bots where name like 'lc-%';
  insert into auth.users (id, instance_id, aud, role, email) values ('eeeeeeee-0000-4000-8000-0000000000c1','00000000-0000-0000-0000-000000000000','authenticated','authenticated','c1@example.test') on conflict do nothing;

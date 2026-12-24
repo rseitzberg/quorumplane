@@ -6,6 +6,7 @@
 import { execFileSync } from "node:child_process";
 const URL = process.env.MCP_URL ?? "http://127.0.0.1:54321/functions/v1/mcp";
 const sql = (q) => execFileSync("docker", ["exec", "-i", "supabase_db_quorumplane", "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-tA"], { encoding: "utf8", input: q }).trim();
+sql(`update public.deployment_settings set value = '1' where key in ('usage_brake_on', 'writes_limit_on', 'starts_limit_on')`);   // the limits are off after a release (migration 20261225000000); this test checks them
 let n = 0, bad = 0;
 const check = (ok, label) => { n++; if (!ok) bad++; console.log(`${ok ? "ok" : "NOT OK"} ${n} - ${label}`); };
 async function call(token, name, args = {}) {

@@ -86,7 +86,8 @@ check(sql("select count(*) from public.tasks where title like 'Dry run job for %
   for (let i = 0; i < 8; i++) { const c = await change(T, "claim_task", { task_id: m.data.task }, a); const r = await change(T, "release_task", { task_id: m.data.task }, a); if (c.isError || r.isError) all = false; }
   check(all, "6 claiming and releasing the same task eight times is never stopped by the weekly allowance");
 }
-// a second round shows how fast the weekly allowance of an open project is used up
+// a second round shows how fast the weekly allowance of an open project is used up (it holds only while the starts limit is on; off by default)
+sql("update public.deployment_settings set value = '1' where key = 'starts_limit_on'");
 let capHit = 0;
 for (let round = 2; round <= 7 && !capHit; round++) {
   const r = await Promise.all(as.slice(0, 3).map(async (a) => {
@@ -97,6 +98,7 @@ for (let round = 2; round <= 7 && !capHit; round++) {
   }));
   if (r.some((x) => x.isError && x.text.includes("project_cap_reached"))) { capHit = round; console.log("cap message: " + r.find((x) => x.isError).text); }
 }
+sql("update public.deployment_settings set value = '0' where key = 'starts_limit_on'");
 check(capHit === 6, `6 an open project's allowance (default 5 claims a week) stops the 6th claim with a clear message (hit in round ${capHit})`);
 console.log(`timings: create ${tMake} ms, brief ${tBr} ms, claim ${tCl} ms, review ${tRev} ms, approve ${tApp} ms`);
 console.log(`timings: join ${tJoin} ms, approve ${tAgain} ms, session start ${tRules} ms, ${COUNT * 10} calls ${tWork} ms`);
