@@ -87,6 +87,11 @@ async function usageTick(): Promise<Response> {
     const needs = Number((c.data as Json | null)?.needs ?? 0), review = Number((c.data as Json | null)?.review ?? 0);
     if (c.ok && needs > 0 && await pingChief({ kind: "question", count: needs }, "grok-needs", 0)) sent++;
     if (c.ok && review > 0 && await pingChief({ kind: "review", count: review }, "grok-review", 0)) sent++;
+    const proposed = Number((c.data as Json | null)?.tasks ?? 0);
+    if (c.ok && proposed > 0 && await pingChief({ kind: "tasks", count: proposed }, "grok-tasks", 0)) sent++;
+    // tasks still unsorted an hour later: one reminder to the chief; after a day one quiet item for the owner (no phone alert)
+    const sr = await rpc("sort_reminders", { p_remind_minutes: 60, p_escalate_hours: 24 });
+    if (sr.ok && Number((sr.data as Json | null)?.remind ?? 0) > 0 && await pingChief({ kind: "tasks", count: Number((sr.data as Json).remind), title: "Still waiting to be sorted" }, "grok-tasks-remind", 0)) sent++;
   } catch { /* the next tick tries again */ }
   return json({ sent });
 }
@@ -444,7 +449,7 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     schema: { type: "object", properties: { project_name: { type: "string" }, purpose: { type: "string" }, brief: { type: "string", description: "optional, first call only: a cleaned-up brief drawn from the project's own instructions (purpose, scope, project rules, links), max 4000 characters, no secrets and no private details about health, family, money, other people or recovery" } }, required: ["project_name"] },
     args: (a) => ({ p_project_name: a.project_name, p_purpose: a.purpose ?? null, p_brief: a.brief ?? null }) },
   { name: "update_task", rpc: "update_task",
-    description: "Chief of staff only. Edit or assign any task in every project (not recovery): title, details, done_test, due (YYYY-MM-DD), owner_bot (assign), priority, project_id, status among inbox, next, waiting, someday, dropped. Use it to sort the owner's Inbox (my_brief inbox). Doing, review and done follow the claim and review paths. Cannot delete. Logged.",
+    description: "Chief of staff only. Edit or assign any task in every project (not recovery; owner_bot assigns it and a task moved to next wakes that bot): title, details, done_test, due (YYYY-MM-DD), owner_bot (assign), priority, project_id, status among inbox, next, waiting, someday, dropped. Use it to sort the owner's Inbox (my_brief inbox). Doing, review and done follow the claim and review paths. Cannot delete. Logged.",
     schema: { type: "object", properties: { task_id: uuid, title: { type: "string" }, details: { type: "string" },
       done_test: { type: "string" }, due: { type: "string" }, owner_bot: { type: "string" }, priority: { type: "integer" },
       project_id: { type: "string" }, status: { type: "string" } }, required: ["task_id"] },
@@ -594,6 +599,12 @@ async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, b
     const e = out.data as { message?: string };
     const code = e?.message ?? "error";
     return refused(id, friendly(code));
+  }
+  // a project bot proposed tasks: the chief of staff is told (grouped), it sorts them with update_task
+  if (tool.name === "create_task" && (out.data as Json | null)?.status === "inbox" && (await roleOf(bot)) !== "chief_of_staff") {
+    let info: PingInfo | undefined;
+    try { const c = await rpc("ping_context", { p_task: (out.data as Json).task as string, p_project: args.project_id ?? null }); const ctx = (c.data as Json | null) ?? {}; info = { kind: "tasks", project: ctx.project as string | null, hidden: ctx.hidden === true }; } catch { /* a generic ping is fine */ }
+    if (args.project_id) await pingChief(info, "grok-tasks", 300);
   }
   if (tool.name === "relay_to_owner") await notifyOwner({ kind: "needs", title: "The chief of staff passed a question on" }, "grok-relay", 60);
   if (tool.name === "propose_rule" && (out.data as Json)?.status === "pending") await notifyOwner({ kind: "approval", title: "A rule change was proposed" }, "grok-approval", 0);
