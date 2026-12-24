@@ -1,5 +1,5 @@
 // Builds the owner's own site from web/: the app and the personal consent page only, pointed at ONE project, with
-// real security headers. For a host that can send headers and takes variables (Cloudflare Pages, Netlify, ...).
+// real security headers. For a host that can send headers and takes variables (Cloudflare Workers static assets or Pages, Netlify, ...).
 // The public repository then never needs to name the owner's project: the address and public key come from variables.
 //
 //   PERSONAL_SUPABASE_URL=https://<ref>.supabase.co PERSONAL_PUBLISHABLE_KEY=sb_publishable_... \
@@ -7,15 +7,19 @@
 //
 // Build command: node scripts/build-personal-site.mjs     Output folder: dist-personal
 // Variables are public values (the project address and the publishable key). Never put a secret key in them.
+// A host form that takes only ONE variable can use PERSONAL_CONFIG instead: the four values separated by spaces, in this order:
+//   <project address> <publishable key> <site origin> <RP id>      (the last two may be left off)
+// Cloudflare Workers: build command  node scripts/build-personal-site.mjs ; deploy command  npx wrangler deploy  (see wrangler.jsonc).
 import fs from "node:fs";
 import path from "node:path";
 import { execSync } from "node:child_process";
 
 const out = path.resolve(process.argv[2] ?? "dist-personal");
-const url = (process.env.PERSONAL_SUPABASE_URL ?? "").trim().replace(/\/$/, "");
-const key = (process.env.PERSONAL_PUBLISHABLE_KEY ?? "").trim();
-const site = (process.env.SITE_ORIGIN ?? process.env.CF_PAGES_URL ?? "").trim().replace(/\/$/, "");
-const rpId = (process.env.RP_ID ?? "").trim();
+const packed = (process.env.PERSONAL_CONFIG ?? "").trim().split(/\s+/).filter(Boolean);
+const url = (process.env.PERSONAL_SUPABASE_URL || packed[0] || "").trim().replace(/\/$/, "");
+const key = (process.env.PERSONAL_PUBLISHABLE_KEY || packed[1] || "").trim();
+const site = (process.env.SITE_ORIGIN || packed[2] || process.env.CF_PAGES_URL || "").trim().replace(/\/$/, "");
+const rpId = (process.env.RP_ID || packed[3] || "").trim();
 const die = (m) => { console.error("build-personal-site: " + m); process.exit(1); };
 
 if (!/^https:\/\/[a-z0-9]{20}\.supabase\.co$/.test(url)) die("PERSONAL_SUPABASE_URL must look like https://<20-character project ref>.supabase.co");
@@ -41,7 +45,7 @@ fs.writeFileSync(path.join(out, "app/config.js"),
 // the consent page defaults to the personal project by itself (data-project on <html>)
 
 // Stamp the build so installed copies can tell when a newer one is published (as the GitHub Pages publish does).
-let sha = process.env.CF_PAGES_COMMIT_SHA ?? process.env.GITHUB_SHA ?? "";
+let sha = process.env.WORKERS_CI_COMMIT_SHA ?? process.env.CF_PAGES_COMMIT_SHA ?? process.env.GITHUB_SHA ?? "";
 if (!sha) { try { sha = execSync("git rev-parse HEAD", { encoding: "utf8" }).trim(); } catch { sha = "dev" + Date.now(); } }
 const appJs = path.join(out, "app/app.js");
 fs.writeFileSync(appJs, fs.readFileSync(appJs, "utf8").replace("__BUILD__", sha));
@@ -57,6 +61,8 @@ fs.writeFileSync(path.join(out, "_headers"), `/*
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(), microphone=(), geolocation=()
   Cross-Origin-Opener-Policy: same-origin
+/app/
+  Cache-Control: no-cache
 /app/index.html
   Cache-Control: no-cache
 /app/app.js
