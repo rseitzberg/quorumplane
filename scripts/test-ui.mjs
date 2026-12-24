@@ -444,6 +444,17 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   await page.locator(".pad summary").first().click(); await page.waitForTimeout(200);
   check("tapping a note opens it", (await page.locator("body").innerText()).includes("short sentences"));
   await ctx.close(); }
+// ---- signed out: only the logo, then the sign-in form; no menu or header at any moment; nothing asked of the database ----
+{ const ctx = await browser.newContext(), page = await ctx.newPage(), hosts = new Set(), seen = []; let sideShown = false;
+  await ctx.route((u) => u.hostname.endsWith("supabase.co"), (r) => { hosts.add(new URL(r.request().url()).hostname); r.abort(); });
+  await page.exposeFunction("__frame", (v) => { if (v) sideShown = true; });
+  await page.addInitScript(() => { const t = setInterval(() => { const s = document.querySelector(".side"), h = document.querySelector(".top"); const vis = (e) => e && e.offsetParent !== null && getComputedStyle(e).display !== "none"; if (vis(s) || vis(h)) window.__frame(true); }, 5); setTimeout(() => clearInterval(t), 4000); });
+  await page.goto(BASE); await page.waitForSelector("#signin"); await page.waitForTimeout(1200);
+  const body = await page.locator("body").innerText();
+  check("signed out: no menu or header is ever shown, only the logo and then the sign-in form", !sideShown, "side or header was visible");
+  check("signed out: the sign-in page has no Supabase or setup note", !/supabase|SETUP\.md|No account yet/i.test(body), body.slice(0, 200));
+  check("signed out: nothing is asked of the database before sign-in", hosts.size === 0, [...hosts].join());
+  await ctx.close(); }
 // ---- the one address file: both consent pages must reach the project they are named for ----
 for (const [file, host, name] of [["consent.html", "tjyhrwoqlwvnmgggckqd.supabase.co", "demo"], ["consent-personal.html", "grwryedteipeouqeiqho.supabase.co", "personal"]]) {
   const ctx = await browser.newContext(), page = await ctx.newPage(), hosts = new Set(), errs = [];

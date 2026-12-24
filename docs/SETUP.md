@@ -41,6 +41,16 @@ Stop it with `npx supabase stop`.
   in `supabase/config.jsonc`.
 - The first `start` is slow: it is pulling images.
 
+## The owner's login (your own copy)
+
+The sign-in page is only a logo and a sign-in form. It shows no setup notes and asks the database for nothing. If you run your own copy, make the owner login once:
+
+1. In your Supabase project open Authentication, then Users, and add a user with your email and a strong password.
+2. Mark that user as the owner. In the SQL editor run: `insert into public.owners (user_id) select id from auth.users where email = '<you>';`
+3. Open your copy of the app and sign in. Nobody becomes the owner by signing up; sign-ups stay switched off.
+
+The hosted steps and the sign-in workflow are in [PERSONAL.md](PERSONAL.md) and [OAUTH.md](OAUTH.md).
+
 ## Hosted projects (maintainers and anyone running their own copy)
 
 The same migrations run everywhere. What differs is one row in
