@@ -137,7 +137,7 @@ async function sweep(): Promise<Response> {
   let sent = 0;
   if (due.ok && Array.isArray(due.data)) {
     for (const it of due.data as Json[]) {
-      const info: PingInfo = { kind: "review_overdue", project: it.project as string | null, title: it.title as string };
+      const info: PingInfo = { kind: "review_overdue", project: it.project as string | null };
       await rpc("mark_pinged", { p_task: it.id, p_since: it.since });
       if (isRecovery(info)) continue;
       const r = await sendPing(PING_URL, PING_KEY, APP_URL, info);
@@ -480,14 +480,14 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
       required: ["project_id", "goal", "tasks"] },
     args: (a) => ({ p_project: a.project_id, p_goal: a.goal, p_days: a.days ?? 7, p_tasks: a.tasks }) },
   { name: "submit_sprint_report", rpc: "submit_sprint_report",
-    description: "File your end-of-sprint report (one per bot per sprint): done task ids, not_done and why, blocked, learned, proposed_next.",
+    description: "File your sprint report (once): done task ids, not_done, blocked, learned, proposed_next.",
     schema: { type: "object", properties: { sprint_id: { type: "string" }, done: { type: "array", items: { type: "string" } },
       not_done: { type: "string" }, blocked: { type: "string" }, learned: { type: "string" }, proposed_next: { type: "string" } }, required: ["sprint_id"] },
     args: (a) => ({ p_sprint: a.sprint_id, p_done: a.done ?? [], p_not_done: a.not_done ?? null, p_blocked: a.blocked ?? null,
       p_learned: a.learned ?? null, p_next: a.proposed_next ?? null }) },
   { name: "flag_needs_human", rpc: "flag_needs_human",
-    description: "Ask the owner for something; all you need from him goes here, not only in chat. Creates a task for him linked to yours. Related questions together, numbered (a second flag on the same task joins the open one). Give place, minutes, energy (low, medium, high) and tools if you can.",
-    schema: { type: "object", properties: { task_id: uuid, question: { type: "string" },
+    description: "Ask the owner for something about your task; all you need from him goes here. Related questions together, numbered (a second flag joins the open one). kind: information (a fact or choice only) or permission. Give place, minutes, energy, tools if you can.",
+    schema: { type: "object", properties: { task_id: uuid, question: { type: "string" }, kind: { type: "string", enum: ["information", "permission"] },
       place: { type: "string" }, minutes: { type: "integer" }, energy: { type: "string" },
       tools: { type: "array", items: { type: "string" } } }, required: ["task_id", "question"] },
     args: (a) => ({ p_task: a.task_id, p_question: a.question, p_place: a.place ?? null,
@@ -500,8 +500,8 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     schema: { type: "object", properties: { line: { type: "string" }, project_id: { type: "string" } }, required: ["line"] },
     args: (a) => ({ p_line: a.line, p_project: a.project_id ?? null }) },
   { name: "ask_owner", rpc: "ask_owner",
-    description: "Ask the owner something not about one of your tasks (flag_needs_human is for a task). Related questions together, numbered.",
-    schema: { type: "object", properties: { question: { type: "string" }, title: { type: "string" }, project_id: { type: "string" } }, required: ["question"] },
+    description: "Ask the owner something not about a task. Related questions together, numbered. kind: information (a fact or choice only) or permission.",
+    schema: { type: "object", properties: { question: { type: "string" }, title: { type: "string" }, project_id: { type: "string" }, kind: { type: "string", enum: ["information", "permission"] } }, required: ["question"] },
     args: (a) => ({ p_question: a.question, p_title: a.title ?? null, p_project: a.project_id ?? null }) },
 ];
 
@@ -622,12 +622,14 @@ async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, b
     let info: PingInfo | undefined; let toOwner = true;
     try {
       const itemId = (tool.name === "flag_needs_human" || tool.name === "ask_owner") ? (out.data as Json | null)?.task as string | undefined : undefined;
+      // the asker says what kind of question this is; anything but "information" (or no answer) is for the owner alone
+      if (itemId) await rpc("declare_ask_kind", { p_bot: bot, p_task: itemId, p_kind: args.kind === "information" ? "information" : "permission" });
       const c = await rpc("ping_context", { p_task: itemId ?? args.task_id ?? null, p_project: args.project_id ?? null });
       const ctx = (c.data as Json | null) ?? {};
       const approval = ctx.owner_only === true || tool.name === "propose_system_memory";
       toOwner = approval || ctx.chief_active !== true;
       info = { kind: tool.name === "set_status" ? "review" : approval ? "approval" : toOwner ? "needs" : "question",
-               project: ctx.project as string | null, title: tool.name === "propose_system_memory" ? "A shared note was proposed" : tool.name === "ask_owner" ? String(args.title ?? "A question") : (ctx.title as string | null), hidden: ctx.hidden === true };
+               project: ctx.project as string | null, title: tool.name === "propose_system_memory" ? "A shared note was proposed" : null, hidden: ctx.hidden === true };   // a bot's own words never go into the ping
     } catch { /* a generic ping is fine */ }
     if (tool.name === "set_status" || (info?.kind === "question")) await pingChief(info, tool.name === "set_status" ? "grok-review" : "grok-needs", tool.name === "set_status" ? 600 : 180);
     else if (info?.kind === "approval") await notifyOwner(info, "grok-approval", 0);   // approvals are never grouped
@@ -637,13 +639,13 @@ async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, b
       (tool.name === "set_status" && args.to === "blocked")) {
     let info: PingInfo | undefined;
     try {
-      if (tool.name === "submit_proposal") info = { kind: "approval", title: String(args.title ?? "") };
+      if (tool.name === "submit_proposal") info = { kind: "approval" };
       else if (tool.name === "propose_sprint") {
         const c = await rpc("ping_context", { p_task: null, p_project: args.project_id ?? null });
-        info = { kind: "approval", project: (c.data as Json)?.project as string, title: `Sprint: ${String(args.goal ?? "")}`, hidden: (c.data as Json)?.hidden === true };
+        info = { kind: "approval", project: (c.data as Json)?.project as string, title: "A sprint was proposed", hidden: (c.data as Json)?.hidden === true };
       } else {
         const c = await rpc("ping_context", { p_task: args.task_id ?? null, p_project: null });
-        info = { kind: "blocked", project: (c.data as Json)?.project as string, title: (c.data as Json)?.title as string, hidden: (c.data as Json)?.hidden === true };
+        info = { kind: "blocked", project: (c.data as Json)?.project as string, hidden: (c.data as Json)?.hidden === true };
       }
     } catch { /* a generic ping is fine */ }
     await notifyOwner(info, "grok-approval", 0);   // approvals and blocked work are never grouped

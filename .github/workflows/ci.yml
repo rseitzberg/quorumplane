@@ -79,6 +79,9 @@ jobs:
       - name: The whole loop past the first wake, and work between two projects
         run: node scripts/test-loop.mjs
 
+      - name: Hostile worker against the chief's answers, pings, briefs and the logged-out role
+        run: node scripts/test-attacker-chief.mjs
+
       - name: Check the push helper
         run: node --experimental-strip-types scripts/test-push.mjs
 
