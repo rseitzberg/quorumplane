@@ -85,6 +85,7 @@ async function open(device, url, extra = {}) {
   });
   const page = await ctx.newPage(); page.errors = [];
   page.on("pageerror", (e) => page.errors.push(e.message));
+  page.on("console", (m) => { if (/Content.Security.Policy|violates/i.test(m.text())) page.errors.push("CSP: " + m.text().slice(0, 160)); });
   page.on("dialog", async (d) => { page.errors.push("dialog: " + d.message()); await d.dismiss(); });
   await page.goto(url); await page.waitForSelector("#main", { timeout: 15000 }).catch(() => {}); await page.waitForTimeout(900);
   return page;
@@ -130,9 +131,17 @@ for (const file of ["consent.html", "consent-personal.html"]) {
     try { const resp = await route.fetch({ url: API + url.pathname + url.search, headers: { ...r.headers(), apikey: PK } }); await route.fulfill({ response: resp }); } catch { await route.abort(); }
   });
   const page = await ctx.newPage(); page.errors = [];
-  page.on("pageerror", (e) => page.errors.push(e.message)); page.on("dialog", async (d) => { page.errors.push("dialog: " + d.message()); await d.dismiss(); });
+  page.on("pageerror", (e) => page.errors.push(e.message)); page.on("console", (m) => { if (/Content.Security.Policy|violates/i.test(m.text())) page.errors.push("CSP: " + m.text().slice(0, 160)); }); page.on("dialog", async (d) => { page.errors.push("dialog: " + d.message()); await d.dismiss(); });
   await page.goto(`http://127.0.0.1:${PORT}/oauth/${file}?authorization_id=a`); await page.waitForTimeout(1500);
   await audit(page, file); await ctx.close();
 }
+{ const ctx = await browser.newContext(phone); const page = await ctx.newPage(); page.errors = [];
+  page.on("pageerror", (e) => page.errors.push(e.message)); page.on("console", (m) => { if (/Content.Security.Policy|violates/i.test(m.text())) page.errors.push("CSP: " + m.text().slice(0, 160)); });
+  await page.goto(`http://127.0.0.1:${PORT}/demo/index.html`); await page.waitForTimeout(1500);
+  check("the demo page loads with its Content-Security-Policy and draws", (await page.locator("body").innerText()).length > 50 && !page.errors.length, page.errors.join("|")); await ctx.close(); }
+{ const ctx = await browser.newContext(phone); const page = await ctx.newPage();
+  await page.goto(`http://127.0.0.1:${PORT}/oauth/consent-personal.html?authorization_id=a`); await page.waitForTimeout(500);
+  check("pages that carry the policy: app, demo, both consent pages", (await Promise.all(["app/index.html", "demo/index.html", "oauth/consent.html", "oauth/consent-personal.html"].map((f) => fs.promises.readFile(path.join(root, f), "utf8")))).every((t) => /http-equiv="Content-Security-Policy"/.test(t) && !/<script>/.test(t)));
+  await ctx.close(); }
 await browser.close(); server.close();
 if (fails.length) { console.log(`\n${fails.length} failed`); process.exit(1); } console.log("\nall ok");
