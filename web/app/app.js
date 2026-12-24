@@ -545,7 +545,7 @@ async function drawView() {
     };
     // the rest of the page: how often projects start, usage, and Advanced (which holds the older limit cards). A database without the new functions keeps the old cards.
     const extras = async () => {
-      if (!(await V.drawStarting(main, [drawDailyLimits, ...(DEMO ? [] : [drawLimits])]))) { await drawDailyLimits(main); if (!DEMO) await drawLimits(main); }
+      if (!(await V.drawStarting(main, [drawDailyLimits, ...(DEMO ? [] : [drawLimits])]))) { main.insertAdjacentHTML("beforeend", '<p class="mut" id="startsoon">Simpler settings for how often projects start, with a usage screen, arrive with the next update.</p>'); await drawDailyLimits(main); if (!DEMO) await drawLimits(main); }
       if (SS) SS.drawSettings(main, { reload: () => { view = "settings"; draw(); } });
     };
     draws(); extras();
