@@ -79,6 +79,11 @@ async function usageTick(): Promise<Response> {
       const n = Number(j.data);
       if (await notifyOwner({ kind: "approval", title: n === 1 ? "A project asked to join" : `${n} projects asked to join` }, "grok-join", 120)) { await rpc("mark_joins_notified", {}); sent++; }
     }
+    // anything that arrived inside the quiet window of an earlier ping gets one catch-up ping
+    const c = await rpc("ping_catchup", { p_older_secs: 60 });
+    const needs = Number((c.data as Json | null)?.needs ?? 0), review = Number((c.data as Json | null)?.review ?? 0);
+    if (c.ok && needs > 0 && await notifyOwner({ kind: "needs", count: needs }, "grok-needs", 0)) sent++;
+    if (c.ok && review > 0 && await pingChief({ kind: "review", count: review }, "grok-review", 0)) sent++;
   } catch { /* the next tick tries again */ }
   return json({ sent });
 }
@@ -581,6 +586,18 @@ async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, b
   if (tool.name === "request_to_join" && (out.data as Json)?.new === true) {
     // one alert for a burst: the first request pings and marks everything waiting as mentioned; later ones are caught by the tick
     if (await notifyOwner({ kind: "approval", title: "A project asked to join" }, "grok-join", 120)) await rpc("mark_joins_notified", {});
+  }
+  // questions for the owner, a proposed shared note, and work handed in for review: the chief of staff is told (no task text)
+  if (tool.name === "flag_needs_human" || tool.name === "ask_owner" || tool.name === "propose_system_memory" || (tool.name === "set_status" && args.to === "review")) {
+    let info: PingInfo | undefined;
+    try {
+      const c = await rpc("ping_context", { p_task: args.task_id ?? null, p_project: args.project_id ?? null });
+      const ctx = (c.data as Json | null) ?? {};
+      info = { kind: tool.name === "set_status" ? "review" : tool.name === "propose_system_memory" ? "approval" : "needs",
+               project: ctx.project as string | null, title: tool.name === "propose_system_memory" ? "A shared note was proposed" : tool.name === "ask_owner" ? String(args.title ?? "A question") : (ctx.title as string | null), hidden: ctx.hidden === true };
+    } catch { /* a generic ping is fine */ }
+    if (tool.name === "set_status") await pingChief(info, "grok-review", 300);
+    else await notifyOwner(info, tool.name === "propose_system_memory" ? "grok-memory" : "grok-needs", 120);
   }
   if (tool.name === "submit_proposal" || tool.name === "propose_sprint" ||
       (tool.name === "set_status" && args.to === "blocked")) {
