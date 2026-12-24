@@ -26,18 +26,21 @@ const ICO_EXTRA = { inbox: "M4 13l2-8h12l2 8 M4 13v6h16v-6 M4 13h5l1 2h4l1-2h5" 
 const icon = (n) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICO[n] ?? ICO_EXTRA[n]}"/></svg>`;
 const NAV = DEMO ? [["Start here", ["about"]], ["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["inbox", "lists", "tasks"]], ["Manage", ["projects", "approvals", "bots", "rules", "knowledge", "settings"]]]
   : [["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["inbox", "lists", "tasks"]], ["Manage", ["projects", "approvals", "bots", "rules", "knowledge", "settings"]]];
-let INBOX_N = 0, GO_INBOX = false;   // the Inbox line in the menu opens Tasks at the Inbox group
-let LIST_NAV = [];   // the few most recent open lists, shown under Lists in the menu
+let GO_INBOX = false;   // the Inbox line in the menu opens Tasks at the Inbox group
 let LISTS_OK = true;   // false when the connected database has no list functions yet (the app can be newer than the database)
 const label = (v) => v === "about" ? "About this demo" : v[0].toUpperCase() + v.slice(1);
 const left = (t) => { if (!t) return ""; const m = Math.round((new Date(t) - Date.now()) / 60000);
   return m < 0 ? "expired" : m < 60 ? `${m} min left` : m < 1440 ? `${Math.round(m / 60)} h left` : `${Math.round(m / 1440)} d left`; };
 const setMenu = (open) => { const wasOpen = document.body.classList.contains("menu-open"); document.body.classList.toggle("menu-open", open); $("menuB")?.setAttribute("aria-expanded", String(open)); if (open) $("nav")?.querySelector("[data-v]")?.focus(); else if (wasOpen) $("menuB")?.focus(); };
 
-let BADGE = 0;
+// A dot on a menu item means something on that page needs Robert. It goes away when the thing is dealt with.
+// Value: the plain words VoiceOver reads for it. No numbers in the menu; the page itself shows what caused it.
+let ATTN = {};
 function nav() {
   $("nav").innerHTML = NAV.map(([sec, vs]) => `<div class="sec">${sec}</div>` + vs.filter((v) => v !== "lists" || LISTS_OK).map((v) =>
-    `<button class="nav" data-v="${v === "inbox" ? "tasks" : v}" ${v === "inbox" ? 'data-inbox="1"' : ""} ${v === view && v !== "inbox" && !(v === "lists" && route?.id) ? 'aria-current="page"' : ""}>${icon(v)}<span>${label(v)}</span>${v === "approvals" && BADGE ? `<span class="bdg" aria-label="${BADGE} waiting">${BADGE}</span>` : ""}${v === "inbox" && INBOX_N ? `<span class="bdg" aria-label="${INBOX_N} in the Inbox">${INBOX_N}</span>` : ""}</button>` + (v === "lists" ? LIST_NAV.map((l) => `<button class="nav nav-sub" data-v="lists" data-lid="${esc(l.id)}" ${view === "lists" && route?.id === "list:" + l.id ? 'aria-current="page"' : ""}><span>${esc(l.name)}</span><span class="bdg" aria-label="${l.left} left">${l.left}</span></button>`).join("") : "")).join("")).join("");
+    `<button class="nav" data-v="${v === "inbox" ? "tasks" : v}" ${v === "inbox" ? 'data-inbox="1"' : ""} ${v === view && v !== "inbox" && !(v === "lists" && route?.id) ? 'aria-current="page"' : ""}>${icon(v)}<span>${label(v)}</span>${ATTN[v] ? `<span class="adot" role="img" aria-label="${esc(ATTN[v])}"></span>` : ""}</button>`).join("")).join("");
+  const any = Object.values(ATTN).filter(Boolean); const mb = $("menuB");
+  if (mb) { mb.querySelector(".adot")?.remove(); mb.setAttribute("aria-label", any.length ? "Open menu. Something needs you." : "Open menu"); if (any.length) mb.insertAdjacentHTML("beforeend", '<span class="adot" aria-hidden="true"></span>'); }
   $("topT").textContent = label(view); $("pageH").textContent = label(view);
   $("nav").onclick = (e) => { const b = e.target.closest("[data-v]"), v = b?.dataset.v; if (v) { setMenu(false); GO_INBOX = !!b.dataset.inbox; go(b.dataset.lid ? "lists/list:" + b.dataset.lid : v); } };
 }
@@ -83,18 +86,45 @@ function shell() {
   window.QPtheme.apply();
 }
 
-// How many things wait on Robert: shown beside Approvals in the menu so nothing hides.
+// What needs Robert, as a yes or no per page (no numbers): a dot in the menu. Each check reads the same data the page itself shows,
+// so the dot is there only while the thing is, and goes when it is dealt with. Ordinary things (unticked list items, bots' own work,
+// unsorted Inbox items, news in Activity) never count.
+let attnBusy = false, attnAgain = false, wakeAt = 0, wakeStopped = 0;   // wake status is one call per bot, so it is looked at once a minute
 async function refreshBadge() {
-  const n = async (q) => { const r = await q; return r.error ? 0 : r.count ?? 0; };
-  const [p, r, j, q] = await Promise.all([
+  if (attnBusy) { attnAgain = true; return; } attnBusy = true;
+  try { await attention(); } finally { attnBusy = false; if (attnAgain) { attnAgain = false; refreshBadge(); } }
+}
+async function attention() {
+  const n = async (q) => { try { const r = await q; return r.error ? 0 : r.count ?? 0; } catch { return 0; } };
+  const live = ["done", "dropped", "someday", "waiting"], today = V.ymd(0);
+  const [p, r, j, q, od, hi, ua, rp, bl] = await Promise.all([
     n(sb.from("proposals").select("id", { count: "exact", head: true }).eq("status", "pending")),
     n(sb.from("tasks").select("id", { count: "exact", head: true }).eq("status", "review").eq("level", "project")),
     sb.rpc("owner_join_requests"),
-    n(sb.from("tasks").select("id", { count: "exact", head: true }).eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)"))]);
-  const inb = await n(sb.from("tasks").select("id", { count: "exact", head: true }).eq("level", "personal").eq("status", "inbox").eq("private", false));
-  if (inb !== INBOX_N) { INBOX_N = inb; nav(); }
-  const tot = p + r + q + (j.error ? 0 : (j.data ?? []).length);
-  if (tot !== BADGE) { BADGE = tot; nav(); }
+    n(sb.from("tasks").select("id", { count: "exact", head: true }).eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)")),
+    n(sb.from("tasks").select("id", { count: "exact", head: true }).eq("level", "personal").eq("needs_human", false).lt("due", today).not("status", "in", `(${live.join(",")})`)),
+    n(sb.from("tasks").select("id", { count: "exact", head: true }).eq("level", "personal").eq("needs_human", false).eq("due", today).gte("priority", 3).not("status", "in", `(${live.join(",")})`)),
+    sb.rpc("owner_usage_alerts"),
+    n(sb.from("rule_proposals").select("id", { count: "exact", head: true }).eq("status", "pending")),
+    sb.from("bots").select("id,paused,parent_bot").order("name")]);
+  const joins = j.error ? 0 : (j.data ?? []).length, alerts = ua.error ? 0 : (ua.data ?? []).length;
+  // A bot whose waking stopped working (a failed address, a rejected token) needs a look. Only bots with waking set up answer.
+  let stopped = wakeStopped;
+  if (!bl.error && Date.now() - wakeAt > 60000) {
+    wakeAt = Date.now();
+    const wp = await sb.rpc("owner_wake_problems");   // one call; a database without it is asked bot by bot (a database older still has no "stopped" and counts none)
+    if (!wp.error) stopped = wakeStopped = (wp.data ?? []).filter((x) => x.stopped).length;
+    else { const ws = await Promise.all((bl.data ?? []).filter((b) => !b.paused).slice(0, 40).map((b) => sb.rpc("owner_wake_status", { p_bot: b.id }))); stopped = wakeStopped = ws.filter((w) => !w.error && w.data?.configured && w.data?.stopped).length; }
+  }
+  const waiting = p + r + q + joins, urgent = od + hi;
+  const next = {
+    today: waiting || urgent ? [waiting ? "Something is waiting for your answer" : "", urgent ? "tasks overdue or urgent" : ""].filter(Boolean).join(", ") : "",
+    approvals: waiting ? "Something is waiting for your approval or answer" : "",
+    tasks: od ? "Tasks of yours are overdue" : "",
+    bots: alerts || stopped || joins ? [alerts ? "a bot has a usage warning" : "", stopped ? "waking has stopped working for a bot" : "", joins ? "a project asked to join" : ""].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase()) : "",
+    projects: r ? "Work in a project is waiting for your review" : "",
+    rules: rp ? "A bot proposed a change to the rules" : ""};
+  if (JSON.stringify(next) !== JSON.stringify(ATTN)) { ATTN = next; nav(); }
 }
 async function draw() {
   document.querySelectorAll(".sheet[data-route]").forEach((sh) => { const d = sh.previousElementSibling; if (d?.classList.contains("dim")) d.remove(); sh.remove(); });
@@ -124,7 +154,7 @@ function parseHash() {
   if (p[0] && p[0] in ICO) { view = p[0]; const full = p[2] === "full"; route = p[1] ? { id: p[1], full, tab: (full ? p[3] : p[2]) || null } : null; }
 }
 function go(h) { history.pushState(null, "", "#" + h); parseHash(); nav(); draw(); }
-L.init({ sb, esc, DEMO, go, draw: () => draw(), getNavLists: () => LIST_NAV, setNavLists: (a) => { const j = JSON.stringify(a); if (j !== JSON.stringify(LIST_NAV)) { LIST_NAV = a; nav(); } } });
+L.init({ sb, esc, DEMO, go, draw: () => draw(), getNavLists: () => [], setNavLists: () => {} });   // open lists are no longer shown in the menu
 V.init({ sb, esc, who, ago, DEMO, noteHtml, go, draw: () => draw(), manage: (v) => { sub[v] = "manage"; go(v); }, routeTab: (t) => { if (route) route.tab = t; },
   drawCapabilities: (el) => drawCapabilities(el) });
 addEventListener("popstate", () => { parseHash(); nav(); draw(); });
@@ -734,7 +764,8 @@ async function auth() {
   const session = await auth();
   if (!DEMO && !session) return;   // signed out: the sign-in form is all there is, and no data is requested
   if (!DEMO) await syncLook();
-  { const r = await sb.rpc("owner_lists_overview", { p_hidden: false }); LISTS_OK = !(r.error && (r.error.code === "PGRST202" || /could not find the function|schema cache/i.test(r.error.message ?? "")));  if (LISTS_OK && !r.error) LIST_NAV = (r.data?.lists ?? []).filter((l) => l.status === "open").slice(0, 3).map((l) => ({ id: l.id, name: l.name, left: l.left })); }
+  { const r = await sb.rpc("owner_lists_overview", { p_hidden: false }); LISTS_OK = !(r.error && (r.error.code === "PGRST202" || /could not find the function|schema cache/i.test(r.error.message ?? "")));  }
+  if (DEMO) ATTN = { today: "Something is waiting for your answer", approvals: "Something is waiting for your approval or answer", bots: "A bot has a usage warning" };   // the made-up demo has a proposal waiting and a usage warning
   parseHash(); if (!LISTS_OK && view === "lists") { view = "today"; history.replaceState(null, "", "#today"); } nav(); draw();
   // Installed copies can keep an old app.js. The publish step stamps each build; on opening, and each time the app
   // comes back to the front, compare with the published build and offer a refresh.
