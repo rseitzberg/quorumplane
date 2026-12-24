@@ -63,3 +63,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+
+## SimpleWebAuthn server 14.2.1 (supabase/functions/key/vendor)
+MIT licence, see `supabase/functions/key/vendor/LICENSE-simplewebauthn.md`. Bundled with its permissive-licence dependencies (list in `supabase/functions/key/vendor/README.md`).

@@ -130,7 +130,7 @@ jobs:
           npx playwright install --with-deps chromium
 
       - name: Start local Supabase (database, sign-in, data API)
-        run: supabase start -x realtime,storage-api,imgproxy,mailpit,studio,logflare,vector,supavisor,postgres-meta,edge-runtime
+        run: supabase start -x realtime,storage-api,imgproxy,mailpit,studio,logflare,vector,supavisor,postgres-meta
 
       - name: Current database
         run: |
@@ -151,7 +151,15 @@ jobs:
         run: |
           supabase db reset
           eval "$(supabase status -o env | grep '^[A-Z_]*=' | sed 's/^/export /')"
+          docker stop supabase_edge_runtime_quorumplane   # its background check would consume the security log this test reads
           API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-second-step.mjs
+          docker start supabase_edge_runtime_quorumplane
+          sleep 10
+          supabase db reset
+          API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-key-check.mjs
+          supabase db reset
+          API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-key-ui.mjs
+          node scripts/test-keytest-page.mjs
 
       - name: Database from before the redesign (classic screens must still work)
         run: |

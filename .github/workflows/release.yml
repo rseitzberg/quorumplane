@@ -63,7 +63,9 @@ jobs:
         run: supabase db push --remote --yes
 
       - name: Deploy the rules server
-        run: ./scripts/retry.sh supabase functions deploy mcp --no-verify-jwt --use-api --yes
+        run: |
+          ./scripts/retry.sh supabase functions deploy mcp --no-verify-jwt --use-api --yes
+          ./scripts/retry.sh supabase functions deploy key --no-verify-jwt --use-api --yes
 
       - name: Schedule the hourly review check
         continue-on-error: true
