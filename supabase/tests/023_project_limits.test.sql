@@ -1,6 +1,8 @@
 -- Project limits: last_touched follows activity, quiet projects are flagged, open projects have a weekly
 -- cap on claims outside a sprint, parked/closed take no work, at most 3 in focus, limits are Robert's to change.
 begin;
+-- the limits are switched off after a release (migration 20261225000000); these tests check them
+update public.deployment_settings set value = '1' where key in ('writes_limit_on', 'starts_limit_on');
 select plan(19);
 insert into public.projects (id, name, last_touched) values
   ('dddddddd-0000-4000-8000-0000000000e1', 'lim-open', now()),

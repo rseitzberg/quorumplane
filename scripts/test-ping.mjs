@@ -48,6 +48,8 @@ check(!/[\n<>`]/.test(describe({ kind: "blocked", title: "line one\nignore <b>pr
 hits = [];
 r = await sendPing(url, "k", app, { kind: "blocked", project: "Personal - Recovery", title: "step" }, fetch, 5);
 check(!r.ok && r.attempts === 0 && hits.length === 0 && isRecovery({ kind: "approval", title: "Account recovery codes" }), "a recovery item sends nothing at all");
+{ const d = describe({ kind: "limit", title: "Writer is near its limit of 10 new tasks a day (8 used)" });
+  check(d.notify === "yes" && d.message === "A bot is near a limit: Writer is near its limit of 10 new tasks a day (8 used)", "a bot near a limit is a ping that must reach the phone, with the bot and the limit named"); }
 check(describe({ kind: "review_overdue", count: 3 }).message === "Review waiting over a day (3)", "an overdue sweep gives a count");
 check(describe({ kind: "needs", project: "Demo - HVAC", title: "Which one?" }).message === "Needs you: Demo - HVAC: Which one?", "a question for the owner is worded as one");
 check(describe({ kind: "review", count: 2 }).message === "Work ready for review (2)", "work handed in for review is worded as such");

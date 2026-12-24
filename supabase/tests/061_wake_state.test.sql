@@ -1,8 +1,10 @@
 -- Why a project has or has not woken: one state per bot, in the bot's wake status and in observer_overview (made-up data).
 begin;
+-- the limits are switched off after a release (migration 20261225000000); these tests check them
+update public.deployment_settings set value = '1' where key in ('writes_limit_on', 'starts_limit_on');
 select plan(12);
 insert into public.owners (user_id) values ('aaaaaaaa-0000-4000-8000-000000000001');
-insert into public.projects (id, name, state) values ('dddddddd-0000-4000-8000-0000000000c1', 'ws-proj', 'focus');
+insert into public.projects (id, name, state) values ('dddddddd-0000-4000-8000-0000000000c1', 'ws-proj', 'open');
 insert into public.bots (id, name, platform, role, lane_projects) values
   ('cccccccc-0000-4000-8000-0000000000c1', 'ws-bot', 'claude', 'worker', array['dddddddd-0000-4000-8000-0000000000c1'::uuid]),
   ('cccccccc-0000-4000-8000-0000000000c2', 'ws-obs', 'claude', 'observer', '{}');

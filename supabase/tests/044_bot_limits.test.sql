@@ -1,5 +1,7 @@
 -- Limits per bot and shared by a connection (needs the owner's approval of the numbers).
 begin;
+-- the limits are switched off after a release (migration 20261225000000); these tests check them
+update public.deployment_settings set value = '1' where key in ('writes_limit_on', 'starts_limit_on');
 select plan(7);
 update public.bots set paused = true, role = 'worker' where role = 'chief_of_staff';
 insert into public.projects (id, name) values ('99999999-0000-4000-8000-0000000000d1', 'Comms A'), ('99999999-0000-4000-8000-0000000000d2', 'Comms B');

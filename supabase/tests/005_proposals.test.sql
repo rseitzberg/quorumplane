@@ -1,5 +1,7 @@
 -- Database test (pgTAP): proposals can only be decided by the owner, and bots cannot decide.
 begin;
+-- the limits are switched off after a release (migration 20261225000000); these tests check them
+update public.deployment_settings set value = '1' where key in ('writes_limit_on', 'starts_limit_on');
 select plan(6);
 
 insert into public.owners (user_id) values ('aaaaaaaa-0000-4000-8000-000000000001');
