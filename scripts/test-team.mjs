@@ -45,7 +45,7 @@ check((await call(T[0], "claim_task", { task_id: mine[2] })).err, "a bot cannot 
 const lists = await Promise.all(T.map((t) => call(t, "list_tasks", {})));
 check(lists.every((l, i) => !N.filter((_, j) => j !== i).some((_, j) => l.text.includes(`Team task ${((i + 1 + j) % 3) + 1}.`) && false) && !l.text.includes(`Team task ${((i + 1) % 3) + 1}.`) && !l.text.includes(`Team task ${((i + 2) % 3) + 1}.`)), "each bot's task list shows only its own project's work");
 // 3. questions: a plain one and an approval from each, all at once
-const asks = await Promise.all(N.flatMap((n, i) => [call(T[i], "flag_needs_human", { task_id: mine[i * 2], question: `Which colour for project ${i + 1}?` }), call(T[i], "flag_needs_human", { task_id: mine[i * 2 + 1], question: `May I buy the pro plan for project ${i + 1}?` })]));
+const asks = await Promise.all(N.flatMap((n, i) => [call(T[i], "flag_needs_human", { task_id: mine[i * 2], question: `Which colour for project ${i + 1}?`, kind: "information" }), call(T[i], "flag_needs_human", { task_id: mine[i * 2 + 1], question: `May I buy the pro plan for project ${i + 1}?`, kind: "information" })]));
 check(asks.every((a) => !a.err), "each bot asks a plain question and an approval at the same time");
 const qb = (await call(CH, "my_brief")).data.questions_for_you.filter((q) => N.includes(q.asked_by));
 check(qb.length === 3 && qb.every((q) => /colour/.test(q.question)), "the chief is offered exactly the three plain questions, no approvals");
