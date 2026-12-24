@@ -144,6 +144,9 @@ jobs:
           eval "$(supabase status -o env | grep '^[A-Z_]*=' | sed 's/^/export /')"
           API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-xss.mjs
 
+      - name: Personal site build (one project, real headers, nothing from the demo)
+        run: node scripts/test-personal-site.mjs
+
       - name: Second sign-in step (virtual security keys, emergency key, database enforcement)
         run: |
           supabase db reset

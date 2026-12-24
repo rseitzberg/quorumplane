@@ -21,6 +21,8 @@ jobs:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
       SITE_URL: ${{ vars.SITE_URL }}
+      CONSENT_PATH: ${{ vars.CONSENT_PATH }}
+      OLD_SITE_URL: ${{ vars.OLD_SITE_URL }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1
@@ -34,8 +36,17 @@ jobs:
           # original repository, so nothing changes there). A different host can be set with the SITE_URL variable.
           SITE="${SITE_URL:-https://${GITHUB_REPOSITORY_OWNER,,}.github.io}"
           REPO="${GITHUB_REPOSITORY#*/}"
-          body=$(jq -n --arg site "$SITE" --arg path "/$REPO/oauth/consent-personal.html" \
-            '{disable_signup:true,password_min_length:12,site_url:$site,uri_allow_list:($site+"/**"),oauth_server_enabled:true,oauth_server_allow_dynamic_registration:true,oauth_server_authorization_path:$path}')
+          # On your own address (see docs/PERSONAL.md) set CONSENT_PATH to /oauth/consent-personal.html, and during the move set
+          # OLD_SITE_URL to the previous address so both stay in the redirect list; remove it afterwards and run this again.
+          PATHV="${CONSENT_PATH:-/$REPO/oauth/consent-personal.html}"
+          [[ "$PATHV" =~ ^/[A-Za-z0-9._/-]*\.html$ ]] || { echo "CONSENT_PATH must be a path to a .html page"; exit 1; }
+          ALLOW="$SITE/**"
+          if [ -n "${OLD_SITE_URL:-}" ]; then
+            [[ "$OLD_SITE_URL" =~ ^https://[a-z0-9.-]+$ ]] || { echo "OLD_SITE_URL must look like https://host (no path)"; exit 1; }
+            ALLOW="$ALLOW,$OLD_SITE_URL/**"
+          fi
+          body=$(jq -n --arg site "$SITE" --arg path "$PATHV" --arg allow "$ALLOW" \
+            '{disable_signup:true,password_min_length:12,site_url:$site,uri_allow_list:$allow,oauth_server_enabled:true,oauth_server_allow_dynamic_registration:true,oauth_server_authorization_path:$path}')
           code=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH "https://api.supabase.com/v1/projects/$PROJECT_REF/config/auth" \
             -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' -d "$body")
           echo "Settings update answered HTTP $code"
