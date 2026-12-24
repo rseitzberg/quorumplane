@@ -89,6 +89,10 @@ async function usageTick(): Promise<Response> {
     if (c.ok && review > 0 && await pingChief({ kind: "review", count: review }, "grok-review", 0)) sent++;
     const proposed = Number((c.data as Json | null)?.tasks ?? 0);
     if (c.ok && proposed > 0 && await pingChief({ kind: "tasks", count: proposed }, "grok-tasks", 0)) sent++;
+    // a sprint is about to end (the owning bots are woken for their reports) or has closed: the chief of staff is told
+    const sp = await rpc("sprint_tick", {});
+    const spn = Number((sp.data as Json | null)?.ending ?? 0) + Number((sp.data as Json | null)?.closed ?? 0);
+    if (sp.ok && spn > 0 && await pingChief({ kind: "sprint", count: spn }, "grok-sprint", 0)) sent++;
     // tasks still unsorted an hour later: one reminder to the chief; after a day one quiet item for the owner (no phone alert)
     const sr = await rpc("sort_reminders", { p_remind_minutes: 60, p_escalate_hours: 24 });
     if (sr.ok && Number((sr.data as Json | null)?.remind ?? 0) > 0 && await pingChief({ kind: "tasks", count: Number((sr.data as Json).remind), title: "Still waiting to be sorted" }, "grok-tasks-remind", 0)) sent++;
