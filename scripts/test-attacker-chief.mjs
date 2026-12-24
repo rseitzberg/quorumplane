@@ -15,12 +15,12 @@ sql(`create table if not exists public._atk_paused as select id from public.bots
  insert into public.projects (id,name,state) values ('${PA}','atk-a','focus'),('${PB}','atk-b','focus') on conflict do nothing;
  insert into public.projects (id,name,state,private) values ('${PP}','atk-private','focus',true) on conflict do nothing;
  insert into public.bots (name, platform, role, lane_projects, token_hash) values
-  ('ak-chief-${R}','grok','chief_of_staff','{}',encode(extensions.digest('ak-tok-chief','sha256'),'hex')),
-  ('ak-a-${R}','claude','worker',array['${PA}'::uuid,'${PP}'::uuid],encode(extensions.digest('ak-tok-a','sha256'),'hex')),
-  ('ak-b-${R}','claude','worker',array['${PB}'::uuid],encode(extensions.digest('ak-tok-b','sha256'),'hex'));`);
+  ('ak-chief-${R}','grok','chief_of_staff','{}',encode(extensions.digest('ak-tok-chief-${R}','sha256'),'hex')),
+  ('ak-a-${R}','claude','worker',array['${PA}'::uuid,'${PP}'::uuid],encode(extensions.digest('ak-tok-a-${R}','sha256'),'hex')),
+  ('ak-b-${R}','claude','worker',array['${PB}'::uuid],encode(extensions.digest('ak-tok-b-${R}','sha256'),'hex'));`);
 const oldCaps = sql(`select string_agg(key || '=' || value, ',') from public.deployment_settings where key in ('open_cap','task_cap_per_bot','request_cap_per_bot','connection_flag_cap','connection_create_cap')`);
 sql(`update public.deployment_settings set value = '1000' where key in ('open_cap','task_cap_per_bot','request_cap_per_bot','connection_flag_cap','connection_create_cap')`);
-const [CH, A, B] = ["ak-tok-chief", "ak-tok-a", "ak-tok-b"], NA = `ak-a-${R}`, NB = `ak-b-${R}`, NC = `ak-chief-${R}`;
+const [CH, A, B] = [`ak-tok-chief-${R}`, `ak-tok-a-${R}`, `ak-tok-b-${R}`], NA = `ak-a-${R}`, NB = `ak-b-${R}`, NC = `ak-chief-${R}`;
 const mkTask = async (name = "t") => { const r = await call(CH, "create_task", { project_id: PA, title: `${name} ${R}`, owner_bot: NA, done_test: "x", status: "next" }); await call(A, "claim_task", { task_id: r.data.task }); return r.data.task; };
 
 // ---- 1. a worker pretending to be the chief or the owner
