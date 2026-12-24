@@ -8,7 +8,7 @@ const which = DEMO ? "demo" : (new URLSearchParams(location.search).get("project
 const [url, key] = (Object.hasOwn(PROJECTS, which) && Array.isArray(PROJECTS[which]) ? PROJECTS[which] : PROJECTS.demo) ?? [];
 if (!DEMO && (!url || !key)) { document.getElementById("main").innerHTML = '<p class="mut" style="padding:1rem">This copy is not set up: web/projects.js is missing or has no address for this project.</p>'; throw new Error("no project address"); }
 // The public demo never contacts a database: it draws these same screens from sample data (demo-data.js).
-const sb = DEMO ? (await import("./demo-data.js")).demoClient() : window.supabase.createClient(url, key);
+const sb = DEMO ? (await import("./demo-data.js")).demoClient() : window.supabase.createClient(url, key, { auth: { experimental: { passkey: true } } });
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"'`]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "`": "&#96;" }[c]));
 const SS = DEMO ? null : await import("./second-step.js");   // the owner's second sign-in step (security keys, authenticator app, emergency key)
@@ -818,7 +818,7 @@ async function auth() {
     const gate = (fnName) => { $("nav").innerHTML = ""; document.body.classList.add("signedout"); fnName($("main")); return null; };
     if (rq && !(rq.required === false && sessionStorage.getItem("qp_skip_second"))) {
       if (await SS.pendingChallenge()) return gate((el) => SS.drawChallenge(el, { required: rq.required, url, done }));
-      if (rq.required && rq.aal !== "aal2") return gate((el) => SS.drawEnrollAfterRecovery(el, { done }));
+      if (rq.required && rq.aal !== "aal2" && !(await SS.passkeyMode())) return gate((el) => SS.drawEnrollAfterRecovery(el, { done }));
     }
   }
   if (session) {
