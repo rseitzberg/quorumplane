@@ -55,21 +55,21 @@ const copyTo = async (btn, text, msg, pre) => {
 // The step after a project is made: tell a platform about it. The pasted text is the permanent one (the same for every project); the only
 // per-project part is the name, because a project that asks to join with the same name is linked to this one instead of a new copy.
 async function connectStep(el, p) {
-  const t = (await C.connectTexts?.()) ?? {};
+  const t = (await C.connectTexts?.()) ?? {}, startMsg = `start. This project's name in Quorumplane is "${p.name}".`;
   el.innerHTML = `<div class="phead"><h3>Connect “${esc(p.name)}”</h3><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>
     ${p.note ? `<p class="mut" role="status">${esc(p.note)}</p>` : ""}<p class="mut">The project exists here. To let an AI work on it, tell that AI about it. Joining always needs your approval.</p>
     ${t.long ? `<h2>A Claude project</h2><ol class="steps">
-      <li>Name the Claude project exactly <b>${esc(p.name)}</b>, so it joins this project instead of making a copy. <button data-cp="name">Copy name</button> <span class="mut" data-cm="name"></span></li>
       <li><button data-cp="long">Copy the setup text</button> <span class="mut" data-cm="long"></span><br>Paste it at the top of the Claude project's instructions. It is the same text for every project and never needs updating.</li>
-      <li>Open a chat in that project and say “start”. It asks to join.</li>
-      <li>Come back to <b>Approvals</b> and tap <b>Approve</b> under Projects asking to join. It will be linked to this project.</li></ol>
+      <li><button data-cp="start">Copy the start message</button> <span class="mut" data-cm="start"></span><br>Send it as the first message in a chat in that project. It tells the project its name here, so it asks to join as <b>${esc(p.name)}</b> and is linked to this project instead of a new copy: <i>${esc(startMsg)}</i></li>
+      <li>Come back to <b>Approvals</b> and tap <b>Approve</b> under Projects asking to join.</li></ol>
+      <p class="mut">It also helps to give the Claude project the same name, but it is not required.</p>
       <details><summary class="mut">Show the text</summary><pre style="white-space:pre-wrap" data-cpre="long">${esc(t.long)}</pre></details>
       ${t.short ? `<h2>A bot with its own connection, such as Grok</h2><p class="mut">It needs no joining step. Paste this where the bot keeps its instructions; it then finds this project under Projects on its own.</p>
       <p><button data-cp="short">Copy the short text</button> <span class="mut" data-cm="short"></span></p><details><summary class="mut">Show the text</summary><pre style="white-space:pre-wrap" data-cpre="short">${esc(t.short)}</pre></details>` : ""}`
     : '<p class="mut">The setup text is not available here. Open <b>Connect</b> on the Projects page in your own copy.</p>'}
     <div class="acts"><button data-close>Do this later</button><button class="yes" data-openp="${esc(p.id)}">Open the project</button></div>`;
   el.onclick = (e) => {
-    const b = e.target.closest("[data-cp]"); if (b) { const k = b.dataset.cp; return void copyTo(b, k === "name" ? p.name : t[k], el.querySelector(`[data-cm="${k}"]`), el.querySelector(`[data-cpre="${k}"]`)); }
+    const b = e.target.closest("[data-cp]"); if (b) { const k = b.dataset.cp; return void copyTo(b, k === "start" ? startMsg : t[k], el.querySelector(`[data-cm="${k}"]`), el.querySelector(`[data-cpre="${k}"]`)); }
     const o = e.target.closest("[data-openp]"); if (o) { closeLayers(); C.go(hashFor("projects", o.dataset.openp)); }
   };
 }

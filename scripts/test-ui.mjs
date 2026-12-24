@@ -553,7 +553,7 @@ if (!OLD_DB) { const p = await open(devices["iPhone 13"], "#lists");   // lists:
     check("Add project creates the project in the chosen state, not private", pj.length === 1 && pj[0].state === "parked" && pj[0].private === false, JSON.stringify(pj));
     await shot(p, "connect-step");
     const st = await p.locator(".sheet").last().innerText();
-    check("the connect step shows the project's name, the setup text and the approval step", st.includes(nm) && (await p.locator("[data-cp=name]").count()) === 1 && /Approvals/.test(st) && /exactly/.test(st), st.slice(0, 200));
+    check("the connect step shows a start message that names the project, the setup text and the approval step", st.includes(nm) && (await p.locator("[data-cp=start]").count()) === 1 && /Approvals/.test(st) && st.includes(`This project's name in Quorumplane is "${nm}"`), st.slice(0, 200));
     { const shown = (await p.locator("[data-cpre=long]").textContent()).trim(), file = (await fetch(BASE.replace("index.html", "connect-text.txt")).then((r) => r.text())).trim();
       check("the connect step's setup text is the permanent one, unchanged by the project", shown === file && shown.length > 500, `${shown.length} vs ${file.length}`); }
     const cb = (await db("bots", "parent_bot=is.null&select=id&limit=1"))[0];
