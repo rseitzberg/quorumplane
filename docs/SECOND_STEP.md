@@ -29,3 +29,13 @@ Then sign in with the password and add keys again.
 3. In the app: Settings, Second step: add key A, add key B (touch each when asked), tap Test on each, make the emergency key and test it, then "Require the second step".
 - The app reads the relying party from `window.QP.rpId` (default: the page's host name). Set it in `web/app/config.js` when the id is a parent domain.
 - Security keys use no attestation and do not force a PIN (Supabase Auth setting); any registered key passes. Whether the iPhone Home Screen app can use NFC keys is not confirmed: test in Safari first.
+
+
+## Passkey mode: password, then a security key (for a project whose Supabase refuses security-key MFA)
+Hosted Supabase refused security-key MFA on the demo (HTTP 422) but accepts **passkey sign-in** (beta). `deployment_settings.second_step_mode = 'passkey_and_password'` (set when you press "Require password and key") makes `is_owner()` true only for a session that
+1. was started by an **approved** passkey,
+2. was **checked in** (`owner_passkey_checkin`) within 10 minutes of a password sign-in by the same account (the time check is made once, so the session then lasts as long as it does and survives refresh), and
+3. while **no unapproved passkey** exists on the account.
+
+Why the approval step: with only the password, anyone can register a passkey through Supabase's API. A new key is worthless until an already checked-in session approves it, and an unapproved key makes the gate fail closed (you are locked out until the emergency key clears it). The emergency key also deletes every key and lets that one session adopt a new key for 15 minutes.
+Known limits: the PIN is only "preferred" by the server, so set a PIN on each key; a stolen key plus its PIN works if you sign in with your password within 10 minutes of the thief; removing a key does not end sessions already checked in; this rests on a beta Supabase feature and on the `auth.webauthn_credentials` and `auth.mfa_amr_claims` tables (if they change, the gate errors and nothing opens). Tests: `scripts/test-passkey-gate.mjs` (attacks) and `scripts/test-passkey-ui.mjs`. Way back: the same dashboard SQL as above, plus `delete from auth.webauthn_credentials where user_id = '<id>'`.

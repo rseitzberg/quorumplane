@@ -152,6 +152,10 @@ jobs:
           supabase db reset
           eval "$(supabase status -o env | grep '^[A-Z_]*=' | sed 's/^/export /')"
           API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-second-step.mjs
+          supabase db reset
+          API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-passkey-gate.mjs
+          supabase db reset
+          API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-passkey-ui.mjs
 
       - name: Database from before the redesign (classic screens must still work)
         run: |

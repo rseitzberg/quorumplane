@@ -12,7 +12,7 @@ if (!Array.isArray(pick) || !pick[0] || !pick[1]) {   // projects.js missing or 
 }
 const [url, key] = pick;
 const id = q.get("authorization_id");
-const sb = createClient(url, key);
+const sb = createClient(url, key, { auth: { experimental: { passkey: true } } });
 const app = document.getElementById("app");
 const esc = (s) => String(s ?? "").replace(/[&<>"'`]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "`": "&#96;" }[c]));
 const say = (html) => (app.innerHTML = html);
