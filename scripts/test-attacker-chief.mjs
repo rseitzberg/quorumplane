@@ -9,11 +9,11 @@ const sql = (q) => execFileSync("docker", ["exec", "-i", "supabase_db_quorumplan
 const R = Date.now().toString(36);
 const call = async (t, name, args = {}) => { const r = await fetch(URL, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${t}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) }); const res = (await r.json()).result; const text = res?.content?.[0]?.text ?? ""; return { err: r.status !== 200 || !!res?.isError, text, data: (() => { try { return JSON.parse(text).data; } catch { return null; } })() }; };
 let bad = 0; const check = (ok, l) => { console.log(`${ok ? "ok" : "NOT OK"} - ${l}`); if (!ok) bad++; };
-const PA = "dddddddd-0000-4000-8000-0000000000e1", PB = "dddddddd-0000-4000-8000-0000000000e2", PP = "dddddddd-0000-4000-8000-0000000000e3";
+const PA = crypto.randomUUID(), PB = crypto.randomUUID(), PP = crypto.randomUUID();   // fresh ids each run, so rows left by another test cannot change what is private
 sql(`create table if not exists public._atk_paused as select id from public.bots where false; truncate public._atk_paused;
  insert into public._atk_paused select id from public.bots where role = 'chief_of_staff' and not paused; update public.bots set paused = true where id in (select id from public._atk_paused);
- insert into public.projects (id,name,state) values ('${PA}','atk-a','focus'),('${PB}','atk-b','focus') on conflict do nothing;
- insert into public.projects (id,name,state,private) values ('${PP}','atk-private','focus',true) on conflict do nothing;
+ insert into public.projects (id,name,state) values ('${PA}','atk-a-${R}','focus'),('${PB}','atk-b-${R}','focus');
+ insert into public.projects (id,name,state,private) values ('${PP}','atk-private-${R}','focus',true);
  insert into public.bots (name, platform, role, lane_projects, token_hash) values
   ('ak-chief-${R}','grok','chief_of_staff','{}',encode(extensions.digest('ak-tok-chief-${R}','sha256'),'hex')),
   ('ak-a-${R}','claude','worker',array['${PA}'::uuid,'${PP}'::uuid],encode(extensions.digest('ak-tok-a-${R}','sha256'),'hex')),
