@@ -34,6 +34,7 @@ jobs:
         run: |
           cp -r web _site
           cp pages/app-moved.html _site/app/index.html
+          rm -f _site/oauth/consent-personal.html   # only the public copy; the owner's own site build takes web/oauth/consent-personal.html from web/
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: _site
