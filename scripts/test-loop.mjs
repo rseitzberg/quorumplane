@@ -1,0 +1,78 @@
+// The whole loop past the first wake, and work passing between two projects (made-up data, local stack).
+//  1. chief hands a task to a project bot -> bot is woken -> bot asks Robert -> Robert answers -> bot is woken again
+//     -> bot sends it to review -> chief sends it back once -> bot is woken -> second try accepted. At every step
+//     someone is told (a wake is queued, an item is on Robert's list, or the chief has it to review).
+//  2. a bot in project A needs something from project B: the chief hands it to B's bot saying who asked; B is woken;
+//     when it is done A is woken and sees the answer in its brief.
+// Usage: node scripts/test-loop.mjs   (needs supabase start and functions serve)
+import { execFileSync } from "node:child_process";
+const URL = process.env.MCP_URL ?? "http://127.0.0.1:54321/functions/v1/mcp";
+const sql = (q) => execFileSync("docker", ["exec", "-i", "supabase_db_quorumplane", "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-tA"], { encoding: "utf8", input: q }).trim();
+const R = Date.now().toString(36);
+const call = async (t, name, args = {}) => { const r = await fetch(URL, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${t}` }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) }); const res = (await r.json()).result; const text = res?.content?.[0]?.text ?? ""; return { err: r.status !== 200 || !!res?.isError, text, data: (() => { try { return JSON.parse(text).data; } catch { return null; } })() }; };
+const OWN = "eeeeeeee-0000-4000-8000-0000000000d1", PA = "dddddddd-0000-4000-8000-0000000000d1", PB = "dddddddd-0000-4000-8000-0000000000d2";
+const owner = (stmt) => sql(`begin; set local role authenticated; select set_config('request.jwt.claims','{"sub":"${OWN}","role":"authenticated"}',true); ${stmt}; commit;`);
+const wakeClaim = () => JSON.parse(sql(`begin; set local role service_role; select public.wake_claim(10)::text; commit;`).split("\n").find((l) => l.startsWith("[")));
+const wakeOk = (list) => list.forEach((w) => sql(`begin; set local role service_role; select public.wake_result('${w.log_id}', 200, true); commit;`));
+let bad = 0; const check = (ok, l) => { console.log(`${ok ? "ok" : "NOT OK"} - ${l}`); if (!ok) bad++; };
+sql(`create table if not exists public._loop_paused as select id from public.bots where false; truncate public._loop_paused;
+ insert into public._loop_paused select id from public.bots where role = 'chief_of_staff' and not paused; update public.bots set paused = true where id in (select id from public._loop_paused);
+ insert into auth.users (id, instance_id, aud, role, email) values ('${OWN}','00000000-0000-0000-0000-000000000000','authenticated','authenticated','d1@example.test') on conflict do nothing;
+ insert into public.owners (user_id) values ('${OWN}') on conflict do nothing;
+ insert into public.projects (id,name,state) values ('${PA}','loop-a','focus'),('${PB}','loop-b','focus') on conflict do nothing;
+ insert into public.bots (name, platform, role, lane_projects, token_hash) values
+  ('lp-chief-${R}','grok','chief_of_staff','{}',encode(extensions.digest('lp-tok-chief','sha256'),'hex')),
+  ('lp-a-${R}','claude','worker',array['${PA}'::uuid],encode(extensions.digest('lp-tok-a','sha256'),'hex')),
+  ('lp-b-${R}','claude','worker',array['${PB}'::uuid],encode(extensions.digest('lp-tok-b','sha256'),'hex'));
+ update public.deployment_settings set value = '0' where key = 'wake_group_seconds'; update public.deployment_settings set value = '100' where key = 'wake_global_daily_cap';`);
+const [CH, A, B] = ["lp-tok-chief", "lp-tok-a", "lp-tok-b"], NA = `lp-a-${R}`, NB = `lp-b-${R}`;
+const botId = (n) => sql(`select id from public.bots where name = '${n}'`);
+for (const [n, k] of [[NA, "a"], [NB, "b"]]) owner(`select public.owner_set_wake('${botId(n)}', 'https://api.anthropic.com/v1/claude_code/routines/trig_lp${k}${R}/fire', 'tok_lp${k}_abcdefghijklmnop', 20)`);
+const queued = (n) => sql(`select pending_since is not null from public.bot_wake where bot_id = '${botId(n)}'`) === "t";
+const status = (id) => sql(`select status from public.tasks where id = '${id}'`);
+
+// ---- 1. the loop
+const mk = await call(CH, "create_task", { project_id: PA, title: "Loop task", owner_bot: NA, done_test: "x works", status: "next" });
+const T = mk.data?.task; check(!mk.err && T, "chief hands a task to the project bot: " + mk.text.slice(0, 60));
+check(queued(NA), "the bot has a wake queued");
+let w = wakeClaim(); check(w.length === 1 && w[0].waiting === 1, "the wake goes out for exactly its one waiting task"); wakeOk(w);
+check(!(await call(A, "claim_task", { task_id: T })).err, "the woken bot claims the task");
+const fl = await call(A, "flag_needs_human", { task_id: T, question: "1. Which colour?" });
+check(!fl.err && status(T) === "waiting", "it asks Robert and the task waits");
+const item = fl.data?.task;
+check(sql(`select count(*) from public.tasks where id = '${item}' and needs_human and status = 'inbox' and owner = 'robert'`) === "1", "the question is on Robert's list (someone is told)");
+check(!queued(NA), "no wake is queued while only Robert can move it");
+owner(`select public.owner_complete_task('${item}', 'Blue')`);
+check(status(T) === "next", "Robert's answer puts the task back in next");
+check(queued(NA), "and wakes the bot again");
+w = wakeClaim(); check(w.length === 1, "second wake goes out"); wakeOk(w);
+check((await call(A, "get_task", { task_id: T })).text.includes("Blue"), "the bot can read the answer");
+await call(A, "claim_task", { task_id: T });
+check(!(await call(A, "set_status", { task_id: T, to: "review" })).err && status(T) === "review", "the bot sends it to review");
+check(JSON.stringify((await call(CH, "my_brief")).data).includes(T), "the chief sees it waiting for review (someone is told)");
+check(!(await call(CH, "review_task", { task_id: T, decision: "send_back", note: "Needs the second page too." })).err && status(T) === "next", "the chief sends it back once");
+check(queued(NA), "the bot is woken for the second try");
+w = wakeClaim(); check(w.length === 1, "third wake goes out"); wakeOk(w);
+await call(A, "claim_task", { task_id: T }); await call(A, "set_status", { task_id: T, to: "review" });
+check(!(await call(CH, "review_task", { task_id: T, decision: "approve", note: "Second page is there now." })).err && status(T) === "done", "the second try is accepted");
+check(sql(`select retries from public.tasks where id = '${T}'`) === "1", "one send-back recorded");
+
+// ---- 2. work between two projects
+const rq = await call(CH, "create_task", { project_id: PB, title: "Need the dimensions from B", owner_bot: NB, done_test: "dimensions in a note", status: "next", asked_by_bot: NA });
+const T2 = rq.data?.task; check(!rq.err && T2, "chief passes A's need to B's bot, naming who asked: " + rq.text.slice(0, 60));
+check((await call(A, "create_task", { project_id: PB, title: "x", asked_by_bot: NB })).err, "a project bot cannot name another asker");
+check(queued(NB) && !queued(NA), "only B's bot is woken");
+w = wakeClaim(); check(w.length === 1 && w[0].url.includes(`lp${"b"}${R}`), "the wake goes to B's own address only"); wakeOk(w);
+await call(B, "claim_task", { task_id: T2 });
+await call(B, "add_note", { task_id: T2, text: "Dimensions: 4 by 6." });
+await call(B, "set_status", { task_id: T2, to: "review" });
+check(!queued(NA), "A is not woken before the work is accepted");
+await call(CH, "review_task", { task_id: T2, decision: "approve", note: "Dimensions: 4 by 6, as B's note says." });
+check(status(T2) === "done" && queued(NA), "when it is accepted A is woken");
+w = wakeClaim(); check(w.length === 1 && w[0].waiting === 1, "A's wake says one answer is waiting"); wakeOk(w);
+const mb = JSON.stringify((await call(A, "my_brief")).data);
+check(mb.includes("Need the dimensions from B") && mb.includes("4 by 6"), "A's brief shows its request and the answer (the latest note, here the chief's sign-off)");
+check(!JSON.stringify((await call(B, "my_brief")).data).includes(PA), "B's brief shows nothing from A's project");
+
+sql(`delete from public.bots where name like 'lp-%-${R}'; update public.bots set paused = false where id in (select id from public._loop_paused); drop table public._loop_paused;`);
+console.log(bad ? "FAIL" : "PASS"); process.exit(bad ? 1 : 0);
