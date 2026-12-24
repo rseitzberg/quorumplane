@@ -1,0 +1,15 @@
+// Cloudflare Workers config for the OWNER'S OWN site (not the public demo). An assets-only Worker: no code, no secrets.
+// The build command (node scripts/build-personal-site.mjs) writes dist-personal, and this serves it with its _headers
+// and _redirects. The owner's address and project come from build variables and the dashboard, never from this file.
+// The Worker name must match the project name typed in the Cloudflare form.
+{
+  "name": "app",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist-personal",
+    "not_found_handling": "none"   // a missing page is a plain 404, never the app
+  },
+  // No public workers.dev address and no preview addresses: the site is reachable only on the custom domain.
+  "workers_dev": false,
+  "preview_urls": false
+}

@@ -22,6 +22,15 @@ check("http origins are refused", !b.ok);
 const good = run({ PERSONAL_SUPABASE_URL: URL_, PERSONAL_PUBLISHABLE_KEY: KEY, SITE_ORIGIN: "https://app.example.com", RP_ID: "example.com" }, [out]);
 check("a good build succeeds", good.ok, good.out);
 
+// one-variable form (Cloudflare's setup form takes a single variable) gives the same build
+const out2 = fs.mkdtempSync(path.join(os.tmpdir(), "qp-site2-"));
+const packedBuild = run({ PERSONAL_SUPABASE_URL: "", PERSONAL_PUBLISHABLE_KEY: "", SITE_ORIGIN: "", RP_ID: "", PERSONAL_CONFIG: `${URL_} ${KEY} https://app.example.com example.com` }, [out2]);
+check("PERSONAL_CONFIG (one variable, four values) builds the same site", packedBuild.ok && fs.readFileSync(path.join(out2, "app/config.js"), "utf8") === fs.readFileSync(path.join(out, "app/config.js"), "utf8"), packedBuild.out);
+// the Workers config: static assets only, no code, no public workers.dev or preview addresses, a missing page stays a 404
+const wr = fs.readFileSync("wrangler.jsonc", "utf8").replace(/^\s*\/\/.*$/gm, "").replace(/\/\/[^"\n]*$/gm, "");
+const w = JSON.parse(wr);
+check("wrangler.jsonc serves dist-personal as assets only, off workers.dev, 404 for missing pages", w.assets?.directory === "./dist-personal" && !w.main && w.workers_dev === false && w.preview_urls === false && w.assets.not_found_handling === "none" && !("routes" in w) && !("vars" in w));
+
 const files = []; (function walk(d) { for (const f of fs.readdirSync(d, { withFileTypes: true })) f.isDirectory() ? walk(path.join(d, f.name)) : files.push(path.join(d, f.name)); })(out);
 const rel = files.map((f) => path.relative(out, f));
 check("no demo folder and no demo consent page", !rel.some((f) => f.startsWith("demo") || f === "oauth/consent.html"), rel.filter((f) => f.includes("demo")).join());
