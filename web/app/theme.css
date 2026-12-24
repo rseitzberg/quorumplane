@@ -95,6 +95,8 @@ th{font-size:.75rem;letter-spacing:.06em;text-transform:uppercase;color:var(--mu
 #signin{max-width:20rem;margin:2rem auto;text-align:center;width:100%}
 #signin input,#signin button{display:block;width:100%;margin:.5rem 0}
 #signin img{border-radius:22%;display:block;margin:0 auto 1rem}
+#boot{max-width:20rem;margin:2rem auto;text-align:center;width:100%;min-height:20rem}
+#boot img{border-radius:22%;display:block;margin:0 auto 1rem}
 
 /* settings */
 .seg{display:inline-flex;padding:3px;border-radius:10px;background:var(--chip);gap:2px;flex-wrap:wrap}

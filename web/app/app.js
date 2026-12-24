@@ -818,9 +818,18 @@ async function syncLook() {
   } catch { /* offline: keep the local look */ }
 }
 
+function drawSignin() {
+  $("nav").innerHTML = ""; document.body.classList.add("signedout");
+  $("main").innerHTML = `<div id="signin"><img src="icons/icon-192.png" alt="Quorumplane" width="96" height="96">
+    <input id="e" type="email" placeholder="Email" autocomplete="username"><input id="p" type="password" placeholder="Password" autocomplete="current-password">
+    <button id="go">Sign in</button><p class="mut" id="msg"></p>
+    </div>`;
+  $("go").onclick = async () => { const { error } = await sb.auth.signInWithPassword({ email: $("e").value, password: $("p").value });
+    if (error) $("msg").textContent = error.message; else location.reload(); };
+}
 async function auth() {
   const { data: { session } } = await sb.auth.getSession();
-  if (DEMO) { $("who").textContent = "Public read-only demo with fictional data"; return session; }
+  if (DEMO) { document.body.classList.remove("signedout"); $("who").textContent = "Public read-only demo with fictional data"; return session; }
   if (session && SS) {   // password accepted: does this account still owe the second step?
     const rq = (await sb.rpc("owner_second_step_state")).data;   // null for anyone who is not the owner
     const done = (o) => { if (o?.skip) sessionStorage.setItem("qp_skip_second", "1"); location.reload(); };
@@ -831,23 +840,18 @@ async function auth() {
     }
   }
   if (session) {
+    document.body.classList.remove("signedout");
     $("who").textContent = session.user.email; $("who").title = session.user.email;
     $("login").innerHTML = `<button id="out">Sign out</button>`;
     $("out").onclick = async () => { await sb.auth.signOut({ scope: "local" }); location.reload(); };
   } else {
-    $("nav").innerHTML = ""; document.body.classList.add("signedout");
-    $("main").innerHTML = `<div id="signin"><img src="icons/icon-192.png" alt="Quorumplane" width="96" height="96">
-      <input id="e" type="email" placeholder="Email" autocomplete="username"><input id="p" type="password" placeholder="Password" autocomplete="current-password">
-      <button id="go">Sign in</button><p class="mut" id="msg"></p>
-      <p class="mut" style="font-size:.85rem">No account yet? The owner's login is made in your own Supabase project (Authentication, Users) and then marked as the owner. Steps: <a href="https://github.com/rseitzberg/quorumplane/blob/main/docs/SETUP.md" target="_blank" rel="noopener">docs/SETUP.md</a>.</p></div>`;
-    $("go").onclick = async () => { const { error } = await sb.auth.signInWithPassword({ email: $("e").value, password: $("p").value });
-      if (error) $("msg").textContent = error.message; else location.reload(); };
+    drawSignin();
   }
   return session;
 }
 (async () => {
   shell();
-  const session = await auth();
+  let session; try { session = await auth(); } catch { drawSignin(); return; }   // a failed check shows the sign-in form, never half an app
   if (!DEMO && !session) return;   // signed out: the sign-in form is all there is, and no data is requested
   if (!DEMO) await syncLook();
   { const r = await sb.rpc("owner_lists_overview", { p_hidden: false }); LISTS_OK = !(r.error && (r.error.code === "PGRST202" || /could not find the function|schema cache/i.test(r.error.message ?? "")));  }
