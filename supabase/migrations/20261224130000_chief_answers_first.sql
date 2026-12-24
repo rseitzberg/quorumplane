@@ -20,6 +20,8 @@ begin
 end $$;
 drop trigger if exists tasks_owner_only on public.tasks;
 create trigger tasks_owner_only before insert or update of details, title, needs_human on public.tasks for each row execute function public._tasks_owner_only();
+-- questions already open are classified the same way
+update public.tasks set owner_only = true where needs_human and (public._owner_only_text(title) or public._owner_only_text(details));
 create index if not exists tasks_chief_open_idx on public.tasks (created_at) where needs_human and status <> 'done' and chief_state is null;
 
 insert into public.deployment_settings (key, value) values ('chief_answer_cap', '30') on conflict (key) do nothing;
