@@ -10,6 +10,11 @@ const rpId = () => window.QP?.rpId || location.hostname;
 const wa = () => ({ rpId: rpId(), rpOrigins: [location.origin] });
 const $ = (id) => document.getElementById(id);
 const say = (el, t, bad) => { if (el) { el.textContent = t; el.className = bad ? "warn" : "mut"; } };
+// Some hosted Supabase projects refuse security keys outright (HTTP 422, "not currently supported"). Say so plainly and stop offering them.
+const refused = (e) => /not currently supported|not supported|webauthn.*(disabled|not enabled)/i.test(e?.message ?? "");
+const NOKEYS = "This Supabase project does not accept security keys, so they cannot be added here. Nothing was changed, and you cannot get locked out by this. Use the authenticator app, or see docs/SECOND_STEP.md for other options.";
+const keysOff = () => { try { return sessionStorage.getItem("qp_nokeys") === "1"; } catch { return false; } };
+const markKeysOff = () => { try { sessionStorage.setItem("qp_nokeys", "1"); } catch { /* ignore */ } };
 const nice = (e) => /not allowed|NotAllowed|abort/i.test(e?.message ?? e?.name ?? "") ? "That was cancelled or timed out. Try again and touch the key when it blinks." : (e?.message ?? String(e));
 
 // Tell the rules server there is something to announce (fixed sentence to the owner's phone). Best effort, no answer needed.
@@ -59,7 +64,7 @@ export function drawEnrollAfterRecovery(el, { done }) {
     <input id="ss_name" placeholder="Name this key (for example Blue key)" value="Security key"><button class="yes" data-add>Add a security key</button><p class="mut" id="ss_msg" role="status"></p></div>`;
   el.onclick = async (e) => { if (!e.target.closest("[data-add]")) return;
     say($("ss_msg"), "Touch your key…"); const r = await sb.auth.mfa.webauthn.register({ friendlyName: $("ss_name").value.trim() || "Security key", webauthn: wa() });
-    if (r.error) return say($("ss_msg"), nice(r.error), true); done(); };
+    if (r.error) return say($("ss_msg"), refused(r.error) ? NOKEYS : nice(r.error), true); done(); };
 }
 
 // ---- Settings ----
@@ -76,7 +81,7 @@ export async function drawSettings(main, { reload }) {
       ${S.required ? `<p><button data-off>Turn off</button></p>` : `<p><button class="yes" data-on ${todo.length ? "disabled" : ""}>Require the second step</button> ${todo.length ? `<span class="mut">First: ${esc(todo.join(", then "))}.</span>` : ""}</p>`}</div>
     <div class="t"><b>Security keys</b><div class="mut">Keys work only on this address (${esc(rpId())}). Add at least two, and keep one somewhere safe.</div>
       ${keys.map((k) => `<p>${esc(k.name || "key")} · ${k.tested ? "tested" : "not tested"} <button data-test="${esc(k.id)}">Test</button> <button data-del="${esc(k.id)}">Remove</button></p>`).join("") || `<p class="mut">None yet.</p>`}
-      <p><input id="ss_kname" placeholder="Name for the new key" maxlength="40"> <button data-addkey>Add a security key</button></p></div>
+      ${keysOff() && !keys.length ? `<p class="warn">${esc(NOKEYS)}</p>` : `<p><input id="ss_kname" placeholder="Name for the new key" maxlength="40"> <button data-addkey>Add a security key</button></p>`}</div>
     <div class="t"><b>Authenticator app (optional)</b>
       ${tot.map((k) => `<p>${esc(k.name || "app")} <button data-del="${esc(k.id)}">Remove</button></p>`).join("")}
       ${tot.length ? "" : `<p><button data-addtotp>Add an authenticator app</button></p><div id="ss_totp"></div>`}</div>
@@ -89,7 +94,7 @@ export async function drawSettings(main, { reload }) {
   box.onclick = async (e) => {
     const b = e.target.closest("button"); if (!b || b.disabled) return; const d = b.dataset;
     try {
-      if (d.addkey !== undefined) { say(msg, "Touch your key…"); const r = await sb.auth.mfa.webauthn.register({ friendlyName: $("ss_kname").value.trim() || "Security key", webauthn: wa() }); if (r.error) return say(msg, nice(r.error), true); reload(); }
+      if (d.addkey !== undefined) { say(msg, "Touch your key…"); const r = await sb.auth.mfa.webauthn.register({ friendlyName: $("ss_kname").value.trim() || "Security key", webauthn: wa() }); if (r.error) { if (refused(r.error)) { markKeysOff(); reload(); return; } return say(msg, nice(r.error), true); } reload(); }
       else if (d.test) { say(msg, "Touch the key you want to test…"); const r = await sb.auth.mfa.webauthn.authenticate({ factorId: d.test, webauthn: wa() }); if (r.error) return say(msg, nice(r.error), true);
         const m = await sb.rpc("owner_factor_mark_tested", { p_factor: d.test }); if (m.error) return say(msg, "The test did not count: " + m.error.message, true); reload(); }
       else if (d.del) { if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap again to remove"; return; }
