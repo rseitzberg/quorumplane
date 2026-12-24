@@ -7,6 +7,7 @@ const URL = process.env.MCP_URL ?? "http://127.0.0.1:54321/functions/v1/mcp";
 // Local database container started by `supabase start` (project_id in supabase/config.jsonc).
 const sql = (q) => execFileSync("docker", ["exec", "-i", "supabase_db_quorumplane", "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-tA"],
   { encoding: "utf8", input: q });
+sql(`update public.deployment_settings set value = '1' where key in ('usage_brake_on', 'writes_limit_on', 'starts_limit_on')`);   // the limits are off after a release (migration 20261225000000); this test checks them
 
 const P = "'11111111-1111-4111-8111-1111111111e1'";
 sql(`

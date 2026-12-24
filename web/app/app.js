@@ -98,7 +98,7 @@ async function refreshBadge() {
 async function attention() {
   const n = async (q) => { try { const r = await q; return r.error ? 0 : r.count ?? 0; } catch { return 0; } };
   const live = ["done", "dropped", "someday", "waiting"], today = V.ymd(0);
-  const [p, r, j, q, od, hi, ua, rp, bl] = await Promise.all([
+  const [p, r, j, q, od, hi, ua, rp, bl, lal] = await Promise.all([
     n(sb.from("proposals").select("id", { count: "exact", head: true }).eq("status", "pending")),
     n(sb.from("tasks").select("id", { count: "exact", head: true }).eq("status", "review").eq("level", "project")),
     sb.rpc("owner_join_requests"),
@@ -107,8 +107,9 @@ async function attention() {
     n(sb.from("tasks").select("id", { count: "exact", head: true }).eq("level", "personal").eq("needs_human", false).eq("due", today).gte("priority", 3).not("status", "in", `(${live.join(",")})`)),
     sb.rpc("owner_usage_alerts"),
     n(sb.from("rule_proposals").select("id", { count: "exact", head: true }).eq("status", "pending")),
-    sb.from("bots").select("id,paused,parent_bot").order("name")]);
+    sb.from("bots").select("id,paused,parent_bot").order("name"), sb.rpc("owner_limit_alerts")]);
   const joins = j.error ? 0 : (j.data ?? []).length, alerts = ua.error ? 0 : (ua.data ?? []).length;
+  const limitAlerts = lal.error ? 0 : (lal.data ?? []).length;
   // A bot whose waking stopped working (a failed address, a rejected token) needs a look. Only bots with waking set up answer.
   let stopped = wakeStopped;
   if (!bl.error && Date.now() - wakeAt > 60000) {
@@ -117,13 +118,14 @@ async function attention() {
     if (!wp.error) stopped = wakeStopped = (wp.data ?? []).filter((x) => x.stopped).length;
     else { const ws = await Promise.all((bl.data ?? []).filter((b) => !b.paused).slice(0, 40).map((b) => sb.rpc("owner_wake_status", { p_bot: b.id }))); stopped = wakeStopped = ws.filter((w) => !w.error && w.data?.configured && w.data?.stopped).length; }
   }
-  const waiting = p + r + q + joins + rp, urgent = od + hi;   // a rule change waiting is counted here too, so Today and Approvals light up as well as Rules
+  const waiting = p + r + q + joins + rp, urgent = od + hi + limitAlerts;   // a rule change waiting is counted here too, so Today and Approvals light up as well as Rules
   const next = {
-    today: waiting || urgent ? [waiting ? "Something is waiting for your answer" : "", urgent ? "tasks overdue or urgent" : ""].filter(Boolean).join(", ") : "",
+    today: waiting || urgent ? [waiting ? "Something is waiting for your answer" : "", urgent - limitAlerts > 0 ? "tasks overdue or urgent" : "", limitAlerts ? "a bot is near a limit" : ""].filter(Boolean).join(", ") : "",
     approvals: waiting ? "Something is waiting for your approval or answer" : "",
     tasks: od ? "Tasks of yours are overdue" : "",
     bots: alerts || stopped || joins ? [alerts ? "a bot has a usage warning" : "", stopped ? "waking has stopped working for a bot" : "", joins ? "a project asked to join" : ""].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase()) : "",
     projects: r ? "Work in a project is waiting for your review" : "",
+    settings: limitAlerts ? "A bot is near a limit" : "",
     rules: rp ? "A bot proposed a change to the rules" : ""};
   if (JSON.stringify(next) !== JSON.stringify(ATTN)) { ATTN = next; nav(); }
 }
@@ -376,12 +378,12 @@ async function drawView() {
   if (NEWV[view] && sub[view] !== "manage" && await NEWV[view](main, route)) return;
   if (view === "lists") return void (main.innerHTML = `<p class="mut">Lists are not available in this database yet.</p>`);
   if (view === "today") {
-    const [pp, rv, me, io, br, pj, ua, cs] = await Promise.all([
+    const [pp, rv, me, io, br, pj, ua, cs, la] = await Promise.all([
       sb.from("proposals").select("id,bot,title,body,kind,preview_url,status,created_at").eq("status", "pending").order("created_at", { ascending: false }),
       sb.from("tasks").select("id,title,details,done_test,claimed_by,project_id,updated_at").eq("status", "review").order("updated_at"),
       sb.from("tasks").select("id,title,details,status,place,minutes,energy,needs_human,source_task,due,project_id").eq("level", "personal").not("status", "in", "(done,dropped,someday)").or(`due.lte.${V.ymd(0)},needs_human.eq.true`).order("due").limit(30),
       sb.rpc("is_owner"), sb.from("daily_briefs").select("day,bot,body").order("day", { ascending: false }).limit(1),
-      sb.from("projects").select("id,name,private"), sb.rpc("owner_usage_alerts"), sb.rpc("owner_chief_status")]);
+      sb.from("projects").select("id,name,private"), sb.rpc("owner_usage_alerts"), sb.rpc("owner_chief_status"), sb.rpc("owner_limit_alerts")]);
     const owner = DEMO || (!pp.error && io.data === true);
     const vapid = (CONF.vapid ?? {})[which];
     const standalone = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
@@ -427,12 +429,14 @@ async function drawView() {
         const why = c.stopped ? (c.paused ? "is paused" : "was stopped by the usage limit") : c.silent_hours == null ? "has not connected yet" : `has been silent for ${Math.round(c.silent_hours)} hours`;
         return `<div class="t warnbox" role="status"><b>⚠ Your chief of staff ${why}.</b><div class="mut">${n ? `${n} thing${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} for you (${w.proposals ?? 0} to decide, ${w.review ?? 0} in review, ${w.joins ?? 0} asking to join). Alerts that come through it may not reach you, so check here.` : "Alerts that come through it may not reach you."}</div></div>`; })()}
       ${(() => { const al = ua.error ? [] : (ua.data ?? []).slice().sort((a, b) => (b.level === "block") - (a.level === "block")); return al.length ? `${heading("r", "⛔", "Bots needing attention", al.length, "bots")}${al.map((x) => `<div class="row2"><button class="rt" data-goto="bots/${esc(x.bot_id)}/usage"><b>${esc(x.display_name || x.name)}${x.level === "block" ? " is blocked" : ""}</b><small>${esc(x.text)} · ${ago(x.since)}</small></button></div>`).join("")}` : ""; })()}
+      ${(() => { const al = la.error ? [] : la.data ?? []; return al.length ? `${heading("r", "⚠", "Bots near a limit", al.length, "settings")}${al.map((x) => `<div class="t warnbox" role="status"><b>${esc(x.text)}</b><div class="acts"><button data-lal="${esc(x.id)}">Got it</button> <button data-go="settings">Open Settings</button></div></div>`).join("")}` : ""; })()}
       ${section("r", "⚑", "Decide", dec, "approvals", decRow)}
       ${botReqs(reqs, srcT, pjn)}
       ${owner && !DEMO ? chiefAnswers(caList) : ""}
       ${section("a", "▣", "In review", rvs, "approvals", (t) => reviewRow({ ...t, notes: rnotes[t.id] }, pjn))}
       ${section("b", "✓", "Your tasks", mine, "tasks", (t) => taskRow(t, pjn))}${mine.length ? "" : '<p class="mut quiet">Nothing is due today.</p>'}
       ${pushOk ? `<p><button id="push">Turn on phone notifications</button> <span class="mut" id="pushmsg"></span></p>` : ""}`;
+    main.querySelectorAll("[data-lal]").forEach((b) => { b.onclick = async () => { await sb.rpc("owner_ack_limit_alert", { p_id: b.dataset.lal }); draw(); refreshBadge(); }; });
     if (owner && !DEMO) drawQuiet(main);
     if (pushOk) $("push").onclick = async () => {
       const msg = $("pushmsg");
@@ -539,9 +543,14 @@ async function drawView() {
         <h2>Preview</h2><div class="t"><b>Pay the sample invoice</b><small>Asked by a demo bot</small><p><button data-a="1">Approve</button> <button data-a="0">Reject</button> <span class="pill">Go pill</span></p></div>
         <p class="mut" id="smsg">${window.__ownerSynced ? "Saved on this device and on your other devices." : "Saved on this device. Sign in as the owner to have it follow you to other devices."}</p>`;
     };
-    draws(); drawDailyLimits(main); if (!DEMO) drawLimits(main); if (SS) SS.drawSettings(main, { reload: () => { view = "settings"; draw(); } });
+    // the rest of the page: how often projects start, usage, and Advanced (which holds the older limit cards). A database without the new functions keeps the old cards.
+    const extras = async () => {
+      if (!(await V.drawStarting(main, [drawDailyLimits, ...(DEMO ? [] : [drawLimits])]))) { await drawDailyLimits(main); if (!DEMO) await drawLimits(main); }
+      if (SS) SS.drawSettings(main, { reload: () => { view = "settings"; draw(); } });
+    };
+    draws(); extras();
     main.onclick = (e) => { const d = e.target.closest("button")?.dataset ?? {};
-      if (d.mode) T.set({ mode: d.mode }); else if (d.scheme) T.set({ scheme: d.scheme }); else if (d.reset) T.set({ scheme: "inkblue" }); else return; draws(); drawLimits(main); if (SS) SS.drawSettings(main, { reload: () => { view = "settings"; draw(); } }); };
+      if (d.mode) T.set({ mode: d.mode }); else if (d.scheme) T.set({ scheme: d.scheme }); else if (d.reset) T.set({ scheme: "inkblue" }); else return; draws(); extras(); };
     main.oninput = (e) => { const c = e.target.dataset?.c; if (!c || !hexOk(e.target.value)) return;
       const [m, k] = c.split("."), L = T.get(); L.custom[m][k] = e.target.value; T.set({ custom: L.custom });
       const r = T.resolve(T.get(), m), el = e.target.closest(".pick").querySelector("span");
@@ -915,15 +924,13 @@ async function drawDailyLimits(main) {
   const r = await sb.rpc("owner_get_daily_limits");
   if (r.error || !r.data?.tasks) return;
   const box = document.createElement("div"); main.appendChild(box);
-  const wl = await sb.rpc("owner_wake_limits"), wk = wl.error ? null : wl.data;   // absent before the wake feature: the card is simply left out
   const ROWS = [["tasks", "New tasks", "Tasks a bot creates for any project."], ["entries", "Knowledge entries", "Facts, decisions and lessons bots file."], ["requests", "Requests to you", "Questions and approvals that reach Today."]];
   const row = ([k, t, sub]) => { const d = r.data[k], used = d.used_today ?? 0, pct = Math.min(100, Math.round(100 * used / Math.max(1, d.shared)));
     return `<div class="lim"><h3>${t}</h3><p class="u">${sub}</p><div class="meter" role="img" aria-label="${used} of ${d.shared} used today"><i class="${pct >= 75 ? "hi" : ""}" style="width:${pct}%"></i></div>
       <p class="u" style="margin:0 0 .5rem">Today: <b>${used} of ${d.shared}</b> used by all bots on this connection</p>
       <div class="two2"><label>Each bot, per day<input type="number" inputmode="numeric" min="1" max="200" data-dl="${k}_per_bot" value="${d.per_bot}"></label><label>All bots on one connection, per day<input type="number" inputmode="numeric" min="1" max="500" data-dl="${k}_shared" value="${d.shared}"></label></div></div>`; };
-  box.innerHTML = `<h2>Daily limits</h2><p class="mut">How much your bots may add in a day. A bot that reaches its limit is told to try again tomorrow. Your chief of staff has its own higher number on the Bots page.</p>${ROWS.map(row).join("")}
-${wk ? `<div class="lim"><h3>Wakes of your Claude projects</h3><p class="u">How many times a day your bots may start a Claude project for you. Each wake uses some of your Claude plan, so keep it low. Each project bot's own number is on its page, under Connections.</p>
-      <div class="two2"><label>All bots together, per day<input type="number" inputmode="numeric" min="0" max="200" data-dlwake value="${wk.global_daily_cap}"></label></div></div>` : ""}
+  box.innerHTML = `<h2>What each bot may add in a day</h2><p class="mut">These numbers count when "Limit what bots add" is switched on. A bot that reaches its limit is told to try again tomorrow. Your chief of staff has its own higher number on the Bots page.</p>${ROWS.map(row).join("")}
+
     <div class="acts"><button class="yes" data-dlsave>Save limits</button></div><p class="mut" data-dlmsg role="status" style="font-size:.85rem">Changes apply right away. Nothing already added is removed.</p>`;
   box.onclick = async (e) => {
     if (!e.target.closest("[data-dlsave]")) return;
@@ -935,10 +942,7 @@ ${wk ? `<div class="lim"><h3>Wakes of your Claude projects</h3><p class="u">How 
       if (!(per >= 1 && per <= 200) || !(sh >= 1 && sh <= 500)) return void (msg.textContent = `${n}: use 1 to 200 for each bot and 1 to 500 for all bots.`);
       if (per > sh) return void (msg.textContent = `${n}: one bot cannot be allowed more than all the bots together.`);
     }
-    const wv = box.querySelector("[data-dlwake]");
-    if (wv && !(Number(wv.value) >= 0 && Number(wv.value) <= 200 && wv.value !== "")) return void (msg.textContent = "Wakes: use 0 to 200 for all bots together.");
     const w = await sb.rpc("owner_set_daily_limits", a);
-    if (!w.error && wv) { const x = await sb.rpc("owner_set_wake_limits", { p_global_daily_cap: Number(wv.value) }); if (x.error) return void (msg.textContent = "Limits saved, but the wake number was not. Check it and try again."); }
     msg.textContent = w.error ? "Not saved. " + (w.error.message === "not_owner" ? "Sign in as the owner." : "Check the numbers and try again.") : "Saved. The new limits apply right away.";
   };
 }
@@ -948,8 +952,8 @@ async function drawLimits(main) {
   const r = await sb.rpc("owner_get_limits");
   if (r.error || !r.data) return;
   const box = document.createElement("div"); main.appendChild(box);
-  box.innerHTML = `<h2>Limits</h2><div class="t"><p><label>Remind me about a project with unfinished tasks after <input id="lim_q" type="number" min="1" max="365" style="width:4.5em" value="${r.data.quiet_days}"> days without movement</label></p>
-    <p><label>Each open project may start <input id="lim_c" type="number" min="0" max="100" style="width:4.5em" value="${r.data.open_cap}"> background tasks a week (outside a sprint; focus projects have no cap)</label></p>
+  box.innerHTML = `<h2>Reminders and weekly cap</h2><div class="t"><p><label>Remind me about a project with unfinished tasks after <input id="lim_q" type="number" min="1" max="365" style="width:4.5em" value="${r.data.quiet_days}"> days without movement</label></p>
+    <p><label>When the starts limit is on, each open project may start <input id="lim_c" type="number" min="0" max="100" style="width:4.5em" value="${r.data.open_cap}"> background tasks a week (outside a sprint; focus projects have no cap)</label></p>
     <button id="lim_s">Save</button> <span class="mut" id="lim_m"></span>
     <p class="mut">Starting figures from the design (14 days, 5 a week). A single project can have its own cap on the Projects screen.</p></div>`;
   $("lim_s").onclick = async () => {

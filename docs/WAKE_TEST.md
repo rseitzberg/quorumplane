@@ -50,11 +50,13 @@ project, and its bot claimed the waiting task. The design above is now built, wi
 - **What wakes a bot.** A task assigned to it (status next) or an answer to something it asked. Never a paused bot, a bot under a
   usage block, a bot whose project is parked or closed, or a bot with no waiting work.
 - **Grouping.** After the first change, wait 10 minutes (setting `wake_group_seconds`), then send one wake for everything waiting.
-- **Limits, all adjustable by the owner.** 3 wakes per bot per 24 hours (`owner_set_wake`), 10 across all projects
-  (`owner_set_wake_limits`). After two wakes in a row in which the bot wrote nothing, at most one wake a day until it does.
+- **How often, and the limits.** One choice per project (Off, Light or Focus, `owner_set_project_wake_pace`); the starts limit switch
+  (off after the release) decides whether Light's number (2 a day to begin with) and the total across projects (`owner_set_wake_limits`) are
+  enforced. Focus never has a number; a fixed ceiling (75 a day per project, 200 in all) always applies. After two wakes in a row in which a
+  Light bot wrote nothing, at most one wake a day until it does, while the starts limit is on.
 - **Sending.** A database job calls the rules server every 2 minutes (`/wake-tick`); it sends the fixed text "There is waiting work in
   Quorumplane." to the stored fire address (checked to be Anthropic's), and records only the HTTP status and counts (`wake_log`).
-- **Setup screen.** On a bot's Connections tab: paste the address and token once, set the daily number, switch on or off, remove. The Daily limits screen in Settings shows the totals.
+- **Setup screen.** On a bot's Connections tab: paste the address and token once (no number to type), pause or resume, replace, remove. The pace is chosen on the project and in Settings, which also shows the totals and, under Advanced, the numbers.
 - **Tested on the demo (2026-12-23).** A manual workflow (`test-wake-demo.yml`) saved a made-up address in Vault, saw the two-minute job try it (the real Claude address answered 401 for the fake token, as expected), and removed it with Vault left empty. A real wake of a real project was tested earlier (the passed test above).
 - **Not built yet.** An owner alert when a project wakes twice with nothing
   to do, and app-managed schedules (these should reuse the same caps).

@@ -1,5 +1,7 @@
 -- Usage counting, loop and rate detection, the brake, the chief's part, and the owner's reads and limits.
 begin;
+-- the usage brake is switched off after a release (migration 20261225000000); these tests check it
+update public.deployment_settings set value = '1' where key = 'usage_brake_on';
 select plan(31);
 insert into auth.users (id, instance_id, aud, role, email) values
   ('eeeeeeee-0000-4000-8000-0000000000d1', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'own9@example.test'),
@@ -47,6 +49,7 @@ update public.deployment_settings set value = '1' where key = 'usage_brake_on';
 select public.usage_record(p_bot => 'cccccccc-0000-4000-8000-0000000000d1', p_tool => 'list_tasks', p_mode => 'read', p_refused => false, p_in => 1, p_out => 1, p_sig => 'r99');
 select is((select level || '/' || code from public.bot_usage_episodes where bot_id = 'cccccccc-0000-4000-8000-0000000000d1' and ended_at is null), 'block/rate', 'over the hourly limit the bot is blocked');
 -- the whole connection has its own limit
+update public.bot_usage_episodes set ended_at = now() where bot_id = 'cccccccc-0000-4000-8000-0000000000d2' and ended_at is null;   -- so only the connection's own stop is in play
 update public.deployment_settings set value = '400' where key = 'usage_block_bot';
 update public.deployment_settings set value = '60' where key = 'usage_block_family';
 do $$ begin for i in 1..50 loop perform public.usage_record(p_bot => 'cccccccc-0000-4000-8000-0000000000d0', p_tool => 'list_projects', p_mode => 'read', p_refused => false, p_in => 1, p_out => 1, p_sig => 'f' || i); end loop; end $$;

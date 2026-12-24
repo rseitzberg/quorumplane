@@ -2,6 +2,8 @@
 -- the limits cannot be dodged by splitting calls over sub-bots; a bot cannot get the chief or a sibling stopped;
 -- the chief cannot lift or avoid its own stop; the 5-minute job is safe to repeat.
 begin;
+-- the usage brake is switched off after a release (migration 20261225000000); these tests check it
+update public.deployment_settings set value = '1' where key = 'usage_brake_on';
 select plan(24);
 update public.bots set paused = true where role = 'chief_of_staff';
 insert into public.projects (id, name) values ('99999999-0000-4000-8000-0000000000f1', 'Attack P');

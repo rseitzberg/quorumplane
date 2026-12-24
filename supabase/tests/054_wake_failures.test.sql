@@ -1,6 +1,8 @@
 -- Wakes that fail: a refused token or wrong address stops waking and tells the owner; "Anthropic down or busy" is tried a few
 -- times and then stops; failed wakes do not use up the day's limits; the waiting work stays on the board (made-up data).
 begin;
+-- the limits are switched off after a release (migration 20261225000000); these tests check them
+update public.deployment_settings set value = '1' where key in ('writes_limit_on', 'starts_limit_on');
 select plan(18);
 insert into public.owners (user_id) values ('aaaaaaaa-0000-4000-8000-000000000001');
 insert into public.projects (id, name, state) values ('dddddddd-0000-4000-8000-0000000000b1', 'wf-proj', 'focus');

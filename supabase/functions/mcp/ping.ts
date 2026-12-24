@@ -3,8 +3,8 @@
 // also runs under Node in tests. Never throws.
 export type PingResult = { ok: boolean; status: number; attempts: number };
 
-export type PingInfo = { kind: "approval" | "blocked" | "review_overdue" | "usage" | "needs" | "review" | "question" | "tasks" | "sprint" | "security"; project?: string | null; title?: string | null; count?: number; hidden?: boolean };
-const LABEL = { approval: "Approval needed", blocked: "Work blocked", review_overdue: "Review waiting over a day", usage: "A bot needs checking", needs: "Needs you", review: "Work ready for review", question: "Question to answer or pass on", tasks: "Tasks to sort", sprint: "Sprint update", security: "Security alert" } as const;
+export type PingInfo = { kind: "approval" | "blocked" | "review_overdue" | "usage" | "needs" | "review" | "question" | "tasks" | "sprint" | "security" | "limit"; project?: string | null; title?: string | null; count?: number; hidden?: boolean };
+const LABEL = { limit: "A bot is near a limit", approval: "Approval needed", blocked: "Work blocked", review_overdue: "Review waiting over a day", usage: "A bot needs checking", needs: "Needs you", review: "Work ready for review", question: "Question to answer or pass on", tasks: "Tasks to sort", sprint: "Sprint update", security: "Security alert" } as const;
 const clean = (t: string, max: number) => t.replace(/[\u0000-\u001f\u007f<>`]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 
 // What the ping says. Short and capped. Anything that touches recovery is never described: the
@@ -23,7 +23,7 @@ export function describe(info?: PingInfo): { kind: string; project: string | nul
   const project = info.project ? clean(info.project, 60) : null;
   // a question, review, task or sprint ping for the chief carries no title: the chief reads those in my_brief,
   // and a bot's own words should not travel into the chief's message channel
-  const title = info.title && !NO_NOTIFY.has(info.kind) ? clean(info.title, 100) : null;
+  const title = info.title && !NO_NOTIFY.has(info.kind) ? clean(info.title, info.kind === "limit" ? 160 : 100) : null;
   if (isRecovery(info)) return generic;
   const n = info.count && info.count > 1 ? ` (${info.count})` : "";
   const parts = [LABEL[info.kind] + n, project, title].filter(Boolean);
