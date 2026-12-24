@@ -1,0 +1,36 @@
+name: Set the app address used in alerts and links
+
+# Saves the app's address as the function secret APP_URL on the chosen project, so the chief of staff alerts and the rules server's
+# links open your own address. The address comes from the environment variable SITE_URL (the same one the sign-in setup uses) with
+# "/app/" added; nothing personal is kept in this repository. No release is needed: the rules server reads it when it starts.
+# Prints only the address you already published. Personal waits for the owner's approval.
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'demo or personal (personal waits for the owner approval)'
+        required: true
+        default: personal
+
+permissions:
+  contents: read
+
+jobs:
+  url:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target }}
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+      SITE_URL: ${{ vars.SITE_URL }}
+    steps:
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1
+        with:
+          version: 3.7.0
+      - name: Save APP_URL
+        run: |
+          set -euo pipefail
+          [[ "$PROJECT_REF" =~ ^[a-z0-9]{20}$ ]] || { echo "unexpected project ref"; exit 1; }
+          [[ "${SITE_URL:-}" =~ ^https://[a-z0-9.-]+$ ]] || { echo "Save SITE_URL (like https://app.example.com, no path) as a variable of this environment first."; exit 1; }
+          supabase secrets set --yes --project-ref "$PROJECT_REF" "APP_URL=$SITE_URL/app/" > /dev/null
+          echo "APP_URL is now $SITE_URL/app/"

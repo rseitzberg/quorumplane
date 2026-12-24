@@ -2,6 +2,7 @@
 // and checks in the database that each change was saved. Run after `supabase start` and `supabase db reset`:
 //   API_URL=... PUBLISHABLE_KEY=... SECRET_KEY=... node scripts/test-ui.mjs
 // The app is pointed at the local stack by rewriting its requests, so no config changes are needed.
+import { serveProjects } from "./test-projects.mjs";
 import { chromium, devices } from "playwright";
 import http from "node:http";
 import fs from "node:fs";
@@ -25,6 +26,7 @@ const rpcAs = (fn, args) => fetch(`${API}/rest/v1/rpc/${fn}`, { method: "POST", 
 // ---- static server for web/ ----
 const root = path.resolve("web");
 const server = http.createServer((q, s) => {
+  if (serveProjects(q, s)) return;
   let f = path.join(root, decodeURIComponent(q.url.split("?")[0])); if (f.endsWith("/")) f += "index.html";
   fs.readFile(f, (e, d) => { if (e) { s.writeHead(404); return s.end(); } s.writeHead(200, { "Content-Type": { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".txt": "text/plain" }[path.extname(f)] ?? "application/octet-stream" }); s.end(d); });
 }).listen(0);

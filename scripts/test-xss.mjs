@@ -3,6 +3,7 @@
 // sheet is opened. Fails if anything ran, if an event-handler attribute exists in the page, or if a link
 // points at a script address. Run after `supabase start` and `supabase db reset`:
 //   API_URL=... PUBLISHABLE_KEY=... SECRET_KEY=... node scripts/test-xss.mjs
+import { serveProjects } from "./test-projects.mjs";
 import { chromium, devices } from "playwright";
 import http from "node:http";
 import fs from "node:fs";
@@ -24,6 +25,7 @@ const JS_URL = "javascript:window.__xss=4";
 
 const root = path.resolve("web");
 const server = http.createServer((q, s) => {
+  if (serveProjects(q, s)) return;
   let f = path.join(root, decodeURIComponent(q.url.split("?")[0])); if (f.endsWith("/")) f += "index.html";
   fs.readFile(f, (e, d) => { if (e) { s.writeHead(404); return s.end(); } s.writeHead(200, { "Content-Type": { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".txt": "text/plain", ".webmanifest": "application/json", ".png": "image/png" }[path.extname(f)] ?? "application/octet-stream" }); s.end(d); });
 }).listen(0);
