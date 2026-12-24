@@ -1,0 +1,24 @@
+-- A project can be added with a one-line goal; the old two-argument call still works; the goal reaches the project's bot (made-up data).
+begin;
+select plan(7);
+insert into auth.users (id, instance_id, aud, role, email) values ('eeeeeeee-0000-4000-8000-0000000000f8', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'pg@example.test');
+insert into public.owners (user_id) values ('eeeeeeee-0000-4000-8000-0000000000f8');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"eeeeeeee-0000-4000-8000-0000000000f8","role":"authenticated"}', true);
+select lives_ok($$select public.owner_add_project('pg-old-call')$$, 'the one-argument call still works');
+select lives_ok($$select public.owner_add_project('pg-two-args', false)$$, 'so does the two-argument call');
+create temp table pj as select (public.owner_add_project('pg-with-goal', false, '  Convert the manual into pages.  ')->>'id')::uuid as id;
+grant select on pj to service_role;
+select is((select goal from public.projects where id = (select id from pj)), 'Convert the manual into pages.', 'the goal is stored, trimmed');
+select throws_ok($$select public.owner_add_project('pg-long', false, repeat('x', 301))$$, 'P0001', 'note_size', 'a goal over 300 characters is refused');
+reset role;
+insert into public.bots (id, name, platform, role, lane_projects) values ('cccccccc-0000-4000-8000-0000000000f8', 'pg-worker', 'claude', 'worker', array[(select id from pj)]);
+set local role service_role;
+select is((select x->>'goal' from jsonb_array_elements(public.my_brief('cccccccc-0000-4000-8000-0000000000f8')->'lane') x limit 1), 'Convert the manual into pages.', 'the bot sees the goal next to the project in its brief');
+reset role;
+set local role anon;
+select throws_ok($$select public.owner_add_project('pg-anon', false, 'x')$$, '42501', null, 'a logged-out visitor cannot add a project');
+reset role;
+select is((select count(*)::int from public.projects where name = 'pg-anon'), 0, 'and nothing was added');
+select * from finish();
+rollback;

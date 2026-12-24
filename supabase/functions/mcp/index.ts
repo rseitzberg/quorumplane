@@ -546,7 +546,7 @@ const isChief = (role: unknown) => role === "chief_of_staff";
 const OBSERVER_TOOLS = new Set(["my_brief", "list_tasks", "get_task", "list_projects", "search_knowledge", "read_entry", "list_entries", "get_rules", "observer_overview"]);
 // Occasional actions stay out of the always-loaded menu (it must stay small); they are listed by list_actions and run through
 // read_action / change_action with the same checks.
-const ACTIONS_ONLY = new Set(["add_list_template", "update_list_template", "my_list_templates"]);
+const ACTIONS_ONLY = new Set(["add_list_template", "update_list_template", "my_list_templates", "list_entries", "check_entry"]);
 const visibleTools = (role: unknown) => role === "observer" ? tools.filter((t) => OBSERVER_TOOLS.has(t.name))
   : tools.filter((t) => t.name !== "observer_overview" && (isChief(role) ? !NOT_CHIEF.has(t.name) : !CHIEF_ONLY.has(t.name)));
 const toolsVersions = new Map<string, string>();
@@ -598,6 +598,12 @@ const friendly = (m: string): string => { for (const [re, h] of FORMAT_HELP) if 
 const refused = (id: unknown, why: string) => reply(id, { isError: true, content: [{ type: "text", text: `refused: ${why}${WHY[why] ? " (" + WHY[why] + ")" : ""}` }] });
 
 async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, bot: string): Promise<unknown> {
+  // A bot with an old tool list has no "kind" field: it may also start the question with "INFORMATION:" or "PERMISSION:"
+  // (the rules say so). The prefix is read here and removed; anything unclear stays undeclared, which goes to the owner.
+  if ((tool.name === "flag_needs_human" || tool.name === "ask_owner") && typeof args.question === "string") {
+    const m = /^\s*(information|permission)\s*[:\-]\s*/i.exec(args.question);
+    if (m) { if (args.kind === undefined) args = { ...args, kind: m[1].toLowerCase() }; args = { ...args, question: args.question.slice(m[0].length) }; }
+  }
   const out = await rpc(tool.rpc, { p_bot: bot, ...tool.args(args) });
   if (!out.ok) {
     const e = out.data as { message?: string };
