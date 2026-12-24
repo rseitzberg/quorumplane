@@ -4,10 +4,10 @@ begin;
 delete from public.notify_state;
 select plan(8);
 insert into public.projects (id, name, state, private) values ('dddddddd-0000-4000-8000-0000000000e1', 'pc-proj', 'focus', false), ('dddddddd-0000-4000-8000-0000000000e2', 'pc-private', 'focus', true);
-insert into public.tasks (id, title, project_id, status, level, needs_human, owner, kind, created_at) values
-  ('eeeeeeee-0000-4000-8000-0000000000e1', 'Needs you: a', 'dddddddd-0000-4000-8000-0000000000e1', 'inbox', 'personal', true, 'robert', 'needs_human', now() - interval '5 minutes'),
-  ('eeeeeeee-0000-4000-8000-0000000000e2', 'Needs you: b', 'dddddddd-0000-4000-8000-0000000000e1', 'inbox', 'personal', true, 'robert', 'needs_human', now() - interval '10 seconds'),
-  ('eeeeeeee-0000-4000-8000-0000000000e3', 'Needs you: hidden', 'dddddddd-0000-4000-8000-0000000000e2', 'inbox', 'personal', true, 'robert', 'needs_human', now() - interval '5 minutes');
+insert into public.tasks (id, title, project_id, status, level, needs_human, ask_kind, owner, kind, created_at) values
+  ('eeeeeeee-0000-4000-8000-0000000000e1', 'Needs you: a', 'dddddddd-0000-4000-8000-0000000000e1', 'inbox', 'personal', true, 'information', 'robert', 'needs_human', now() - interval '5 minutes'),
+  ('eeeeeeee-0000-4000-8000-0000000000e2', 'Needs you: b', 'dddddddd-0000-4000-8000-0000000000e1', 'inbox', 'personal', true, 'information', 'robert', 'needs_human', now() - interval '10 seconds'),
+  ('eeeeeeee-0000-4000-8000-0000000000e3', 'Needs you: hidden', 'dddddddd-0000-4000-8000-0000000000e2', 'inbox', 'personal', true, 'information', 'robert', 'needs_human', now() - interval '5 minutes');
 insert into public.tasks (id, title, project_id, status, level, owner, updated_at) values
   ('eeeeeeee-0000-4000-8000-0000000000e4', 'in review', 'dddddddd-0000-4000-8000-0000000000e1', 'review', 'project', 'bot-x', now() - interval '5 minutes');
 select is((public.ping_catchup()->>'needs')::int, 1, 'one question older than a minute is waiting (the newer one is left to its own ping, the private one is never counted)');

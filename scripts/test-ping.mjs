@@ -51,6 +51,7 @@ check(!r.ok && r.attempts === 0 && hits.length === 0 && isRecovery({ kind: "appr
 check(describe({ kind: "review_overdue", count: 3 }).message === "Review waiting over a day (3)", "an overdue sweep gives a count");
 check(describe({ kind: "needs", project: "Demo - HVAC", title: "Which one?" }).message === "Needs you: Demo - HVAC: Which one?", "a question for the owner is worded as one");
 check(describe({ kind: "review", count: 2 }).message === "Work ready for review (2)", "work handed in for review is worded as such");
+check(describe({ kind: "approval" }).notify === "yes" && describe({ kind: "question" }).notify === "no" && describe(undefined).notify === "yes", "the ping says whether the owner must be told now, and defaults to yes");
 check(isRecovery({ kind: "needs", hidden: true }), "a private item sends nothing");
 srv.close();
 console.log(bad === 0 ? `PASS (${n} checks)` : `FAIL (${bad} of ${n})`);
