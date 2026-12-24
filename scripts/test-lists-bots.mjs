@@ -8,7 +8,7 @@ const call = async (t, name, args = {}) => { const r = await fetch(URL, { method
 sql(`delete from public.lists where id='22222222-0000-4000-8000-0000000000c1'; delete from public.list_templates where id='11111111-0000-4000-8000-0000000000c1' or name like 'Bot packing%' or name like 'T_'; delete from public.bots where name like 'lc-%';
  insert into auth.users (id, instance_id, aud, role, email) values ('eeeeeeee-0000-4000-8000-0000000000c1','00000000-0000-0000-0000-000000000000','authenticated','authenticated','c1@example.test') on conflict do nothing;
  insert into public.owners (user_id) values ('eeeeeeee-0000-4000-8000-0000000000c1') on conflict do nothing;
- update public.bots set paused = true where role = 'chief_of_staff';
+ create table if not exists public._lc_paused as select id from public.bots where false; truncate public._lc_paused; insert into public._lc_paused select id from public.bots where role = 'chief_of_staff' and not paused; update public.bots set paused = true where id in (select id from public._lc_paused);
  insert into public.projects (id,name,state) values ('dddddddd-0000-4000-8000-0000000000c1','lc-proj','focus') on conflict do nothing;
  insert into public.bots (name, platform, role, lane_projects, token_hash) values
   ('lc-chief-${R}','grok','chief_of_staff','{}',encode(extensions.digest('lc-tok-chief','sha256'),'hex')),
@@ -51,5 +51,5 @@ check((await call(PB, "add_list_template", { name: "x", items: [{ name: "a" }], 
 // daily cap on templates
 let capHit = false; for (let i = 0; i < 7; i++) { const r = await call(PB, "add_list_template", { name: "T" + i, project_id: "dddddddd-0000-4000-8000-0000000000c1", items: [{ name: "a" }] }); if (r.err && r.text.includes("daily")) capHit = true; }
 check(capHit, "a project bot's templates stop at the daily limit");
-sql(`delete from public.lists where id='22222222-0000-4000-8000-0000000000c1'; delete from public.list_templates where id='11111111-0000-4000-8000-0000000000c1' or name like 'Bot packing%' or name like 'T_'; delete from public.bots where name like 'lc-%'; update public.bots set paused = false where role = 'chief_of_staff' and name not like 'lc-%';`);
+sql(`delete from public.lists where id='22222222-0000-4000-8000-0000000000c1'; delete from public.list_templates where id='11111111-0000-4000-8000-0000000000c1' or name like 'Bot packing%' or name like 'T_'; delete from public.bots where name like 'lc-%'; update public.bots set paused = false where id in (select id from public._lc_paused); drop table public._lc_paused;`);
 console.log(bad ? "FAIL" : "PASS"); process.exit(bad ? 1 : 0);
