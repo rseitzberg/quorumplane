@@ -312,6 +312,10 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
     check(pre + "a bot with two requests folds, a single request is a plain row", nf === 1 && nv === 1, `folds ${nf}, plain rows ${nv}: ` + (await p.locator("main [data-info^=q]").evaluateAll((e) => e.map((x) => x.outerHTML.slice(0, 120) + " hidden=" + !!x.closest("[hidden]"))).then((a) => a.join(" || "))));
     if (await p.locator("#menuB").isVisible()) { await p.tap("#menuB"); await p.waitForTimeout(300); }   // on a wide screen the menu is always open
     check(pre + "the menu has a dot (no number) on Approvals while something waits for Robert", (await p.locator('#nav .nav[data-v="approvals"] .adot').count()) === 1 && !/\d/.test(await p.locator("#nav").innerText()), (await p.locator("#nav").innerText()).replace(/\n/g, "|"));
+    await p.tap("#nav [data-v=approvals]"); await p.waitForTimeout(1000);
+    { const at = await p.locator("main").innerText();
+      check(pre + "Approvals lists the same bot questions as Today, in their own group, so the dot is never lit for nothing", /questions from bots \(3\)/i.test(at) && at.includes(`Colors ${dname}`) && /to approve/i.test(at), at.slice(0, 200)); }
+    if (await p.locator("#menuB").isVisible()) { await p.tap("#menuB"); await p.waitForTimeout(300); }
     await p.tap("#nav [data-v=today]"); await p.waitForTimeout(500);
     check(pre + "bot requests do not also appear in Your tasks", !(await p.locator("main").innerText()).split("Your tasks")[1]?.includes(`Colors ${dname}`));
     await p.locator("[data-qfold]").tap(); await p.waitForTimeout(300);
