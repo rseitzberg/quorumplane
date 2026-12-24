@@ -45,6 +45,13 @@ jobs:
           set -euo pipefail
           curl -s "https://api.supabase.com/v1/projects/$PROJECT_REF/config/auth" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
             | jq '{sign_ups_disabled: .disable_signup, password_min_length, site_url, redirect_list: .uri_allow_list, oauth_server: .oauth_server_enabled, dynamic_registration: .oauth_server_allow_dynamic_registration, consent_page: .oauth_server_authorization_path}'
+      - name: Fail unless sign-ups are really off
+        run: |
+          set -euo pipefail
+          curl -s "https://api.supabase.com/v1/projects/$PROJECT_REF/config/auth" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            | jq -e '.disable_signup == true and .password_min_length >= 12' > /dev/null \
+            || { echo "Sign-ups are not off, or the minimum password length is under 12. Stopping before an owner is set."; exit 1; }
+          echo "sign-ups off: true, password length ok: true"
       - name: Make your one login the owner
         run: |
           set -euo pipefail

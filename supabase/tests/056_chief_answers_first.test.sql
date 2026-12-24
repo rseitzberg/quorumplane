@@ -1,7 +1,7 @@
 -- The chief of staff answers first: plain questions can be answered or passed on by the chief, approvals only by the owner, the answer
 -- is marked as the chief's and can be corrected, unanswered questions go to the owner after 15 minutes (made-up data).
 begin;
-select plan(23);
+select plan(24);
 insert into public.owners (user_id) values ('aaaaaaaa-0000-4000-8000-000000000001');
 insert into public.projects (id, name, state) values ('dddddddd-0000-4000-8000-0000000000c9', 'cf-proj', 'focus');
 insert into public.bots (id, name, platform, role, lane_projects) values
@@ -16,8 +16,11 @@ create temp table q as select
   (public.flag_needs_human('cccccccc-0000-4000-8000-0000000000c2', 'eeeeeeee-0000-4000-8000-0000000000c1', 'Which colour should the heading be?')->>'task')::uuid as plain,
   (public.flag_needs_human('cccccccc-0000-4000-8000-0000000000c2', 'eeeeeeee-0000-4000-8000-0000000000c2', 'May I buy the paid plan for 20 dollars?')->>'task')::uuid as money,
   (public.flag_needs_human('cccccccc-0000-4000-8000-0000000000c2', 'eeeeeeee-0000-4000-8000-0000000000c3', 'APPROVAL: is the draft ready?')->>'task')::uuid as marked;
-select is((select owner_only from public.tasks where id = (select plain from q)), false, 'a plain question is open to the chief');
-select is((select owner_only from public.tasks where id = (select money from q)), true, 'a question about buying is the owner''s alone');
+select is((select owner_only from public.tasks where id = (select plain from q)), true, 'a question with no kind is the owner''s alone');
+select public.declare_ask_kind('cccccccc-0000-4000-8000-0000000000c2', (select plain from q), 'information');
+select public.declare_ask_kind('cccccccc-0000-4000-8000-0000000000c2', (select money from q), 'information');
+select is((select owner_only from public.tasks where id = (select plain from q)), false, 'declared information, a plain question is open to the chief');
+select is((select owner_only from public.tasks where id = (select money from q)), true, 'a question about buying is the owner''s alone even when declared information');
 select is((select owner_only from public.tasks where id = (select marked from q)), true, 'so is one the bot marked APPROVAL:');
 select is(jsonb_array_length(public.my_brief('cccccccc-0000-4000-8000-0000000000c1')->'questions_for_you'), 1, 'the chief''s brief lists only the plain question');
 select throws_ok($$select public.chief_answer('cccccccc-0000-4000-8000-0000000000c2', (select plain from q), 'Blue', 'the brand notes say blue')$$, 'P0001', 'not_chief_of_staff', 'a worker cannot answer');
@@ -43,8 +46,8 @@ select set_config('request.jwt.claims', '{"sub":"bbbbbbbb-0000-4000-8000-0000000
 select throws_ok($$select public.owner_chief_answers()$$, 'P0001', 'not_owner', 'a stranger sees nothing');
 reset role;
 -- passing on and the 15-minute rule
-insert into public.tasks (id, title, details, project_id, status, level, needs_human, owner, kind, asked_by, created_at) values
-  ('eeeeeeee-0000-4000-8000-0000000000c4', 'Needs you: slow', 'A plain question nobody picked up', 'dddddddd-0000-4000-8000-0000000000c9', 'inbox', 'personal', true, 'robert', 'needs_human', 'cf-worker', now() - interval '20 minutes');
+insert into public.tasks (id, title, details, project_id, status, level, needs_human, ask_kind, owner, kind, asked_by, created_at) values
+  ('eeeeeeee-0000-4000-8000-0000000000c4', 'Needs you: slow', 'A plain question nobody picked up', 'dddddddd-0000-4000-8000-0000000000c9', 'inbox', 'personal', true, 'information', 'robert', 'needs_human', 'cf-worker', now() - interval '20 minutes');
 set local role service_role;
 select is(public.escalate_unanswered(15), 1, 'a question nobody touched for 15 minutes goes to the owner anyway');
 select is(public.escalate_unanswered(15), 0, 'once');

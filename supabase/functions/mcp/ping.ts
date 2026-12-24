@@ -21,7 +21,9 @@ export function describe(info?: PingInfo): { kind: string; project: string | nul
   const generic = { kind: "needs_you", project: null, title: null, message: "Something needs you in Quorumplane.", notify: "yes" as const };
   if (!info) return generic;
   const project = info.project ? clean(info.project, 60) : null;
-  const title = info.title ? clean(info.title, 100) : null;
+  // a question, review, task or sprint ping for the chief carries no title: the chief reads those in my_brief,
+  // and a bot's own words should not travel into the chief's message channel
+  const title = info.title && !NO_NOTIFY.has(info.kind) ? clean(info.title, 100) : null;
   if (isRecovery(info)) return generic;
   const n = info.count && info.count > 1 ? ` (${info.count})` : "";
   const parts = [LABEL[info.kind] + n, project, title].filter(Boolean);

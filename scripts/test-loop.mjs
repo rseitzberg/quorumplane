@@ -77,7 +77,7 @@ check(!JSON.stringify((await call(B, "my_brief")).data).includes(PA), "B's brief
 // ---- 3. the chief answers first
 const T3 = (await call(CH, "create_task", { project_id: PA, title: "Chief-first task", owner_bot: NA, done_test: "x", status: "next" })).data?.task;
 wakeOk(wakeClaim()); await call(A, "claim_task", { task_id: T3 });
-const q1 = (await call(A, "flag_needs_human", { task_id: T3, question: "Which heading colour do the brand notes want?" })).data?.task;
+const q1 = (await call(A, "flag_needs_human", { task_id: T3, question: "Which heading colour do the brand notes want?", kind: "information" })).data?.task;
 check(JSON.stringify((await call(CH, "my_brief")).data.questions_for_you).includes(q1), "the plain question is in the chief's questions_for_you");
 check((await call(A, "chief_answer", { task_id: q1, answer: "x", basis: "a long enough basis" })).err, "a worker cannot answer for the chief");
 check(!(await call(CH, "chief_answer", { task_id: q1, answer: "Blue.", basis: "the brand notes in Knowledge say blue" })).err, "the chief answers it");
@@ -87,10 +87,10 @@ check((await call(A, "get_task", { task_id: T3 })).text.includes("not from the o
 owner(`select public.owner_correct_chief_answer('${q1}', 'Actually green')`);
 check(queued(NA) && (await call(A, "get_task", { task_id: T3 })).text.includes("Correction from the owner"), "Robert's correction reaches the bot and wakes it");
 await call(A, "claim_task", { task_id: T3 });
-const q2 = (await call(A, "flag_needs_human", { task_id: T3, question: "Can I buy the paid plan for 20 dollars?" })).data?.task;
+const q2 = (await call(A, "flag_needs_human", { task_id: T3, question: "Can I buy the paid plan for 20 dollars?", kind: "information" })).data?.task;
 check(!JSON.stringify((await call(CH, "my_brief")).data.questions_for_you).includes(q2), "a money question is not offered to the chief");
 check((await call(CH, "chief_answer", { task_id: q2, answer: "Yes", basis: "seems fine to me, really" })).err, "and the chief is refused when it tries");
-const q3 = (await call(A, "flag_needs_human", { task_id: T3, question: "Two layouts are possible, which one?" })).data?.task;
+const q3 = (await call(A, "flag_needs_human", { task_id: T3, question: "Two layouts are possible, which one?", kind: "information" })).data?.task;
 check(!(await call(CH, "relay_to_owner", { task_id: q3, summary: "Needs your pick of layout." })).err, "the chief passes a hard question on");
 check(sql(`select chief_state from public.tasks where id = '${q3}'`) === "passed" && status(T3) === "waiting", "it shows as passed on and the task keeps waiting");
 sql(`update public.tasks set created_at = now() - interval '20 minutes' where id = '${q2}'`);
