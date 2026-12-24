@@ -11,6 +11,8 @@ if (!DEMO && (!url || !key)) { document.getElementById("main").innerHTML = '<p c
 const sb = DEMO ? (await import("./demo-data.js")).demoClient() : window.supabase.createClient(url, key);
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"'`]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "`": "&#96;" }[c]));
+const SS = DEMO ? null : await import("./second-step.js");   // the owner's second sign-in step (security keys, authenticator app, emergency key)
+if (SS) SS.init({ sb, esc });
 // One short date style everywhere ("Dec 23"); a plain YYYY-MM-DD day is read at noon so no time zone moves it.
 const dshort = (d) => { const x = typeof d === "string" && /^\d{4}-\d\d-\d\d$/.test(d) ? new Date(d + "T12:00:00") : new Date(d); return isNaN(x) ? "" : x.toLocaleDateString(undefined, { month: "short", day: "numeric" }); };
 const ago = (t) => { if (!t) return "never"; const m = Math.round((Date.now() - new Date(t)) / 60000);
@@ -492,9 +494,9 @@ async function drawView() {
         <h2>Preview</h2><div class="t"><b>Pay the sample invoice</b><small>Asked by a demo bot</small><p><button data-a="1">Approve</button> <button data-a="0">Reject</button> <span class="pill">Go pill</span></p></div>
         <p class="mut" id="smsg">${window.__ownerSynced ? "Saved on this device and on your other devices." : "Saved on this device. Sign in as the owner to have it follow you to other devices."}</p>`;
     };
-    draws(); drawDailyLimits(main); if (!DEMO) drawLimits(main);
+    draws(); drawDailyLimits(main); if (!DEMO) drawLimits(main); if (SS) SS.drawSettings(main, { reload: () => { view = "settings"; draw(); } });
     main.onclick = (e) => { const d = e.target.closest("button")?.dataset ?? {};
-      if (d.mode) T.set({ mode: d.mode }); else if (d.scheme) T.set({ scheme: d.scheme }); else if (d.reset) T.set({ scheme: "inkblue" }); else return; draws(); drawLimits(main); };
+      if (d.mode) T.set({ mode: d.mode }); else if (d.scheme) T.set({ scheme: d.scheme }); else if (d.reset) T.set({ scheme: "inkblue" }); else return; draws(); drawLimits(main); if (SS) SS.drawSettings(main, { reload: () => { view = "settings"; draw(); } }); };
     main.oninput = (e) => { const c = e.target.dataset?.c; if (!c || !hexOk(e.target.value)) return;
       const [m, k] = c.split("."), L = T.get(); L.custom[m][k] = e.target.value; T.set({ custom: L.custom });
       const r = T.resolve(T.get(), m), el = e.target.closest(".pick").querySelector("span");
@@ -764,6 +766,15 @@ async function syncLook() {
 async function auth() {
   const { data: { session } } = await sb.auth.getSession();
   if (DEMO) { $("who").textContent = "Public read-only demo with fictional data"; return session; }
+  if (session && SS) {   // password accepted: does this account still owe the second step?
+    const rq = (await sb.rpc("owner_second_step_state")).data;   // null for anyone who is not the owner
+    const done = (o) => { if (o?.skip) sessionStorage.setItem("qp_skip_second", "1"); location.reload(); };
+    const gate = (fnName) => { $("nav").innerHTML = ""; document.body.classList.add("signedout"); fnName($("main")); return null; };
+    if (rq && !(rq.required === false && sessionStorage.getItem("qp_skip_second"))) {
+      if (await SS.pendingChallenge()) return gate((el) => SS.drawChallenge(el, { required: rq.required, url, done }));
+      if (rq.required && rq.aal !== "aal2") return gate((el) => SS.drawEnrollAfterRecovery(el, { done }));
+    }
+  }
   if (session) {
     $("who").textContent = session.user.email; $("who").title = session.user.email;
     $("login").innerHTML = `<button id="out">Sign out</button>`;

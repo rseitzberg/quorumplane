@@ -67,9 +67,31 @@ async function pingChief(info?: PingInfo, key = "grok", seconds = 300): Promise<
 // Work that sat in review over a day: a scheduled database job calls POST .../mcp/sweep. It needs
 // no login because it can only send pings that are due, once per item, so a stranger calling it
 // changes nothing. Recovery items are marked done silently and never pinged.
+// Sign-in security events (second step, emergency key): fixed sentences, no detail. The word "recovery" is avoided on
+// purpose: pings about recovery are never sent. Called by the app right after a use, by the 5-minute tick and by the sweep.
+const SECURITY_PING: Record<string, string> = {
+  recovery_key_used: "Your emergency sign-in key was just used",
+  recovery_key_regenerated: "Your emergency sign-in key was replaced",
+  recovery_key_wrong: "A wrong emergency sign-in key was tried",
+  recovery_key_locked: "The emergency sign-in key was locked after wrong tries",
+  second_step_required_on: "The second sign-in step is now required",
+  second_step_required_off: "The second sign-in step is no longer required",
+};
+async function securityTick(): Promise<Response> {
+  let sent = 0;
+  try {
+    const t = await rpc("security_events_take", {});
+    if (t.ok && Array.isArray(t.data)) {
+      const kinds = [...new Set((t.data as Json[]).map((e) => String(e.kind)))];
+      for (const k of kinds) { if (SECURITY_PING[k] && await notifyOwner({ kind: "security", title: SECURITY_PING[k] }, "grok-security-" + k, 5)) sent++; }
+    }
+  } catch { /* nothing to do: the events stay in the log */ }
+  return json({ ok: true, sent });
+}
 // Every 5 minutes: the second ask for a warning nobody answered, ending quiet episodes, rolling old hours into days.
 async function usageTick(): Promise<Response> {
   let sent = 0;
+  await securityTick();
   try {
     const t = await rpc("usage_tick", {});
     if (t.ok && Array.isArray(t.data)) for (const it of t.data as Json[]) { await notifyOwner({ kind: "usage", title: USAGE_PING[String(it.kind)] ?? USAGE_PING.second }, "grok-usage", 20); sent++; }
@@ -783,6 +805,7 @@ Deno.serve(async (req) => {
       bearer_methods_supported: ["header"] });
   }
   if (req.method === "POST" && path.endsWith("/sweep")) return await sweep();
+  if (req.method === "POST" && path.endsWith("/security-tick")) return await securityTick();
   if (req.method === "POST" && path.endsWith("/usage-tick")) return await usageTick();
   if (req.method === "POST" && path.endsWith("/wake-tick")) return await wakeTick();
   if (req.method !== "POST") return new Response("POST only", { status: 405 });
