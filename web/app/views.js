@@ -310,11 +310,28 @@ async function drawWake(box, botId) {
       <label class="fld">Most wakes a day for this bot<input type="number" data-wcap min="1" max="30" value="${esc(String(w.daily_cap ?? 3))}"></label>
       <div class="acts"><button class="yes" data-wsave disabled aria-disabled="true">${replace ? "Replace Fire URL and token" : "Save"}</button></div></div>`;
   const left = w.configured ? Math.max(0, (w.daily_cap ?? 0) - (w.wakes_24h ?? 0)) : 0;
+  const whyLine = (st) => {   // one plain sentence on why it has or has not woken (a database older than this has no state)
+    if (!st?.state) return "";
+    const at = (x) => x ? new Date(x).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
+    const t = { nothing_waiting: "Nothing is waiting for this bot, so no wake is queued.",
+      work_waiting_no_wake_queued: "Work is waiting for this bot but no wake is queued. A new assignment or answer queues one.",
+      queued_but_nothing_waiting: "A wake was queued but the work is gone, so it will be dropped.",
+      grouping: `A wake is queued and waits a few minutes so several changes make one wake. It goes at about ${at(st.due_at)}.`,
+      due: "A wake is due and goes within a couple of minutes.",
+      bot_cap: `This bot has used ${st.wakes_24h} of ${st.bot_cap} wakes in the last 24 hours (a rolling day, not midnight to midnight). The next one is free at ${at(st.free_at)}.`,
+      empty_streak: `The last wakes found nothing to do, so it wakes once a day until it has work. The next one is free at ${at(st.free_at)}.`,
+      global_cap: `All projects together have used ${st.all_bots_24h} of ${st.all_bots_cap} wakes in the last 24 hours. The next slot is free at ${at(st.free_at)}.`,
+      bot_paused: "This bot is paused, so it is not woken.", bot_blocked: "This bot is blocked by a usage limit, so it is not woken.",
+      project_parked: "Its project is parked or closed, so it is not woken.", off: "Waking is switched off for this bot.",
+      stopped: "Waking stopped after a failure, see above." }[st.state];
+    return t ? `<div class="mut" role="status">${esc(t)}</div>` : "";
+  };
   box.innerHTML = `<h2>Wake this project's Claude</h2>` + (w.configured ? `<div class="t"><b>${w.stopped === "refused" || w.stopped === "not_found" || w.stopped === "rejected" ? "⚠ Waking stopped working" : w.stopped === "unreachable" ? "⚠ Anthropic did not answer" : w.enabled ? "✓ Wake is set up" : "Wake is paused"}</b>
       <div class="mut">${w.last_wake_at ? `Last woke ${ago(w.last_wake_at)}${w.last_status && w.last_status >= 300 ? " (it did not go through)" : ""}` : "Has not woken yet"} · ${left} of ${esc(String(w.daily_cap))} left today${w.queued ? " · a wake is queued" : ""}</div>
       ${w.stopped ? `<div class="mut" role="status">${esc(w.stopped === "refused" ? "Anthropic refused the token (it may have been revoked or mistyped). Its tasks are safe on the board. Choose Replace Fire URL and token and paste the new ones." : w.stopped === "not_found" ? "Anthropic could not find the routine (the Fire URL is wrong or the routine was deleted). Its tasks are safe on the board. Choose Replace Fire URL and token and paste the new ones." : w.stopped === "unreachable" ? "Anthropic did not answer three wakes in a row (down, busy or rate limited). Its tasks are safe on the board and the next new task tries again. You can also open its project and say start." : "Anthropic turned the wake down. Check the Fire URL and token with Replace Fire URL and token.")}</div>` : ""}
       ${w.held ? `<div class="mut" role="status">${esc(w.held === "bot_cap" ? "This bot has used its wakes for today, so its queued wake waits until a slot frees up (within 24 hours). Raise the limit above if you want more." : w.held === "global_cap" ? "All projects together have used today's wakes, so this wake waits until a slot frees up (within 24 hours). The shared limit is in Settings, Daily limits." : "The last wakes found nothing to do, so this bot wakes only once a day until it has work.")}</div>` : ""}
       ${(w.empty_in_a_row ?? 0) >= 2 ? '<div class="mut">The last wakes found nothing to do, so it wakes at most once a day until work arrives.</div>' : ""}
+      ${whyLine(w.state)}
       <div class="acts"><button data-wtoggle="${!w.enabled}">${w.enabled ? "Pause" : "Resume"}</button><button data-wreplace>Replace Fire URL and token</button><button data-wremove>Remove</button></div></div><div id="wrep" hidden>${form(true)}</div>`
     : `<p class="mut">Lets this project's Claude wake up by itself when you give it work. About 3 minutes, once:</p>
        <ol class="mut"><li>In the Claude project, make a scheduled task named <b>Quorumplane wake</b> with the text below, and add an <b>API trigger</b> to it. Copy the <b>Fire URL</b>, then tap <b>Generate token</b> and copy the token (it is shown once).</li><li>Paste both here and tap Save. They are kept hidden and never shown again.</li></ol>

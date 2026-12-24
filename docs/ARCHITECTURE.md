@@ -80,7 +80,8 @@ assigned to the bot, or an answer to something it asked, starts a 10-minute grou
 and when the window ends the rules server (`/wake-tick`) sends the fixed text "There is waiting work in Quorumplane." to the stored
 address and records only the HTTP status and counts in `wake_log`. Limits, all adjustable: 3 wakes per bot and 10 in all per
 day, and one a day after two wakes in which the bot wrote nothing. A paused bot, a bot with no waiting work, or a parked or closed
-project is never woken. Details and the passed test: [WAKE_TEST.md](WAKE_TEST.md).
+project is never woken. The day is a rolling 24 hours, not midnight to midnight. Why a project has or has not woken is one plain
+state (`_wake_state`): on the bot's Wake box in the app and in `observer_overview` (`wakes`, with the last 30 wakes and how each went). Details and the passed test: [WAKE_TEST.md](WAKE_TEST.md).
 
 ## Owner screens
 
