@@ -307,11 +307,12 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
       { title: `Needs you: Colors ${dname}`, details: `May the page use the new colors? ${dname}`, kind: "needs_human", level: "personal", status: "inbox", owner: "robert", needs_human: true, asked_by: ob, source_task: null, project_id: null }]);
     await p.reload(); await p.waitForTimeout(1200);
     const nums = await p.evaluate(() => Object.fromEntries([...document.querySelectorAll("main .hd")].map((h) => [h.children[1].textContent.trim(), Number(h.querySelector(".n")?.textContent) || 0])));
-    const badge = await p.evaluate(() => Number(document.querySelector('.nav[data-v="approvals"] .bdg')?.textContent ?? 0));
     check(pre + "Bots need you counts every request", nums["Bots need you"] === 3, JSON.stringify(nums));
     const nf = await p.locator("[data-qfold]").count(), nv = await p.locator("main .rt[data-info^=q]").evaluateAll((e) => e.filter((x) => !x.closest("[hidden]")).length);
     check(pre + "a bot with two requests folds, a single request is a plain row", nf === 1 && nv === 1, `folds ${nf}, plain rows ${nv}: ` + (await p.locator("main [data-info^=q]").evaluateAll((e) => e.map((x) => x.outerHTML.slice(0, 120) + " hidden=" + !!x.closest("[hidden]"))).then((a) => a.join(" || "))));
-    check(pre + "the menu count matches Decide, In review and Bots need you together", badge === (nums["Decide"] ?? 0) + (nums["In review"] ?? 0) + nums["Bots need you"], `badge ${badge} vs ${JSON.stringify(nums)}`);
+    if (await p.locator("#menuB").isVisible()) { await p.tap("#menuB"); await p.waitForTimeout(300); }   // on a wide screen the menu is always open
+    check(pre + "the menu has a dot (no number) on Approvals while something waits for Robert", (await p.locator('#nav .nav[data-v="approvals"] .adot').count()) === 1 && !/\d/.test(await p.locator("#nav").innerText()), (await p.locator("#nav").innerText()).replace(/\n/g, "|"));
+    await p.tap("#nav [data-v=today]"); await p.waitForTimeout(500);
     check(pre + "bot requests do not also appear in Your tasks", !(await p.locator("main").innerText()).split("Your tasks")[1]?.includes(`Colors ${dname}`));
     await p.locator("[data-qfold]").tap(); await p.waitForTimeout(300);
     await p.locator("main .row2", { hasText: `Plan names ${dname}` }).locator(".rt").tap(); await p.waitForSelector(".sheet #sh_a");
@@ -366,7 +367,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   { const tx = await p.locator("main").innerText(), b = tx.match(/(\d+) to decide, (\d+) in review, (\d+) asking to join/), sec = (k) => Number((tx.match(new RegExp(k + "\\s+(\\d+)")) ?? [])[1]);
     check(pre + "the banner and the sections show the same numbers", !!b && Number(b[2]) === sec("In review") && Number(b[1]) + Number(b[3]) === sec("Decide"), `${b?.slice(1)} vs ${sec("In review")}/${sec("Decide")}`); }
   check(pre + "Today's Decide lists a project asking to join but not records", tt.includes(jn) && !tt.includes(rtitle), tt.slice(0, 300));
-  check(pre + "the menu counts what waits on you", (await p.locator(".nav[data-v=approvals] .bdg").count()) > 0);
+  check(pre + "the menu marks what waits on you with a dot", (await p.locator(".nav[data-v=approvals] .adot").count()) > 0);
   await p.goto(BASE + "#approvals"); await p.reload(); await p.waitForTimeout(1200); await shot(p, `${dname}-approvals`);
   await p.goto(BASE + "#knowledge"); await p.reload(); await p.waitForTimeout(1200); await shot(p, `${dname}-knowledge`);
   await p.locator("#kf summary").tap(); await shot(p, `${dname}-knowledge-filters`); await p.locator("#kf summary").tap();
@@ -524,14 +525,21 @@ if (!OLD_DB) { const p = await open(devices["iPhone 13"], "#lists");   // lists:
   const t2 = await db("list_template_items", `template_id=eq.${tpl[0].id}&select=name,qty&order=sort_order`);
   check("pasted lines become items (bullets and numbers removed, xN is a quantity) and the new order is saved", t2.map((x) => x.name).join() === "Soap,Bananas,Milk,Eggs,Butter" && t2[3].qty === 2, JSON.stringify(t2));
   await p.goto(BASE + "#today"); await p.waitForTimeout(1200); await p.tap("#menuB"); await p.waitForTimeout(300);
-  const subs = await p.locator("#nav .nav-sub").allInnerTexts();
-  check("the menu shows open lists under Lists with how many are left", subs.length === 1 && /E2E Store/.test(subs[0]) && /2/.test(subs[0]), subs.join("|"));
+  check("open lists are not nested in the menu and the menu has no numbers", (await p.locator("#nav .nav-sub").count()) === 0 && !/\d/.test(await p.locator("#nav").innerText()), (await p.locator("#nav").innerText()).replace(/\n/g, "|"));
   const navTxt = await p.locator("#nav").innerText(), iInbox = navTxt.indexOf("Inbox"), iLists = navTxt.indexOf("Lists"), iTasks = navTxt.indexOf("Tasks");
   check("the menu lists Inbox, then Lists, then Tasks", iInbox > 0 && iInbox < iLists && iLists < iTasks, navTxt.replace(/\n/g, "|"));
-  if (SHOTS) await p.screenshot({ path: path.join(SHOTS, "menu-lists.png") });
-  await p.tap("#nav .nav-sub"); await p.waitForSelector("[data-lt]"); check("tapping an open list in the menu opens it", /e2e store/i.test(await p.locator("main").innerText()));
-  await p.goto(BASE + "#today"); await p.waitForTimeout(1200); await p.tap("#menuB"); await p.waitForTimeout(300); await p.tap("#nav [data-inbox]"); await p.waitForSelector('[data-gkey="inbox"]');
+  check("an unfinished list and unsorted Inbox items do not put a dot on Lists, Tasks or Inbox", (await p.locator('#nav .nav[data-v="lists"] .adot, #nav .nav[data-inbox] .adot').count()) === 0);
+  if (SHOTS) await p.screenshot({ path: path.join(SHOTS, "menu-dots.png") });
+  await p.goto(BASE + "#today"); await p.waitForTimeout(1200); if ((await p.locator("#menuB").getAttribute("aria-expanded")) !== "true") { await p.tap("#menuB"); await p.waitForTimeout(300); } await p.tap("#nav [data-inbox]"); await p.waitForSelector('[data-gkey="inbox"]');
   check("the Inbox line in the menu opens Tasks at the Inbox group", /#tasks/.test(p.url()) && await p.locator('[data-gkey="inbox"]').isVisible());
+  { const [od] = await rest("tasks", "POST", [{ title: "Overdue dot test", kind: "task", level: "personal", status: "next", owner: "robert", due: "2020-01-01", needs_human: false }]);   // an overdue task of Robert's puts a dot on Today and Tasks, and clears when it is done
+    const dots = async () => { await p.goto(BASE + "#bots"); await p.waitForTimeout(1500); return p.evaluate(() => ({ today: !!document.querySelector('#nav .nav[data-v="today"] .adot'), tasks: !!document.querySelector('#nav .nav[data-v="tasks"] .adot'), btn: !!document.querySelector("#menuB .adot"), label: document.querySelector('#nav .nav[data-v="tasks"] .adot')?.getAttribute("aria-label") })); };
+    const d1 = await dots();
+    check("an overdue task puts a dot on Today and Tasks and on the menu button, with a spoken label", d1.today && d1.tasks && d1.btn && /overdue/i.test(d1.label ?? ""), JSON.stringify(d1));
+    await rest(`tasks?id=eq.${od.id}`, "PATCH", { status: "done" });
+    const d2 = await dots();
+    check("the dot goes when the task is dealt with", !d2.tasks, JSON.stringify(d2));
+    await rest(`tasks?id=eq.${od.id}`, "DELETE", undefined, "return=minimal").catch(() => {}); }
   check("no script errors on the Lists screens", p.errors.length === 0, p.errors.join(" | "));
   await p.context().close(); }
 if (OLD_DB) { const p = await open(devices["iPhone 13"], "#lists");   // an older database has no list functions: no menu entry and no errors
