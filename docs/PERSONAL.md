@@ -137,4 +137,4 @@ set by the "Set up the personal project's sign-in" workflow (variables `SITE_URL
 The public GitHub Pages site no longer lists your project in `web/projects.js` and shows only a short "moved" page at `/app/`
 (`pages/app-moved.html`, put in place by the Pages workflow); the demo and the key test page still work there. Browser tests add a
 stand-in `personal` entry themselves (`scripts/test-projects.mjs`). Your own site gets its project from `PERSONAL_CONFIG`.
-Alert links and the rules server's links to the app use the function secret `APP_URL` on your Supabase project (set once, no release).
+Alert links use the function secret `APP_URL` on your Supabase project: run the workflow "Set the app address used in alerts and links" (target `personal`, approve it). It uses the `SITE_URL` variable of the environment; no release is needed.
