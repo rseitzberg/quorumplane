@@ -124,7 +124,7 @@ folder `dist-personal`, variables `PERSONAL_SUPABASE_URL`, `PERSONAL_PUBLISHABLE
 `https://app.example.com`) and `RP_ID` (the domain security keys are tied to, for example `example.com`). `scripts/test-personal-site.mjs`
 checks the build.
 
-On **Cloudflare Workers** (connected to GitHub), `wrangler.jsonc` makes it an assets-only Worker named `quorumplane-app` (no code, no secrets, no
+On **Cloudflare Workers** (connected to GitHub), `wrangler.jsonc` makes it an assets-only Worker named `app` (no code, no secrets, no
 `workers.dev` address, no preview addresses, a missing page is a plain 404). Build command `node scripts/build-personal-site.mjs`, deploy command
 `npx wrangler deploy`. The form takes one variable, so `PERSONAL_CONFIG` holds the four values separated by spaces:
 `<project address> <publishable key> <site origin> <RP id>`. Add the custom domain in the Worker's Settings > Domains & Routes.

@@ -3,7 +3,7 @@
 // and _redirects. The owner's address and project come from build variables and the dashboard, never from this file.
 // The Worker name must match the project name typed in the Cloudflare form.
 {
-  "name": "quorumplane-app",
+  "name": "app",
   "compatibility_date": "2026-12-01",
   "assets": {
     "directory": "./dist-personal",
