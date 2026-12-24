@@ -82,6 +82,7 @@ check("password alone gets nothing", (await seeTasks(t)) === 0);
 check("the checked-in key session sees the data", (await seeTasks(pk.token)) >= 1);
 const pk2 = await passkeySignIn(); check("a key session that was not checked in gets nothing", (await seeTasks(pk2.token)) === 0);
 check("checkin refused for a session with no password sign-in near it", (await (async () => { sql(`update auth.sessions set created_at = now() - interval '1 hour' where user_id='${u.id}' and id <> '${decode(pk2.token).session_id}'`); return rpc(pk2.token, "owner_passkey_checkin"); })()) === false);
+check("a key session older than 30 seconds cannot check in", await (async () => { const f = await passkeySignIn(); sql(`update auth.sessions set created_at = created_at - interval '40 seconds' where id='${decode(f.token).session_id}'`); return (await rpc(f.token, "owner_passkey_checkin")) === false; })());
 check("it stays closed afterwards", (await seeTasks(pk2.token)) === 0);
 
 // refresh and age: the check is made once, at the start
@@ -89,6 +90,7 @@ const refreshed = await page.evaluate(async (rt) => { const r = await sb.auth.re
 check("refreshing keeps the same session open", refreshed && decode(refreshed).session_id === claims.session_id && (await seeTasks(refreshed)) >= 1);
 // a second device: password sign-in, then the key, then its own check-in
 t = await pwSignIn(); await only(devB); const pk3 = await passkeySignIn();
+if (process.env.DEBUG) console.log(sql(`select c.friendly_name, c.last_used_at, (select created_at from auth.sessions where id='${decode(pk3.token).session_id}') from auth.webauthn_credentials c`));
 check("second device: password then key then check-in opens it", (await rpc(pk3.token, "owner_passkey_checkin")) === true && (await seeTasks(pk3.token)) >= 1);
 
 // ---- attacks ----

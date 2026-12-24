@@ -59,15 +59,21 @@ $$;
 -- as used) and a password sign-in by the same account happened within 10 minutes either side of it.
 create function public.owner_passkey_checkin() returns boolean
 language plpgsql security definer set search_path = '' as $$
-declare s auth.sessions; c auth.webauthn_credentials;
+declare s auth.sessions; cid uuid;
 begin
   if not public._owner_any() then raise exception 'owner_only'; end if;
   select * into s from auth.sessions where id = public._jwt_session() and user_id = auth.uid();
-  if s.id is null or s.created_at < now() - interval '10 minutes' then return false; end if;
+  -- must follow the key sign-in at once: the sooner it is, the fewer other key uses can be mistaken for this one
+  if s.id is null or s.created_at < now() - interval '30 seconds' then return false; end if;
   if not exists (select 1 from auth.mfa_amr_claims where session_id = s.id and authentication_method = 'passkey') then return false; end if;
-  select * into c from auth.webauthn_credentials where user_id = auth.uid() and last_used_at is not null order by last_used_at desc limit 1;
-  if c.id is null or abs(extract(epoch from (c.last_used_at - s.created_at))) > 60
-     or not exists (select 1 from public.passkey_ok where credential_id = c.id) then
+  -- Auth does not record which key made a session, so match by time: the key used closest to the session's start (within
+  -- 3 seconds) must be an approved one, and no unapproved key may exist on the account.
+  select c.id into cid from auth.webauthn_credentials c where c.user_id = auth.uid() and c.last_used_at is not null
+   order by abs(extract(epoch from (c.last_used_at - s.created_at))) limit 1;
+  if cid is null or abs(extract(epoch from ((select last_used_at from auth.webauthn_credentials where id = cid) - s.created_at))) > 3
+     or not exists (select 1 from public.passkey_ok o where o.credential_id = cid)
+     or exists (select 1 from auth.webauthn_credentials c where c.user_id = auth.uid()
+                  and not exists (select 1 from public.passkey_ok o where o.credential_id = c.id)) then
     insert into public.security_events (kind) values ('passkey_checkin_refused'); return false; end if;
   if not exists (select 1 from auth.sessions p join auth.mfa_amr_claims a on a.session_id = p.id
                   where p.user_id = auth.uid() and a.authentication_method = 'password'
