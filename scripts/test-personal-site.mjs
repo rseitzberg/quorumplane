@@ -37,6 +37,7 @@ check("no demo folder and no demo consent page", !rel.some((f) => f.startsWith("
 const text = files.filter((f) => /\.(js|html|css|json|webmanifest|txt)$/.test(f) && !f.includes("vendor")).map((f) => fs.readFileSync(f, "utf8")).join("\n");
 check("neither real project address appears", !/grwryedteipeouqeiqho|tjyhrwoqlwvnmgggckqd/.test(text) && !/sb_publishable_(JCP1|z3DP)/.test(text));
 check("the build has the one project and the key domain", /personal: \["https:\/\/abcdefghijklmnopqrst\.supabase\.co"/.test(fs.readFileSync(path.join(out, "projects.js"), "utf8")) && /rpId: "example\.com"/.test(fs.readFileSync(path.join(out, "app/config.js"), "utf8")));
+check("the build contains oauth/consent-personal.html (the public site drops its own copy, this one must stay)", fs.existsSync(path.join(out, "oauth/consent-personal.html")));
 const hdr = fs.readFileSync(path.join(out, "_headers"), "utf8");
 check("headers carry frame-ancestors none and only this project in connect-src", /frame-ancestors 'none'/.test(hdr) && /connect-src 'self' https:\/\/abcdefghijklmnopqrst\.supabase\.co;/.test(hdr));
 check("the build is stamped", !fs.readFileSync(path.join(out, "app/app.js"), "utf8").includes("__BUILD__") && JSON.parse(fs.readFileSync(path.join(out, "app/version.json"), "utf8")).build.length > 3);
