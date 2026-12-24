@@ -215,9 +215,9 @@
     "password_requirements": "",
 
     // Configure passkey sign-ins.
-    // "passkey": {
-    //   "enabled": false
-    // },
+    "passkey": {
+      "enabled": true
+    },
 
     // Configure WebAuthn relying party settings (required when passkey is enabled).
     // Local tests serve the app at http://localhost:8099 (scripts/test-second-step.mjs). On a real project the
