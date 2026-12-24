@@ -29,7 +29,7 @@ const [url, key] = pick;
 const id = q.get("authorization_id");
 const sb = createClient(url, key);
 const app = document.getElementById("app");
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const esc = (s) => String(s ?? "").replace(/[&<>"'`]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "`": "&#96;" }[c]));
 const say = (html) => (app.innerHTML = html);
 
 async function show() {

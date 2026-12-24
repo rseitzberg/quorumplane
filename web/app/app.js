@@ -10,7 +10,7 @@ if (!DEMO && (!url || !key)) { document.getElementById("main").innerHTML = '<p c
 // The public demo never contacts a database: it draws these same screens from sample data (demo-data.js).
 const sb = DEMO ? (await import("./demo-data.js")).demoClient() : window.supabase.createClient(url, key);
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const esc = (s) => String(s ?? "").replace(/[&<>"'`]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "`": "&#96;" }[c]));
 // One short date style everywhere ("Dec 23"); a plain YYYY-MM-DD day is read at noon so no time zone moves it.
 const dshort = (d) => { const x = typeof d === "string" && /^\d{4}-\d\d-\d\d$/.test(d) ? new Date(d + "T12:00:00") : new Date(d); return isNaN(x) ? "" : x.toLocaleDateString(undefined, { month: "short", day: "numeric" }); };
 const ago = (t) => { if (!t) return "never"; const m = Math.round((Date.now() - new Date(t)) / 60000);
@@ -172,7 +172,8 @@ const decideBtns = (kind, id) => `<div class="acts"><button data-act="${kind}-no
 // Plain words for the Activity screen's event kinds.
 const plain = (k) => k === "sop" ? "SOP" : String(k).replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 const shortUrl = (u) => { try { const x = new URL(u); const s = x.host.replace(/^www\./, "") + x.pathname.replace(/\/$/, ""); return s.length > 46 ? s.slice(0, 45) + "…" : s; } catch { return String(u).slice(0, 46); } };
-const aLink = (u, text) => `<a href="${esc(u)}" rel="noopener noreferrer" target="_blank">${esc(text ?? shortUrl(u))}</a>`;
+// A link is made only for http(s) addresses: anything else (javascript:, data:) a bot wrote is shown as plain text.
+const aLink = (u, text) => /^https?:\/\//i.test(String(u ?? "").trim()) ? `<a href="${esc(String(u).trim())}" rel="noopener noreferrer" target="_blank">${esc(text ?? shortUrl(u))}</a>` : esc(text ?? u);
 const linkify = (s) => String(s).split(/(https?:\/\/[^\s"'<>)]+)/).map((p, i) => (i % 2 ? aLink(p) : esc(p))).join("");
 function recVal(v) {
   if (v === null || v === undefined || v === "") return '<span class="mut">none</span>';
@@ -221,7 +222,7 @@ async function joinDecide(id, decision, v) {
 const bodyHtml = (s) => esc(s).replace(/\b([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g, '<span class="mut" title="task id">task ref $1</span>');
 function proposalRow(x, compact) {
   const key = "p" + x.id, pend = x.status === "pending" || x.status === undefined;
-  INFO[key] = { title: x.title, html: `<p class="mut">${who(x.bot)} · ${esc(x.kind)} · ${ago(x.created_at)}</p><div class="pre">${bodyHtml(x.body)}</div>${x.preview_url ? `<p><a href="${esc(x.preview_url)}" rel="noopener noreferrer" target="_blank">Preview</a></p>` : ""}${pend ? '<label class="mut">Note for the bot (optional)<textarea id="sh_n" rows="2" maxlength="2000" placeholder="Why, or what to change"></textarea></label>' : `<p class="mut">${esc(x.status)} ${ago(x.decided_at)}</p>`}`, acts: pend ? decideBtns("p", x.id) : "" };
+  INFO[key] = { title: x.title, html: `<p class="mut">${who(x.bot)} · ${esc(x.kind)} · ${ago(x.created_at)}</p><div class="pre">${bodyHtml(x.body)}</div>${/^https?:\/\//i.test(x.preview_url ?? "") ? `<p><a href="${esc(x.preview_url)}" rel="noopener noreferrer" target="_blank">Preview</a></p>` : ""}${pend ? '<label class="mut">Note for the bot (optional)<textarea id="sh_n" rows="2" maxlength="2000" placeholder="Why, or what to change"></textarea></label>' : `<p class="mut">${esc(x.status)} ${ago(x.decided_at)}</p>`}`, acts: pend ? decideBtns("p", x.id) : "" };
   return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(x.title)}</b><small>${who(x.bot)} · ${esc(x.kind)} · ${ago(x.created_at)}</small></button>${infoBtn(key)}${pend && !compact ? decideBtns("p", x.id) : ""}</div>`;
 }
 // The newest bot notes on tasks, as ready-made html keyed by task id. Shown wherever a review opens so the work can be judged.
