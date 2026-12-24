@@ -1,13 +1,16 @@
-name: Turn on the second sign-in step (security keys)
+name: Turn on second sign-in step options (authenticator app, security keys, passkeys)
 
 # Manual and safe to repeat. Waits for approval when the target is the personal project.
-# Turns on WebAuthn (security keys) and the authenticator app as second steps in Supabase Auth, and sets the
-# relying party: the domain security keys are tied to. Keys cannot move to another domain later (the relying party id
-# is what they are bound to), so choose it once. A parent domain such as example.com also works for app.example.com
-# and any other subdomain of it. It changes nothing about who may sign in and does not require anything of anyone:
-# whether the second step is required is a separate switch in the app (Settings, Second step).
-# Settings used (official reference, names confirmed 2026-12-23; whether the free plan accepts them is not documented):
-# https://supabase.com/docs/reference/api/v1-update-auth-service-config
+# Each option is switched on separately, so one that a project's plan refuses does not block the others:
+#   authenticator_app  the authenticator app (TOTP; a YubiKey can hold these codes with Yubico Authenticator)
+#   security_keys      security keys as a Supabase second factor (WebAuthn MFA). Hosted projects have answered
+#                      HTTP 422 "Enabling of MFA with WebAuthn not currently supported" (the demo, 2026-12-24).
+#   passkeys           Supabase's passkey sign-in (beta). Passkey sign-ins are aal1 with the method "passkey";
+#                      the app can require that method (see docs/SECOND_STEP.md). Unconfirmed on hosted projects.
+# Keys and passkeys are tied to a domain (the relying party id); choose it once. A parent domain such as example.com also works
+# for app.example.com and any other subdomain. None of this requires anything of anyone: whether the second step is required
+# is a separate switch in the app (Settings, Second step).
+# Settings used (official reference, names confirmed 2026-12-23): https://supabase.com/docs/reference/api/v1-update-auth-service-config
 on:
   workflow_dispatch:
     inputs:
@@ -16,12 +19,24 @@ on:
         type: choice
         options: [demo, personal]
         default: demo
+      authenticator_app:
+        description: "Turn on the authenticator app"
+        type: boolean
+        default: true
+      security_keys:
+        description: "Turn on security keys as a second factor (needs the two fields below)"
+        type: boolean
+        default: false
+      passkeys:
+        description: "Turn on passkey sign-in (needs the two fields below)"
+        type: boolean
+        default: false
       rp_id:
         description: "Relying party id: the domain keys are tied to (no https://, no path), for example example.com"
-        required: true
+        required: false
       rp_origins:
         description: "Addresses the app is served from, comma separated, for example https://app.example.com"
-        required: true
+        required: false
 
 permissions:
   contents: read
@@ -33,6 +48,9 @@ jobs:
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+      WANT_TOTP: ${{ inputs.authenticator_app }}
+      WANT_KEYS: ${{ inputs.security_keys }}
+      WANT_PASSKEYS: ${{ inputs.passkeys }}
       RP_ID: ${{ inputs.rp_id }}
       RP_ORIGINS: ${{ inputs.rp_origins }}
     steps:
@@ -40,28 +58,40 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$PROJECT_REF" =~ ^[a-z0-9]{20}$ ]] || { echo "unexpected project ref"; exit 1; }
-          [[ "$RP_ID" =~ ^[a-z0-9.-]+\.[a-z]{2,}$ || "$RP_ID" == "localhost" ]] || { echo "rp_id must be a plain domain name"; exit 1; }
-          IFS=',' read -ra O <<< "$RP_ORIGINS"
-          for o in "${O[@]}"; do
-            o="${o// /}"
-            [[ "$o" =~ ^https://[a-z0-9.-]+(:[0-9]+)?$ ]] || { echo "each origin must look like https://app.example.com (no path): $o"; exit 1; }
-            h="${o#https://}"; h="${h%%:*}"
-            [[ "$h" == "$RP_ID" || "$h" == *".$RP_ID" ]] || { echo "origin $o is not on the relying party domain $RP_ID"; exit 1; }
-          done
-      - name: Turn on security keys and the authenticator app
+          [[ "$WANT_TOTP" == true || "$WANT_KEYS" == true || "$WANT_PASSKEYS" == true ]] || { echo "nothing selected"; exit 1; }
+          if [[ "$WANT_KEYS" == true || "$WANT_PASSKEYS" == true ]]; then
+            [[ -n "$RP_ID" && -n "$RP_ORIGINS" ]] || { echo "rp_id and rp_origins are needed for security keys and passkeys"; exit 1; }
+            [[ "$RP_ID" =~ ^[a-z0-9.-]+\.[a-z]{2,}$ || "$RP_ID" == "localhost" ]] || { echo "rp_id must be a plain domain name"; exit 1; }
+            IFS=',' read -ra O <<< "$RP_ORIGINS"
+            for o in "${O[@]}"; do
+              o="${o// /}"
+              [[ "$o" =~ ^https://[a-z0-9.-]+(:[0-9]+)?$ ]] || { echo "each origin must look like https://app.example.com (no path): $o"; exit 1; }
+              h="${o#https://}"; h="${h%%:*}"
+              [[ "$h" == "$RP_ID" || "$h" == *".$RP_ID" ]] || { echo "origin $o is not on the relying party domain $RP_ID"; exit 1; }
+            done
+          fi
+      - name: Switch on what was asked for, one option at a time
         run: |
-          set -euo pipefail
-          body=$(jq -n --arg id "$RP_ID" --arg origins "${RP_ORIGINS// /}" \
-            '{mfa_web_authn_enroll_enabled:true,mfa_web_authn_verify_enabled:true,mfa_totp_enroll_enabled:true,mfa_totp_verify_enabled:true,webauthn_rp_display_name:"Quorumplane",webauthn_rp_id:$id,webauthn_rp_origins:$origins}')
-          code=$(curl -s -o /tmp/answer.txt -w '%{http_code}' -X PATCH "https://api.supabase.com/v1/projects/$PROJECT_REF/config/auth" \
-            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' -d "$body")
-          echo "Settings update answered HTTP $code"
-          case "$code" in 2*) ;; *) head -c 300 /tmp/answer.txt; echo; exit 1;; esac
-      - name: Show what is in force now (on/off values and the domain only)
+          set -uo pipefail
+          patch() {   # $1 = label, $2 = JSON body; prints the answer, never stops the others
+            code=$(curl -s -o /tmp/answer.txt -w '%{http_code}' -X PATCH "https://api.supabase.com/v1/projects/$PROJECT_REF/config/auth" \
+              -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' -d "$2")
+            echo "$1: HTTP $code"
+            case "$code" in 2*) ;; *) head -c 300 /tmp/answer.txt; echo;; esac
+          }
+          if [[ "$WANT_TOTP" == true ]]; then patch "authenticator app" '{"mfa_totp_enroll_enabled":true,"mfa_totp_verify_enabled":true}'; fi
+          rp=$(jq -n --arg id "$RP_ID" --arg origins "${RP_ORIGINS// /}" '{webauthn_rp_display_name:"Quorumplane",webauthn_rp_id:$id,webauthn_rp_origins:$origins}')
+          if [[ "$WANT_KEYS" == true ]]; then patch "security keys" "$(echo "$rp" | jq '. + {mfa_web_authn_enroll_enabled:true,mfa_web_authn_verify_enabled:true}')"; fi
+          if [[ "$WANT_PASSKEYS" == true ]]; then patch "passkeys" "$(echo "$rp" | jq '. + {passkey_enabled:true}')"; fi
+      - name: Show what is in force now, and fail if something asked for is not
         run: |
           set -euo pipefail
           curl -s "https://api.supabase.com/v1/projects/$PROJECT_REF/config/auth" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
-            | jq '{security_keys_enroll: .mfa_web_authn_enroll_enabled, security_keys_verify: .mfa_web_authn_verify_enabled, totp_enroll: .mfa_totp_enroll_enabled, totp_verify: .mfa_totp_verify_enabled, relying_party_id: .webauthn_rp_id, origins: .webauthn_rp_origins, sign_ups_disabled: .disable_signup}' \
+            | jq '{authenticator_app_enroll: .mfa_totp_enroll_enabled, authenticator_app_verify: .mfa_totp_verify_enabled, security_keys_enroll: .mfa_web_authn_enroll_enabled, security_keys_verify: .mfa_web_authn_verify_enabled, passkeys: .passkey_enabled, relying_party_id: .webauthn_rp_id, origins: .webauthn_rp_origins, sign_ups_disabled: .disable_signup}' \
             | tee /tmp/state.json
-          jq -e '.security_keys_enroll == true and .security_keys_verify == true and .sign_ups_disabled == true' /tmp/state.json > /dev/null \
-            || { echo "The project did not keep the settings (the plan may not allow security keys), or sign-ups are on. Nothing else was changed."; exit 1; }
+          bad=0
+          jq -e '.sign_ups_disabled == true' /tmp/state.json > /dev/null || { echo "Sign-ups are on."; bad=1; }
+          if [[ "$WANT_TOTP" == true ]]; then jq -e '.authenticator_app_enroll == true and .authenticator_app_verify == true' /tmp/state.json > /dev/null || { echo "The authenticator app is not on."; bad=1; }; fi
+          if [[ "$WANT_KEYS" == true ]]; then jq -e '.security_keys_enroll == true and .security_keys_verify == true' /tmp/state.json > /dev/null || { echo "Security keys are not on (the project or plan refused them)."; bad=1; }; fi
+          if [[ "$WANT_PASSKEYS" == true ]]; then jq -e '.passkeys == true' /tmp/state.json > /dev/null || { echo "Passkeys are not on (the project or plan refused them)."; bad=1; }; fi
+          exit $bad
