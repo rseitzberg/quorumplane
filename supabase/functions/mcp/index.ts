@@ -85,7 +85,7 @@ async function usageTick(): Promise<Response> {
     // anything that arrived inside the quiet window of an earlier ping gets one catch-up ping
     const c = await rpc("ping_catchup", { p_older_secs: 60 });
     const needs = Number((c.data as Json | null)?.needs ?? 0), review = Number((c.data as Json | null)?.review ?? 0);
-    if (c.ok && needs > 0 && await notifyOwner({ kind: "needs", count: needs }, "grok-needs", 0)) sent++;
+    if (c.ok && needs > 0 && await pingChief({ kind: "question", count: needs }, "grok-needs", 0)) sent++;
     if (c.ok && review > 0 && await pingChief({ kind: "review", count: review }, "grok-review", 0)) sent++;
   } catch { /* the next tick tries again */ }
   return json({ sent });
@@ -596,7 +596,7 @@ async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, b
     return refused(id, friendly(code));
   }
   if (tool.name === "relay_to_owner") await notifyOwner({ kind: "needs", title: "The chief of staff passed a question on" }, "grok-relay", 60);
-  if (tool.name === "propose_rule" && (out.data as Json)?.status === "pending") await notifyOwner({ kind: "approval", title: "A rule change was proposed" });
+  if (tool.name === "propose_rule" && (out.data as Json)?.status === "pending") await notifyOwner({ kind: "approval", title: "A rule change was proposed" }, "grok-approval", 0);
   if (tool.name === "request_to_join" && (out.data as Json)?.new === true) {
     // one alert for a burst: the first request pings and marks everything waiting as mentioned; later ones are caught by the tick
     if (await notifyOwner({ kind: "approval", title: "A project asked to join" }, "grok-join", 120)) await rpc("mark_joins_notified", {});
@@ -614,8 +614,9 @@ async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, b
       info = { kind: tool.name === "set_status" ? "review" : approval ? "approval" : toOwner ? "needs" : "question",
                project: ctx.project as string | null, title: tool.name === "propose_system_memory" ? "A shared note was proposed" : tool.name === "ask_owner" ? String(args.title ?? "A question") : (ctx.title as string | null), hidden: ctx.hidden === true };
     } catch { /* a generic ping is fine */ }
-    if (tool.name === "set_status" || (info?.kind === "question")) await pingChief(info, tool.name === "set_status" ? "grok-review" : "grok-needs", tool.name === "set_status" ? 300 : 120);
-    else await notifyOwner(info, tool.name === "propose_system_memory" ? "grok-memory" : "grok-needs", 120);
+    if (tool.name === "set_status" || (info?.kind === "question")) await pingChief(info, tool.name === "set_status" ? "grok-review" : "grok-needs", tool.name === "set_status" ? 600 : 180);
+    else if (info?.kind === "approval") await notifyOwner(info, "grok-approval", 0);   // approvals are never grouped
+    else await notifyOwner(info, "grok-needs", 180);
   }
   if (tool.name === "submit_proposal" || tool.name === "propose_sprint" ||
       (tool.name === "set_status" && args.to === "blocked")) {
@@ -630,7 +631,7 @@ async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, b
         info = { kind: "blocked", project: (c.data as Json)?.project as string, title: (c.data as Json)?.title as string, hidden: (c.data as Json)?.hidden === true };
       }
     } catch { /* a generic ping is fine */ }
-    await notifyOwner(info);
+    await notifyOwner(info, "grok-approval", 0);   // approvals and blocked work are never grouped
   }
   let data = out.data;
   if (tool.name === "my_brief" && data && typeof data === "object") {

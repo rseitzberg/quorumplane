@@ -169,7 +169,7 @@ create or replace function public.ping_catchup(p_older_secs integer default 60) 
 language sql stable security definer set search_path = '' as $$
   select jsonb_build_object(
     'needs', (select count(*)::int from public.tasks t
-               where t.needs_human and t.status <> 'done' and t.completed_at is null and t.chief_state is null and not public._task_hidden(t)
+               where t.needs_human and t.status <> 'done' and t.completed_at is null and t.chief_state is null and not t.owner_only and not public._task_hidden(t)
                  and t.created_at > greatest(coalesce((select at from public.notify_state where key = 'grok-needs'), '-infinity'), now() - interval '2 days')
                  and t.created_at < now() - make_interval(secs => p_older_secs)),
     'review', (select count(*)::int from public.tasks t
@@ -187,3 +187,7 @@ begin
 end $$;
 revoke all on function public.owner_wake_problems() from public, anon;
 grant execute on function public.owner_wake_problems() to authenticated;
+
+-- Going live must not send a burst of old pings: what is already waiting counts as already told. Only what arrives after this is pinged.
+insert into public.notify_state (key, at) values ('grok-needs', now()), ('grok-review', now()) on conflict (key) do update set at = excluded.at;
+update public.tasks set escalated_at = now() where needs_human and status <> 'done' and completed_at is null and chief_state is null and escalated_at is null;
