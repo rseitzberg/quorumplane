@@ -23,7 +23,7 @@ Anything that must be kept from the other projects needs its own connection (its
 - [ ] Row Level Security on every table, checked by a test
 - [ ] Logged-out requests return nothing from your private project
 - [ ] Service role key kept out of clients and logs
-- [ ] Strong multi-factor sign-in for the owner
+- [ ] Strong multi-factor sign-in for the owner: security keys and an emergency key, see [SECOND_STEP.md](SECOND_STEP.md)
 - [ ] Review who can approve changes in GitHub environments
 
 Report a vulnerability by opening a private security advisory on the repository.

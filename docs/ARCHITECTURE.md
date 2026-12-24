@@ -34,6 +34,7 @@ Every write appends to `events`, which cannot be edited. Tasks with history cann
 | Briefs | `daily_briefs`, `standup_windows` | The chief of staff's daily brief and the span each standup covers |
 | Capabilities | `capability_reports`, `capability_proofs` | What each bot or chat says it can do, and tests that proved a claim |
 | Owner and server | `owners`, `owner_prefs`, `deployment_settings`, `push_endpoints`, `notify_state`, `ping_sent` | Who the owner is (set on purpose, never by signing up), their look settings, a few server settings, and phone-alert plumbing |
+| Second step | `owner_recovery`, `second_step_tests`, `security_events`, `bot_enroll_ok` | The owner's emergency key (hash only, single use), which security keys were tested, an append-only log of sign-in security events (announced on the phone), and the 15-minute permission the consent page gives a new bot (see SECOND_STEP.md) |
 
 Designed but not built: messages between bots, dates and inbox items (life admin), the model scout's tables, and shared
 documents. They are in the design, not in the database.

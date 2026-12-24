@@ -1,0 +1,27 @@
+-- Second step: when required, owner functions need an aal2 session; the emergency key is hashed, rate limited and single use.
+begin;
+select plan(11);
+insert into public.owners (user_id) values ('aaaaaaaa-0000-4000-8000-0000000000e1');
+insert into auth.users (id, instance_id, aud, role, email) values ('aaaaaaaa-0000-4000-8000-0000000000e1', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'ss@example.test');
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-0000000000e1","role":"authenticated","aal":"aal1"}', true);
+select is(public.is_owner(), true, 'not required: a password session is an owner session');
+select lives_ok($$select public.owner_second_step_state()$$, 'the state can be read');
+create temp table k as select public.owner_recovery_regenerate() as key;
+grant all on k to authenticated;
+select matches((select key from k), '^([0-9a-f]{5}-){7}[0-9a-f]{5}$', 'the emergency key is 40 characters');
+select is(public.owner_recovery_test('wrong'), false, 'a wrong key does not test');
+select is(public.owner_recovery_test((select key from k)), true, 'the right key tests, and is not used up');
+reset role;
+update public.deployment_settings set value = 'true' where key = 'second_step_required';
+set local role authenticated;
+select is(public.is_owner(), false, 'required: a password-only session is not an owner session');
+select throws_ok($$select public.owner_recovery_regenerate()$$, 'P0001', 'owner_only', 'so it cannot replace the emergency key');
+select is(public.owner_recovery_use((select key from k)), true, 'the emergency key still works after the password');
+select throws_ok($$select public.owner_recovery_use('x')$$, 'P0001', 'recovery_key_unavailable', 'and only once');
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-0000000000e1","role":"authenticated","aal":"aal2"}', true);
+select is(public.is_owner(), true, 'a session that finished the second step is an owner session');
+reset role;
+select throws_ok($$select public.bot_for_oauth('c1', 'aaaaaaaa-0000-4000-8000-0000000000e1', 'x')$$, 'P0001', 'second_step_required', 'a new bot needs an approval that finished the second step');
+select * from finish();
+rollback;

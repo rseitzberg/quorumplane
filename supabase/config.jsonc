@@ -220,11 +220,13 @@
     // },
 
     // Configure WebAuthn relying party settings (required when passkey is enabled).
-    // "webauthn": {
-    //   "rp_display_name": "Supabase",
-    //   "rp_id": "localhost",
-    //   "rp_origins": ["http://127.0.0.1:3000"]
-    // },
+    // Local tests serve the app at http://localhost:8099 (scripts/test-second-step.mjs). On a real project the
+    // relying party id is the domain the app is served from and cannot be changed later without re-enrolling keys.
+    "webauthn": {
+      "rp_display_name": "Quorumplane",
+      "rp_id": "localhost",
+      "rp_origins": ["http://localhost:8099"]
+    },
 
     "rate_limit": {
       // Number of emails that can be sent per hour. Requires auth.email.smtp to be enabled.
@@ -355,8 +357,8 @@
 
       // Control MFA via App Authenticator (TOTP)
       "totp": {
-        "enroll_enabled": false,
-        "verify_enabled": false
+        "enroll_enabled": true,
+        "verify_enabled": true
       },
 
       // Configure MFA via Phone Messaging
@@ -369,10 +371,10 @@
       },
 
       // Configure MFA via WebAuthn
-      // "web_authn": {
-      //   "enroll_enabled": true,
-      //   "verify_enabled": true
-      // },
+      "web_authn": {
+        "enroll_enabled": true,
+        "verify_enabled": true
+      },
     },
 
     // Use an external OAuth provider. The full list of providers are: `apple`, `azure`, `bitbucket`,
