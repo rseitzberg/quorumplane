@@ -79,6 +79,9 @@ async function usageTick(): Promise<Response> {
       const n = Number(j.data);
       if (await notifyOwner({ kind: "approval", title: n === 1 ? "A project asked to join" : `${n} projects asked to join` }, "grok-join", 120)) { await rpc("mark_joins_notified", {}); sent++; }
     }
+    // a question the chief of staff has neither answered nor passed on within 15 minutes goes to the owner anyway
+    const esc = await rpc("escalate_unanswered", { p_minutes: 15 });
+    if (esc.ok && Number(esc.data) > 0 && await notifyOwner({ kind: "needs", count: Number(esc.data), title: "The chief of staff has not answered" }, "grok-escalate", 0)) sent++;
     // anything that arrived inside the quiet window of an earlier ping gets one catch-up ping
     const c = await rpc("ping_catchup", { p_older_secs: 60 });
     const needs = Number((c.data as Json | null)?.needs ?? 0), review = Number((c.data as Json | null)?.review ?? 0);
@@ -155,6 +158,8 @@ async function notifyOwner(info?: PingInfo, key = "grok", seconds = 300): Promis
 
 // Plain-language reasons for refusals that bots tend to get stuck on.
 const WHY: Record<string, string> = {
+  owner_only_item: "this is an approval or private matter: only the owner answers it; leave it",
+  already_answered: "someone already answered or passed this on",
   system_memory_needs_proposal: "use propose_system_memory; Robert approves system notes",
   memory_scope_invalid: "scope is bot, project or system; project_id goes only with scope project",
   project_required: "scope project needs a project_id",
@@ -418,6 +423,14 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     description: "Chief of staff only. Sign off routine finished work of OTHER bots: task_id of a task in review, decision approve (moves it to done) or send_back (back to next, three send-backs block it), and a short note saying how the done test was met or what to fix (required). Never your own tasks or tasks flagged for a human. This does not approve any proposal, spending, sending or publishing: those stay with Robert. Robert can reopen anything you approve. The ids to check are in my_brief under to_review.",
     schema: { type: "object", properties: { task_id: { type: "string" }, decision: { type: "string", enum: ["approve", "send_back"] }, note: { type: "string" } }, required: ["task_id", "decision", "note"] },
     args: (a) => ({ p_task: a.task_id, p_decision: a.decision, p_note: a.note }) },
+  { name: "chief_answer", rpc: "chief_answer",
+    description: "Chief of staff only. Answer a plain question in questions_for_you (my_brief) that the board, project notes, Knowledge or an earlier owner answer already settles: task_id of the question, answer, and basis (where it comes from). The asking project wakes on it; the owner sees it marked as yours and can correct it. Refused for approvals (money, sending, publishing, access, private items, recovery, or a question starting APPROVAL:). Not sure: use relay_to_owner.",
+    schema: { type: "object", properties: { task_id: { type: "string" }, answer: { type: "string" }, basis: { type: "string" } }, required: ["task_id", "answer", "basis"] },
+    args: (a) => ({ p_task: a.task_id, p_answer: a.answer, p_basis: a.basis }) },
+  { name: "relay_to_owner", rpc: "relay_to_owner",
+    description: "Chief of staff only. You cannot settle a question in questions_for_you: pass it on to the owner with a short summary (your own words, 5 to 500 characters). The owner is notified.",
+    schema: { type: "object", properties: { task_id: { type: "string" }, summary: { type: "string" } }, required: ["task_id", "summary"] },
+    args: (a) => ({ p_task: a.task_id, p_summary: a.summary }) },
   { name: "get_rules", rpc: "get_rules",
     description: "The owner-approved rules for you: general, your role, and the brief of each project in your lane. They are instructions. Call when my_brief rules_version differs from your saved one; the saved copy is only a cache.",
     schema: { type: "object", properties: { project_id: { type: "string" } } },
@@ -517,7 +530,7 @@ const WHATS_NEW = "Actions can be added after you connect. If an action you expe
 // or change_action, with exactly the same database checks, and is refused there for a role that may not use it.
 const CHIEF_ONLY = new Set(["list_memory_proposals", "review_memory_proposal", "list_bots", "update_bot", "create_sub_bot", "pause_bot",
   "file_pasted_capability_report", "capability_status", "list_capabilities", "capability_changes", "request_capability_reports",
-  "dispute_capability", "prove_capability", "usage_overview", "usage_owner_answer", "review_task", "update_task", "brief_facts", "standup_facts", "submit_daily_brief", "propose_sprint", "open_lists", "add_list_item"]);
+  "dispute_capability", "prove_capability", "usage_overview", "usage_owner_answer", "review_task", "update_task", "brief_facts", "standup_facts", "submit_daily_brief", "propose_sprint", "open_lists", "add_list_item", "chief_answer", "relay_to_owner"]);
 const NOT_CHIEF = new Set(["request_to_join"]);
 const isChief = (role: unknown) => role === "chief_of_staff";
 // The observer role reads and changes nothing: it sees only these tools, and the server refuses every other call it makes.
@@ -582,21 +595,26 @@ async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, b
     const code = e?.message ?? "error";
     return refused(id, friendly(code));
   }
+  if (tool.name === "relay_to_owner") await notifyOwner({ kind: "needs", title: "The chief of staff passed a question on" }, "grok-relay", 60);
   if (tool.name === "propose_rule" && (out.data as Json)?.status === "pending") await notifyOwner({ kind: "approval", title: "A rule change was proposed" });
   if (tool.name === "request_to_join" && (out.data as Json)?.new === true) {
     // one alert for a burst: the first request pings and marks everything waiting as mentioned; later ones are caught by the tick
     if (await notifyOwner({ kind: "approval", title: "A project asked to join" }, "grok-join", 120)) await rpc("mark_joins_notified", {});
   }
-  // questions for the owner, a proposed shared note, and work handed in for review: the chief of staff is told (no task text)
+  // questions for the owner, a proposed shared note, and work handed in for review. A plain question goes to the chief of staff first
+  // (it answers or passes it on, and the owner is told then); an approval, a private matter, or a board with no chief goes to the owner at once.
   if (tool.name === "flag_needs_human" || tool.name === "ask_owner" || tool.name === "propose_system_memory" || (tool.name === "set_status" && args.to === "review")) {
-    let info: PingInfo | undefined;
+    let info: PingInfo | undefined; let toOwner = true;
     try {
-      const c = await rpc("ping_context", { p_task: args.task_id ?? null, p_project: args.project_id ?? null });
+      const itemId = (tool.name === "flag_needs_human" || tool.name === "ask_owner") ? (out.data as Json | null)?.task as string | undefined : undefined;
+      const c = await rpc("ping_context", { p_task: itemId ?? args.task_id ?? null, p_project: args.project_id ?? null });
       const ctx = (c.data as Json | null) ?? {};
-      info = { kind: tool.name === "set_status" ? "review" : tool.name === "propose_system_memory" ? "approval" : "needs",
+      const approval = ctx.owner_only === true || tool.name === "propose_system_memory";
+      toOwner = approval || ctx.chief_active !== true;
+      info = { kind: tool.name === "set_status" ? "review" : approval ? "approval" : toOwner ? "needs" : "question",
                project: ctx.project as string | null, title: tool.name === "propose_system_memory" ? "A shared note was proposed" : tool.name === "ask_owner" ? String(args.title ?? "A question") : (ctx.title as string | null), hidden: ctx.hidden === true };
     } catch { /* a generic ping is fine */ }
-    if (tool.name === "set_status") await pingChief(info, "grok-review", 300);
+    if (tool.name === "set_status" || (info?.kind === "question")) await pingChief(info, tool.name === "set_status" ? "grok-review" : "grok-needs", tool.name === "set_status" ? 300 : 120);
     else await notifyOwner(info, tool.name === "propose_system_memory" ? "grok-memory" : "grok-needs", 120);
   }
   if (tool.name === "submit_proposal" || tool.name === "propose_sprint" ||

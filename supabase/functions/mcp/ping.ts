@@ -3,8 +3,8 @@
 // also runs under Node in tests. Never throws.
 export type PingResult = { ok: boolean; status: number; attempts: number };
 
-export type PingInfo = { kind: "approval" | "blocked" | "review_overdue" | "usage" | "needs" | "review"; project?: string | null; title?: string | null; count?: number; hidden?: boolean };
-const LABEL = { approval: "Approval needed", blocked: "Work blocked", review_overdue: "Review waiting over a day", usage: "A bot needs checking", needs: "Needs you", review: "Work ready for review" } as const;
+export type PingInfo = { kind: "approval" | "blocked" | "review_overdue" | "usage" | "needs" | "review" | "question"; project?: string | null; title?: string | null; count?: number; hidden?: boolean };
+const LABEL = { approval: "Approval needed", blocked: "Work blocked", review_overdue: "Review waiting over a day", usage: "A bot needs checking", needs: "Needs you", review: "Work ready for review", question: "Question to answer or pass on" } as const;
 const clean = (t: string, max: number) => t.replace(/[\u0000-\u001f\u007f<>`]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 
 // What the ping says. Short and capped. Anything that touches recovery is never described: the
