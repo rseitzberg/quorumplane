@@ -1,0 +1,30 @@
+// The stand-alone security-key test page (web/keytest): registers and checks a virtual key with no login and no server,
+// refuses a key used without its PIN, and sends nothing anywhere. Run: node scripts/test-keytest-page.mjs
+import { chromium } from "playwright";
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+const fails = [];
+const check = (name, ok, extra = "") => { console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : " " + extra}`); if (!ok) fails.push(name); };
+const root = path.resolve("web"), seen = [];
+const server = http.createServer((q, s) => { seen.push(q.url); let f = path.join(root, decodeURIComponent(q.url.split("?")[0])); if (f.endsWith("/")) f += "index.html";
+  fs.readFile(f, (e, d) => { if (e) { s.writeHead(404); return s.end(); } s.writeHead(200, { "Content-Type": f.endsWith(".js") ? "text/javascript" : "text/html" }); s.end(d); }); }).listen(8099);
+const browser = await chromium.launch(); const ctx = await browser.newContext(); const page = await ctx.newPage();
+const errors = []; page.on("pageerror", (e) => errors.push(e.message)); page.on("console", (m) => { if (/Content.Security.Policy/i.test(m.text())) errors.push(m.text()); });
+const requests = []; page.on("request", (r) => { if (!r.url().startsWith("http://localhost:8099")) requests.push(r.url()); });
+const cdp = await ctx.newCDPSession(page); await cdp.send("WebAuthn.enable");
+const dev = (await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "nfc", hasResidentKey: false, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } })).authenticatorId;
+await page.goto("http://localhost:8099/keytest/index.html");
+await page.click("#reg"); await page.waitForTimeout(1500);
+check("the key registers and the PIN is reported", /registered/.test(await page.locator("#out").innerText()) && /PIN was used/.test(await page.locator("#out").innerText()), await page.locator("#out").innerText());
+await page.click("#chk"); await page.waitForTimeout(1500);
+const t = await page.locator("#out").innerText();
+check("the check passes: challenge, address, site, touch, PIN, signature", /fresh challenge/.test(t) && /names this address/.test(t) && /Result: this key works/.test(t) && !/✗/.test(await page.locator("#out").innerHTML().then((h) => h.replace(/class="info"/g, ""))), t);
+check("a summary is ready to copy", /Result: this key works/.test(await page.locator("#sum").innerText()));
+await cdp.send("WebAuthn.setUserVerified", { authenticatorId: dev, isUserVerified: false });
+await page.reload(); await page.click("#reg"); await page.waitForTimeout(1500);
+check("a key without its PIN is reported as failing", /did NOT use a PIN|failed/i.test(await page.locator("#out").innerText()), await page.locator("#out").innerText());
+check("nothing was requested from any other address", requests.length === 0, requests.join());
+check("no script errors or policy violations", errors.length === 0, errors.join(" | "));
+await browser.close(); server.close();
+console.log(fails.length ? `\n${fails.length} failed` : "\nall passed"); process.exit(fails.length ? 1 : 0);
