@@ -29,7 +29,7 @@ async function show() {
     };
     return;
   }
-  const SS = await import("../app/second-step.js"); SS.init({ sb, esc });
+  const SS = await import("../app/second-step.js"); SS.init({ sb, esc, url });
   if (await SS.pendingChallenge()) return SS.drawChallenge(app, { required: true, url, done: show });   // password alone is not enough to approve a bot
   const { data, error } = await sb.auth.oauth.getAuthorizationDetails(id);
   if (error) return say(`<p class="err">${esc(error.message)}</p>`);

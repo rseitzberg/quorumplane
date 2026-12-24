@@ -73,6 +73,8 @@ const SECURITY_PING: Record<string, string> = {
   recovery_key_used: "Your emergency sign-in key was just used",
   recovery_key_regenerated: "Your emergency sign-in key was replaced",
   recovery_key_wrong: "A wrong emergency sign-in key was tried",
+  key_added: "A security key was added",
+  key_removed: "A security key was removed",
   recovery_key_locked: "The emergency sign-in key was locked after wrong tries",
   second_step_required_on: "The second sign-in step is now required",
   second_step_required_off: "The second sign-in step is no longer required",
