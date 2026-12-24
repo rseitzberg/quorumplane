@@ -67,7 +67,7 @@ fail safely (they stop and say why; none half-applies anything private).
 | "Connect the chief of staff ping" test answers HTTP 4xx | The webhook address or key saved in the environment is wrong | Copy them again from Grok's routine, replace both secrets, re-run |
 | Bot connector cannot finish signing in | The OAuth server is off or the consent path is wrong | Run the sign-in workflow again and read its settings output: `oauth_server` and `dynamic_registration` must be true and `consent_page` must be `/quorumplane/oauth/consent-personal.html`. The page itself must open at `https://rseitzberg.github.io/quorumplane/oauth/consent-personal.html` |
 | The hourly review check never fires | `pg_cron` or `pg_net` is not enabled on the project (the release step skips quietly) | Dashboard, Database, Extensions: enable both, then re-run the release step by re-running the workflow, or ignore it: nothing else depends on it |
-| Signed in but the app shows nothing | The app is pointing at the demo project | The default is now the personal project; if you see demo data, open `.../app/?project=personal` |
+| Signed in but the app shows nothing | The app is pointing at the demo project | The default is the personal project; if you see demo data, open the app with `?project=personal` on your own address (the public GitHub Pages address no longer serves the signed-in app, only a "moved" page and the demo) |
 
 The login may not come across a restore into a new project (whether the dump includes Supabase's own user table is not
 confirmed for the hosted project): if it is missing, create your login again and re-run the sign-in workflow (it makes that login the owner).
@@ -131,3 +131,10 @@ On **Cloudflare Workers** (connected to GitHub), `wrangler.jsonc` makes it an as
 
 Move steps and order: see the address plan kept with the project notes; the Supabase site address and consent path are
 set by the "Set up the personal project's sign-in" workflow (variables `SITE_URL` and `CONSENT_PATH`).
+
+## After the move to your own address
+
+The public GitHub Pages site no longer lists your project in `web/projects.js` and shows only a short "moved" page at `/app/`
+(`pages/app-moved.html`, put in place by the Pages workflow); the demo and the key test page still work there. Browser tests add a
+stand-in `personal` entry themselves (`scripts/test-projects.mjs`). Your own site gets its project from `PERSONAL_CONFIG`.
+Alert links and the rules server's links to the app use the function secret `APP_URL` on your Supabase project (set once, no release).
