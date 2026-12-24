@@ -345,6 +345,43 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   await p.locator(".row2", { hasText: `Draft pricing page ${dname}` }).locator(".rt").tap(); await p.waitForSelector(".sheet [data-act=r-yes]");
   await p.tap(".sheet [data-act=r-yes]"); await settle(p);
   rows = await db("tasks", `id=eq.${rv.id}`); check(pre + "approve finished work on Approvals saves", rows[0].status === "done", rows[0].status);
+  // ---- rule changes: a bot's proposed change to a rule shows in Today, Approvals and Rules, labeled, with what changes ----
+  if (!OLD_DB) {
+    const wk0 = (await db("rule_history", "key=eq.role:worker&order=version.desc&limit=1"))[0];
+    const base = wk0?.body ?? "", ver = wk0?.version ?? 0;
+    const prop = { key: "role:worker", body: base + `\nWhen a task is urgent, say so in its notes (${dname}).`, reason: "Urgent work sat unclaimed over a weekend", bot: `writer-${dname}`, base_version: ver };
+    const [rp0] = await rest("rule_proposals", "POST", prop);
+    const sel = `.row2.rc`;
+    await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1200);
+    check(pre + "a pending rule change shows on Today under Decide, labeled Rule change", (await p.locator(sel, { hasText: "Rule change: Workers" }).count()) === 1);
+    check(pre + "the menu has a dot on Rules, Today and Approvals for it", (await p.locator('#nav .nav[data-v="rules"] .adot, #nav .nav[data-v="today"] .adot, #nav .nav[data-v="approvals"] .adot').count()) >= 3);
+    await shot(p, `${dname}-rulechange-today`);
+    await p.goto(BASE + "#approvals"); await p.reload(); await p.waitForTimeout(1200);
+    check(pre + "Approvals lists the rule change too", (await p.locator(sel, { hasText: "Rule change: Workers" }).count()) === 1);
+    await p.locator(sel).locator(".rt").first().tap(); await p.waitForSelector(".sheet [data-act=rc-yes]");
+    const sheetTxt = await p.locator(".sheet").innerText();
+    check(pre + "opening it shows the reason and what is added", sheetTxt.includes("Urgent work sat unclaimed") && (await p.locator(".sheet .df.add").count()) === 1 && (await p.locator(".sheet .df.del").count()) === 0);
+    await shot(p, `${dname}-rulechange-sheet`);
+    await p.fill("#sh_rb", prop.body + "\nEdited by the owner."); await p.tap(".sheet [data-act=rc-yes]"); await settle(p);
+    const nv = (await db("rule_history", "key=eq.role:worker&order=version.desc&limit=1"))[0];
+    check(pre + "approving from Approvals saves the edited text as a new version", nv.version === ver + 1 && nv.body.endsWith("Edited by the owner."), JSON.stringify(nv).slice(0, 200));
+    check(pre + "one decision clears it from Approvals", (await p.locator(sel).count()) === 0);
+    await p.goto(BASE + "#rules"); await p.reload(); await p.waitForTimeout(1200);
+    check(pre + "and from the Rules page", !(await p.locator("main").innerText()).toLowerCase().includes("waiting for your approval"));
+    check(pre + "and the menu dot on Rules is gone", (await p.locator('#nav .nav[data-v="rules"] .adot').count()) === 0);
+    // a second one: rejected from Today, with the rule changed underneath it (warning shown), and shown on Rules as waiting
+    await rest("rule_proposals", "POST", { ...prop, body: "Only claim urgent work.", base_version: ver });
+    await p.reload(); await p.waitForTimeout(1200);
+    const rt = (await p.locator("main").innerText()).toLowerCase();
+    check(pre + "on Rules a pending change says it is waiting for your approval and is marked Rule change", rt.includes("waiting for your approval") && rt.includes("rule change: workers") && rt.includes("the rule has changed since"));
+    await shot(p, `${dname}-rulechange-rules`);
+    await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1200);
+    await p.locator(sel).locator(".rt").first().tap(); await p.waitForSelector(".sheet [data-act=rc-no]");
+    check(pre + "an out-of-date proposal carries a warning in the sheet", (await p.locator(".sheet .warnbox").count()) === 1);
+    await p.tap(".sheet [data-act=rc-no]"); await settle(p);
+    const left = await rest("rule_proposals?status=eq.pending&key=eq.role:worker", "GET");
+    check(pre + "rejecting from Today clears it everywhere", left.length === 0 && (await p.locator(sel).count()) === 0, JSON.stringify(left).slice(0, 120));
+  }
   await rest("tasks?id=eq." + rv.id, "PATCH", { status: "review" }).catch(() => {});
   await p.goto(BASE + "#tasks"); await p.reload(); await p.waitForTimeout(900);
   await rest("tasks", "POST", Array.from({ length: 12 }, (_, i) => ({ title: `Inbox filler ${i} ${dname}`, level: "personal", status: "inbox", private: false, owner: "robert" })));

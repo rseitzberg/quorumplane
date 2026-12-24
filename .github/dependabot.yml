@@ -1,0 +1,9 @@
+# Keeps the pinned GitHub Actions (full commit hashes) up to date: a pull request when one has a newer release.
+# Nothing is merged without the normal checks and review. Vendored web libraries (web/vendor) are updated by hand.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5

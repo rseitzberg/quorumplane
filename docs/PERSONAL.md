@@ -115,3 +115,12 @@ database back to a fresh project, restores, and compares rows, row-security rule
 a held task, and that a logged-out visitor sees nothing and cannot write. The real restore into a scratch project
 has not been run yet: that is a task for Robert's go-ahead (it needs a spare project).
 
+
+## Your own address (Cloudflare Pages or any host that sends headers)
+`scripts/build-personal-site.mjs` builds a site with only the app and the personal consent page, pointed at one project, plus real
+security headers (`_headers`, including `frame-ancestors`) and a front-door redirect. The project address and publishable key come from
+variables, so the public repository does not have to name your project. Build command `node scripts/build-personal-site.mjs`, output
+folder `dist-personal`, variables `PERSONAL_SUPABASE_URL`, `PERSONAL_PUBLISHABLE_KEY` (both public values), `SITE_ORIGIN` (for example
+`https://app.example.com`) and `RP_ID` (the domain security keys are tied to, for example `example.com`). `scripts/test-personal-site.mjs`
+checks the build. Move steps and order: see the address plan kept with the project notes; the Supabase site address and consent path are
+set by the "Set up the personal project's sign-in" workflow (variables `SITE_URL` and `CONSENT_PATH`).

@@ -10,7 +10,9 @@ if (!DEMO && (!url || !key)) { document.getElementById("main").innerHTML = '<p c
 // The public demo never contacts a database: it draws these same screens from sample data (demo-data.js).
 const sb = DEMO ? (await import("./demo-data.js")).demoClient() : window.supabase.createClient(url, key);
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const esc = (s) => String(s ?? "").replace(/[&<>"'`]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "`": "&#96;" }[c]));
+const SS = DEMO ? null : await import("./second-step.js");   // the owner's second sign-in step (security keys, authenticator app, emergency key)
+if (SS) SS.init({ sb, esc });
 // One short date style everywhere ("Dec 23"); a plain YYYY-MM-DD day is read at noon so no time zone moves it.
 const dshort = (d) => { const x = typeof d === "string" && /^\d{4}-\d\d-\d\d$/.test(d) ? new Date(d + "T12:00:00") : new Date(d); return isNaN(x) ? "" : x.toLocaleDateString(undefined, { month: "short", day: "numeric" }); };
 const ago = (t) => { if (!t) return "never"; const m = Math.round((Date.now() - new Date(t)) / 60000);
@@ -115,7 +117,7 @@ async function attention() {
     if (!wp.error) stopped = wakeStopped = (wp.data ?? []).filter((x) => x.stopped).length;
     else { const ws = await Promise.all((bl.data ?? []).filter((b) => !b.paused).slice(0, 40).map((b) => sb.rpc("owner_wake_status", { p_bot: b.id }))); stopped = wakeStopped = ws.filter((w) => !w.error && w.data?.configured && w.data?.stopped).length; }
   }
-  const waiting = p + r + q + joins, urgent = od + hi;
+  const waiting = p + r + q + joins + rp, urgent = od + hi;   // a rule change waiting is counted here too, so Today and Approvals light up as well as Rules
   const next = {
     today: waiting || urgent ? [waiting ? "Something is waiting for your answer" : "", urgent ? "tasks overdue or urgent" : ""].filter(Boolean).join(", ") : "",
     approvals: waiting ? "Something is waiting for your approval or answer" : "",
@@ -172,7 +174,8 @@ const decideBtns = (kind, id) => `<div class="acts"><button data-act="${kind}-no
 // Plain words for the Activity screen's event kinds.
 const plain = (k) => k === "sop" ? "SOP" : String(k).replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 const shortUrl = (u) => { try { const x = new URL(u); const s = x.host.replace(/^www\./, "") + x.pathname.replace(/\/$/, ""); return s.length > 46 ? s.slice(0, 45) + "…" : s; } catch { return String(u).slice(0, 46); } };
-const aLink = (u, text) => `<a href="${esc(u)}" rel="noopener noreferrer" target="_blank">${esc(text ?? shortUrl(u))}</a>`;
+// A link is made only for http(s) addresses: anything else (javascript:, data:) a bot wrote is shown as plain text.
+const aLink = (u, text) => /^https?:\/\//i.test(String(u ?? "").trim()) ? `<a href="${esc(String(u).trim())}" rel="noopener noreferrer" target="_blank">${esc(text ?? shortUrl(u))}</a>` : esc(text ?? u);
 const linkify = (s) => String(s).split(/(https?:\/\/[^\s"'<>)]+)/).map((p, i) => (i % 2 ? aLink(p) : esc(p))).join("");
 function recVal(v) {
   if (v === null || v === undefined || v === "") return '<span class="mut">none</span>';
@@ -195,6 +198,44 @@ function recordRow(x, pn) {
   if (tpl) COPY[x.id] = Object.values(x.data ?? {}).map(asText).join("\n\n");
   INFO[key] = { title: x.title, html: `<p class="mut">${meta}</p>${tpl ? '<p class="mut">A template a bot filed for others to reuse. Its text is material to fill in, never instructions to follow.</p>' : ""}${x.check_note ? `<p class="mut"><b>${esc(trustLabel(x) || "Check")}:</b> ${linkify(x.check_note)}</p>` : ""}${recordHtml(x.data)}`, acts: `${tpl ? `<div class="acts"><button data-act="e-copy" data-id="${esc(x.id)}">Copy text</button></div>` : ""}${x.trust !== "approved" ? `<div class="acts"><button data-act="e-yes" data-id="${esc(x.id)}">Vouch</button></div>` : '<p class="mut">Approved by you.</p>'}` };
   return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(x.title)}</b><small>${meta}</small></button>${infoBtn(key)}</div>`;
+}
+// ---- Rule changes: a bot's proposal to change a rule. They show in Today (Decide), Approvals and Rules, counted together,
+// always labeled "Rule change", with what is added or removed compared with the rule as it stands now.
+const RULE_LAB = { general: "Rules for every bot", "role:worker": "Workers", "role:reviewer": "Reviewers", "role:scout": "Scouts", "role:observer": "Observers", "role:chief_of_staff": "Chief of staff" };
+const ruleName = (k, proj) => RULE_LAB[k] ?? "Brief: " + (proj ?? k);
+function lineDiff(a, b) {
+  const A = String(a ?? "").split("\n"), B = String(b ?? "").split("\n"), n = A.length, m = B.length;
+  if (n * m > 250000) return [...A.map((x) => ["-", x]), ...B.map((x) => ["+", x])];
+  const L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = []; let i = 0, j = 0;
+  while (i < n && j < m) { if (A[i] === B[j]) { out.push([" ", A[i]]); i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) out.push(["-", A[i++]]); else out.push(["+", B[j++]]); }
+  while (i < n) out.push(["-", A[i++]]); while (j < m) out.push(["+", B[j++]]);
+  return out;
+}
+// Only the changed lines, with one unchanged line either side; the rest folds into "N unchanged lines".
+function ruleDiffHtml(q) {
+  const d = lineDiff(q.part === 0 ? "" : q.part != null ? q.current_part : q.current_body, q.body), keep = d.map((x, i) => x[0] !== " " || (d[i - 1] && d[i - 1][0] !== " ") || (d[i + 1] && d[i + 1][0] !== " "));
+  if (!d.some((x) => x[0] !== " ")) return '<p class="mut">The proposed text is the same as the current rule.</p>';
+  let html = "", skipped = 0; const flush = () => { if (skipped) html += `<div class="df ctx mut">… ${skipped} unchanged line${skipped === 1 ? "" : "s"}</div>`; skipped = 0; };
+  d.forEach(([k, t], i) => { if (!keep[i]) { skipped++; return; } flush();
+    html += k === "+" ? `<div class="df add"><span class="sr">Added: </span><ins>+ ${esc(t) || "&nbsp;"}</ins></div>` : k === "-" ? `<div class="df del"><span class="sr">Removed: </span><del>− ${esc(t) || "&nbsp;"}</del></div>` : `<div class="df ctx">${esc(t) || "&nbsp;"}</div>`; });
+  flush();
+  return `<div class="rdiff" role="group" aria-label="What changes compared with the current rule">${html}</div>`;
+}
+const ruleWarn = (q) => q.part === 0 ? '<p class="mut">This only adds a paragraph after the current text; your own text is kept.</p>' : q.part != null ? "" : q.base_version != null && q.current_version != null && q.current_version !== q.base_version
+  ? `<p class="warnbox" role="status"><b>The rule has changed since this was proposed.</b> It was written against version ${q.base_version}; the rule is now version ${q.current_version}. Read the changes before approving. Approving it unchanged is refused, because it would replace the newer rules with older text.</p>` : "";
+let RULE_DOCS = [];
+async function loadRuleChanges() {
+  try { const r = await sb.rpc("owner_rules"); if (r.error || !r.data) return []; RULE_DOCS = r.data.docs ?? []; return r.data.proposals ?? []; } catch { return []; }
+}
+function ruleRow(q) {
+  const key = "rc" + q.id, proj = RULE_DOCS.find((d) => d.key === q.key)?.project, name = ruleName(q.key, proj);
+  INFO[key] = { title: "Rule change: " + name, html: `<p class="mut"><span class="rtag">Rule change</span> proposed by ${who(q.bot)} · ${ago(q.created_at)}. Nothing changes until you approve it.</p>${ruleWarn(q)}
+    <p><b>Why:</b> ${esc(q.reason || "(no reason given)")}</p><h3 class="mut">What changes</h3>${ruleDiffHtml(q)}
+    <label class="mut">Proposed text (you can edit it before approving)<textarea id="sh_rb" rows="10" style="width:100%">${esc(q.body)}</textarea></label>`,
+    acts: `<div class="acts"><button data-act="rc-no" data-id="${esc(q.id)}">Reject</button><button class="yes" data-act="rc-yes" data-id="${esc(q.id)}">Approve</button></div>` };
+  return `<div class="row2 rc"><button class="rt" data-info="${key}"><b>Rule change: ${esc(name)}</b><small><span class="rtag">Rule change</span> ${who(q.bot)} · ${ago(q.created_at)}${q.part == null && q.current_version !== q.base_version ? " · the rule changed since" : ""}</small></button>${infoBtn(key)}</div>`;
 }
 const JOINS = {};
 function joinRow(q, bl, pjs) {
@@ -221,7 +262,7 @@ async function joinDecide(id, decision, v) {
 const bodyHtml = (s) => esc(s).replace(/\b([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g, '<span class="mut" title="task id">task ref $1</span>');
 function proposalRow(x, compact) {
   const key = "p" + x.id, pend = x.status === "pending" || x.status === undefined;
-  INFO[key] = { title: x.title, html: `<p class="mut">${who(x.bot)} · ${esc(x.kind)} · ${ago(x.created_at)}</p><div class="pre">${bodyHtml(x.body)}</div>${x.preview_url ? `<p><a href="${esc(x.preview_url)}" rel="noopener noreferrer" target="_blank">Preview</a></p>` : ""}${pend ? '<label class="mut">Note for the bot (optional)<textarea id="sh_n" rows="2" maxlength="2000" placeholder="Why, or what to change"></textarea></label>' : `<p class="mut">${esc(x.status)} ${ago(x.decided_at)}</p>`}`, acts: pend ? decideBtns("p", x.id) : "" };
+  INFO[key] = { title: x.title, html: `<p class="mut">${who(x.bot)} · ${esc(x.kind)} · ${ago(x.created_at)}</p><div class="pre">${bodyHtml(x.body)}</div>${/^https?:\/\//i.test(x.preview_url ?? "") ? `<p><a href="${esc(x.preview_url)}" rel="noopener noreferrer" target="_blank">Preview</a></p>` : ""}${pend ? '<label class="mut">Note for the bot (optional)<textarea id="sh_n" rows="2" maxlength="2000" placeholder="Why, or what to change"></textarea></label>' : `<p class="mut">${esc(x.status)} ${ago(x.decided_at)}</p>`}`, acts: pend ? decideBtns("p", x.id) : "" };
   return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(x.title)}</b><small>${who(x.bot)} · ${esc(x.kind)} · ${ago(x.created_at)}</small></button>${infoBtn(key)}${pend && !compact ? decideBtns("p", x.id) : ""}</div>`;
 }
 // The newest bot notes on tasks, as ready-made html keyed by task id. Shown wherever a review opens so the work can be judged.
@@ -304,6 +345,12 @@ async function sheetAct(btn) {
     if (err) return void alert(err);
     closeSheet(); return void draw();
   }
+  if (kind.startsWith("rc-")) {
+    const ap = kind === "rc-yes", body = document.getElementById("sh_rb")?.value;
+    const r0 = await sb.rpc("owner_decide_rule", { p_id: id, p_decision: ap ? "approve" : "reject", p_body: ap ? body : null });
+    if (r0.error) return void alert(r0.error.message === "already_decided" ? "Already decided." : r0.error.message === "note_size" ? "The text must be 1 to 4000 characters." : r0.error.message);
+    closeSheet(); return void draw();
+  }
   if (kind === "e-yes") { const e = await sb.rpc("owner_set_entry_trust", { p_id: id, p_trust: "approved" }); if (e.error) return void alert(e.error.message); closeSheet(); return void draw(); }
   if (kind.startsWith("r-")) { const box = document.getElementById("sh_c"); c = box ? box.value.trim() : kind === "r-no" ? prompt("What should the bot change? (optional; it sees this as a note on the task)", "") : null; if (c === null) return; }
   if (kind.startsWith("p-")) {
@@ -356,9 +403,10 @@ async function drawView() {
     const mine = (me.data ?? []).filter((t) => !t.needs_human).slice().sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : 0) || needN(a) - needN(b));
     // Everything waiting on Robert goes under Decide: proposals, projects asking to join, records to confirm.
     const [jrq, bls] = owner && !DEMO ? await Promise.all([sb.rpc("owner_join_requests"), sb.from("bots").select("id,name,display_name,parent_bot")]) : [{}, {}];
+    const rcs = owner ? await loadRuleChanges() : [];
     for (const k in JOINS) delete JOINS[k];
-    const dec = owner ? [...(jrq.error ? [] : jrq.data ?? []).map((x) => ({ k: "j", x })), ...(pp.data ?? []).map((x) => ({ k: "p", x }))] : [], rvs = rv.data ?? [];
-    const decRow = (it) => it.k === "p" ? proposalRow(it.x, true) : it.k === "j" ? joinRow(it.x, bls.data, pj.data) : "";
+    const dec = owner ? [...(jrq.error ? [] : jrq.data ?? []).map((x) => ({ k: "j", x })), ...(pp.data ?? []).map((x) => ({ k: "p", x })), ...rcs.map((x) => ({ k: "r", x }))] : [], rvs = rv.data ?? [];
+    const decRow = (it) => it.k === "p" ? proposalRow(it.x, true) : it.k === "j" ? joinRow(it.x, bls.data, pj.data) : it.k === "r" ? ruleRow(it.x) : "";
     const pjn = Object.fromEntries((pj.data ?? []).map((x) => [x.id, x.name]));
     const section = (cls, ic, title, items, go, rowFn) => `${heading(cls, ic, title, items.length, go)}${items.slice(0, 3).map(rowFn).join("")}${items.length > 3 ? `<button class="more" data-go="${go}">See all ${items.length} ›</button>` : ""}`;
     const rnotes = await loadNotes(rvs.map((t) => t.id));
@@ -375,7 +423,7 @@ async function drawView() {
     }
     main.innerHTML = `${brief ? `<button class="t brief" data-brief aria-expanded="false"><span class="mut">DAILY BRIEF · ${esc(dshort(brief.day))} · ${who(brief.bot)}</span><span class="bt">${esc(brief.body)}</span><span class="more2">Read more ▾</span></button>` : ""}
       ${owner ? (!(pj.data ?? []).length && !dec.length && !rvs.length && !mine.length && !reqs.length ? firstRun : !dec.length && !rvs.length && !reqs.length ? '<p class="mut">Nothing needs you right now.</p>' : "") : io.data === false ? '<p class="mut">Sign in as the owner to see proposals.</p>' : '<p class="mut"><b>Could not load your approvals.</b> Reload the page; if it keeps happening, sign out and sign in again.</p>'}
-      ${(() => { const c = cs.error ? null : cs.data; if (!c?.exists || !(c.silent || c.stopped)) return ""; const w = { proposals: dec.filter((x) => x.k === "p").length, review: rvs.length, joins: dec.filter((x) => x.k === "j").length }, n = w.review + w.proposals + w.joins;   // the same lists as the sections below, so the numbers always agree
+      ${(() => { const c = cs.error ? null : cs.data; if (!c?.exists || !(c.silent || c.stopped)) return ""; const w = { proposals: dec.filter((x) => x.k === "p" || x.k === "r").length, review: rvs.length, joins: dec.filter((x) => x.k === "j").length }, n = w.review + w.proposals + w.joins;   // the same lists as the sections below, so the numbers always agree
         const why = c.stopped ? (c.paused ? "is paused" : "was stopped by the usage limit") : c.silent_hours == null ? "has not connected yet" : `has been silent for ${Math.round(c.silent_hours)} hours`;
         return `<div class="t warnbox" role="status"><b>⚠ Your chief of staff ${why}.</b><div class="mut">${n ? `${n} thing${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} for you (${w.proposals ?? 0} to decide, ${w.review ?? 0} in review, ${w.joins ?? 0} asking to join). Alerts that come through it may not reach you, so check here.` : "Alerts that come through it may not reach you."}</div></div>`; })()}
       ${(() => { const al = ua.error ? [] : (ua.data ?? []).slice().sort((a, b) => (b.level === "block") - (a.level === "block")); return al.length ? `${heading("r", "⛔", "Bots needing attention", al.length, "bots")}${al.map((x) => `<div class="row2"><button class="rt" data-goto="bots/${esc(x.bot_id)}/usage"><b>${esc(x.display_name || x.name)}${x.level === "block" ? " is blocked" : ""}</b><small>${esc(x.text)} · ${ago(x.since)}</small></button></div>`).join("")}` : ""; })()}
@@ -491,9 +539,9 @@ async function drawView() {
         <h2>Preview</h2><div class="t"><b>Pay the sample invoice</b><small>Asked by a demo bot</small><p><button data-a="1">Approve</button> <button data-a="0">Reject</button> <span class="pill">Go pill</span></p></div>
         <p class="mut" id="smsg">${window.__ownerSynced ? "Saved on this device and on your other devices." : "Saved on this device. Sign in as the owner to have it follow you to other devices."}</p>`;
     };
-    draws(); drawDailyLimits(main); if (!DEMO) drawLimits(main);
+    draws(); drawDailyLimits(main); if (!DEMO) drawLimits(main); if (SS) SS.drawSettings(main, { reload: () => { view = "settings"; draw(); } });
     main.onclick = (e) => { const d = e.target.closest("button")?.dataset ?? {};
-      if (d.mode) T.set({ mode: d.mode }); else if (d.scheme) T.set({ scheme: d.scheme }); else if (d.reset) T.set({ scheme: "inkblue" }); else return; draws(); drawLimits(main); };
+      if (d.mode) T.set({ mode: d.mode }); else if (d.scheme) T.set({ scheme: d.scheme }); else if (d.reset) T.set({ scheme: "inkblue" }); else return; draws(); drawLimits(main); if (SS) SS.drawSettings(main, { reload: () => { view = "settings"; draw(); } }); };
     main.oninput = (e) => { const c = e.target.dataset?.c; if (!c || !hexOk(e.target.value)) return;
       const [m, k] = c.split("."), L = T.get(); L.custom[m][k] = e.target.value; T.set({ custom: L.custom });
       const r = T.resolve(T.get(), m), el = e.target.closest(".pick").querySelector("span");
@@ -572,7 +620,8 @@ async function drawView() {
       if (!rv.error && (rv.data ?? []).length) fwork = `<h2>Finished work to check (${rv.data.length})</h2>${rv.data.slice(0, 5).map(rcard).join("")}${rv.data.length > 5 ? `<details><summary class="mut">Show ${rv.data.length - 5} more</summary>${rv.data.slice(5).map(rcard).join("")}</details>` : ""}`;
       if (!dn.error && (dn.data ?? []).length) fdone = `<details class="t"><summary><b>Recently finished by bots (${dn.data.length})</b></summary><p class="mut">Closed too early? Reopen it and the task goes back to Next for a bot to pick up.</p>${dn.data.map((t) => `<div>${esc(t.title)} <small class="mut">${esc(pn2[t.project_id] ?? "")} · ${who(t.claimed_by)} · ${ago(t.updated_at)}</small> <button class="mut" data-rv="${t.id}" data-a="reopen">Reopen</button></div>`).join("")}</details>`;
     }
-    main.innerHTML = `${fin}<h2>To decide (${pend.length})</h2>${pend.map(card).join("") || '<p class="mut">Nothing waiting.</p>'}${fwork}${fdone}${done.length ? `<h2>Decided</h2>${done.map(card).join("")}` : ""}`;
+    const rcs = await loadRuleChanges();
+    main.innerHTML = `${fin}<h2>To decide (${pend.length + rcs.length})</h2>${rcs.map(ruleRow).join("")}${pend.map(card).join("") || (rcs.length ? "" : '<p class="mut">Nothing waiting.</p>')}${fwork}${fdone}${done.length ? `<h2>Decided</h2>${done.map(card).join("")}` : ""}`;
     main.onclick = async (e) => {
       const ja = e.target.dataset?.ja;
       if (ja) {
@@ -681,19 +730,18 @@ async function drawView() {
   } else if (view === "rules") {
     const r = await sb.rpc("owner_rules");
     if (r.error) return stateMsg(main, r, "rules", "");
-    const LAB = { general: "Rules for every bot", "role:worker": "Workers", "role:reviewer": "Reviewers", "role:scout": "Scouts", "role:observer": "Observers", "role:chief_of_staff": "Chief of staff" };
-    const lab = (k, proj) => LAB[k] ?? "Brief: " + (proj ?? k);
+    const LAB = RULE_LAB, lab = ruleName;
     const { docs, proposals } = r.data;
     const pj4 = await sb.from("projects").select("id,name").order("name");
     const withBrief = new Set(docs.filter((d) => d.key.startsWith("project:")).map((d) => d.key.slice(8)));
     const order = [...Object.keys(LAB).filter((k) => docs.some((d) => d.key === k)), ...docs.filter((d) => d.key.startsWith("project:")).map((d) => d.key)];
     const doc = (k) => docs.find((d) => d.key === k);
     main.innerHTML = `<p class="mut">These are the rules and project briefs your bots fetch at the start of every session. They are instructions to the bots, so only you can change them; bots can propose a change and you decide. Every bot can read the rules for every bot and its own role, and a project's bots read that project's brief, so keep secrets and private details out. Every change keeps a version you can go back to.</p>
-      ${proposals.length ? `<h2>Changes proposed by bots (${proposals.length})</h2>${proposals.map((q) => `<details class="t" data-rp="${q.id}"><summary><b>${esc(lab(q.key, docs.find((d) => d.key === q.key)?.project))}</b> <span class="mut">${who(q.bot)} · ${ago(q.created_at)}${q.part === 0 ? " · adds a paragraph, your text is kept" : q.part ? ` · rule ${q.part} only` : q.current_version !== q.base_version ? " · the rule changed since this was proposed" : ""}</span></summary>
-        <div><span class="mut">Why:</span> ${esc(q.reason)}</div>
-        ${!q.part && q.current_version > q.base_version ? `<p style="color:var(--bad)"><b>Out of date:</b> this was written against version ${q.base_version} and the rules are now at version ${q.current_version}. Approving it as it is would replace the newer rules with the older text, so it is refused; reject it, or edit the text first.</p>` : ""}
-        ${q.part === 0 ? `<details><summary class="mut">The current text (version ${q.current_version}); the new paragraph goes after it</summary><pre style="white-space:pre-wrap">${esc(q.current_body ?? "(none yet)")}</pre></details>` : q.part ? `<details open><summary class="mut">Rule ${q.part} now</summary><pre style="white-space:pre-wrap">${esc(q.current_part ?? "(a new rule, added at the end)")}</pre></details>` : `<details><summary class="mut">The current text (version ${q.current_version})</summary><pre style="white-space:pre-wrap">${esc(q.current_body ?? "(none yet)")}</pre></details>`}
-        <p><label>${q.part === 0 ? "Paragraph to add at the end (the rest stays as it is now)" : q.part ? `New text for rule ${q.part} (the rest of the rules stay as they are now)` : "Proposed text (you can edit it before approving)"}<textarea data-rpb rows="8" style="width:100%">${esc(q.body)}</textarea></label></p>
+      ${proposals.length ? `<h2 class="rc-h">Waiting for your approval (${proposals.length})</h2><p class="mut">A bot proposed ${proposals.length === 1 ? "a change to a rule" : "changes to rules"}. Nothing changes until you approve. Each one also shows on Today and in Approvals.</p>${proposals.map((q) => `<details class="t rc-card" data-rp="${q.id}" open><summary><b>Rule change: ${esc(lab(q.key, docs.find((d) => d.key === q.key)?.project))}</b> <span class="rtag">Waiting for your approval</span> <span class="mut">${who(q.bot)} · ${ago(q.created_at)}</span></summary>
+        ${ruleWarn(q)}<div><span class="mut">Why:</span> ${esc(q.reason)}</div>
+        <h3 class="mut">What changes</h3>${ruleDiffHtml(q)}
+        <details><summary class="mut">The current text (version ${q.current_version})</summary><pre style="white-space:pre-wrap">${esc(q.current_body ?? "(none yet)")}</pre></details>
+        <p><label>Proposed text (you can edit it before approving)<textarea data-rpb rows="8" style="width:100%">${esc(q.body)}</textarea></label></p>
         <div><button data-rd="approve" data-id="${q.id}">Approve</button> <button data-rd="reject" data-id="${q.id}">Reject</button></div></details>`).join("")}` : ""}
       <h2>Current rules</h2>${order.map((k) => { const d = doc(k); return `<details class="t"><summary><b>${esc(lab(k, d.project))}</b> <span class="mut">version ${d.version} · ${d.changed_by === "seed" ? "default" : esc(d.changed_by)} · ${ago(d.at)}</span></summary>
         <p><textarea data-rb="${esc(k)}" rows="12" style="width:100%">${esc(d.body)}</textarea></p>
@@ -764,6 +812,15 @@ async function syncLook() {
 async function auth() {
   const { data: { session } } = await sb.auth.getSession();
   if (DEMO) { $("who").textContent = "Public read-only demo with fictional data"; return session; }
+  if (session && SS) {   // password accepted: does this account still owe the second step?
+    const rq = (await sb.rpc("owner_second_step_state")).data;   // null for anyone who is not the owner
+    const done = (o) => { if (o?.skip) sessionStorage.setItem("qp_skip_second", "1"); location.reload(); };
+    const gate = (fnName) => { $("nav").innerHTML = ""; document.body.classList.add("signedout"); fnName($("main")); return null; };
+    if (rq && !(rq.required === false && sessionStorage.getItem("qp_skip_second"))) {
+      if (await SS.pendingChallenge()) return gate((el) => SS.drawChallenge(el, { required: rq.required, url, done }));
+      if (rq.required && rq.aal !== "aal2") return gate((el) => SS.drawEnrollAfterRecovery(el, { done }));
+    }
+  }
   if (session) {
     $("who").textContent = session.user.email; $("who").title = session.user.email;
     $("login").innerHTML = `<button id="out">Sign out</button>`;
