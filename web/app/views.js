@@ -47,6 +47,90 @@ const seg = (name, opts, cur) => `<span class="seg" role="group">${opts.map(([v,
 const MANAGE = '<p class="mlink"><button class="link" data-sub="manage">Connections and settings ›</button></p>';
 export const subSwitch = (view, cur) => `<div class="subsw">${seg("sub", [["browse", "Browse"], ["manage", "Connections and settings"]], cur)}</div>`;
 
+// ---------- add a project, then connect it ----------
+const copyTo = async (btn, text, msg, pre) => {
+  try { await navigator.clipboard.writeText(text); msg.textContent = "Copied."; }
+  catch { if (pre) { pre.closest("details").open = true; const r = document.createRange(); r.selectNodeContents(pre); const x = getSelection(); x.removeAllRanges(); x.addRange(r); } msg.textContent = "Selected: copy it with your phone's Copy."; }
+};
+// The step after a project is made: tell a platform about it. The pasted text is the permanent one (the same for every project); the only
+// per-project part is the name, because a project that asks to join with the same name is linked to this one instead of a new copy.
+async function connectStep(el, p) {
+  const t = (await C.connectTexts?.()) ?? {}, startMsg = `start. This project's name in Quorumplane is "${p.name}".`;
+  el.innerHTML = `<div class="phead"><h3>Connect “${esc(p.name)}”</h3><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>
+    ${p.note ? `<p class="mut" role="status">${esc(p.note)}</p>` : ""}<p class="mut">The project exists here. To let an AI work on it, tell that AI about it. Joining always needs your approval.</p>
+    ${t.long ? `<h2>A Claude project</h2><ol class="steps">
+      <li><button data-cp="long">Copy the setup text</button> <span class="mut" data-cm="long"></span><br>Paste it at the top of the Claude project's instructions. It is the same text for every project and never needs updating.</li>
+      <li><button data-cp="start">Copy the start message</button> <span class="mut" data-cm="start"></span><br>Send it as the first message in a chat in that project. It tells the project its name here, so it asks to join as <b>${esc(p.name)}</b> and is linked to this project instead of a new copy: <i>${esc(startMsg)}</i></li>
+      <li>Come back to <b>Approvals</b> and tap <b>Approve</b> under Projects asking to join.</li></ol>
+      <p class="mut">It also helps to give the Claude project the same name, but it is not required.</p>
+      <details><summary class="mut">Show the text</summary><pre style="white-space:pre-wrap" data-cpre="long">${esc(t.long)}</pre></details>
+      ${t.short ? `<h2>A bot with its own connection, such as Grok</h2><p class="mut">It needs no joining step. Paste this where the bot keeps its instructions; it then finds this project under Projects on its own.</p>
+      <p><button data-cp="short">Copy the short text</button> <span class="mut" data-cm="short"></span></p><details><summary class="mut">Show the text</summary><pre style="white-space:pre-wrap" data-cpre="short">${esc(t.short)}</pre></details>` : ""}`
+    : '<p class="mut">The setup text is not available here. Open <b>Connect</b> on the Projects page in your own copy.</p>'}
+    <div class="acts"><button data-close>Do this later</button><button class="yes" data-openp="${esc(p.id)}">Open the project</button></div>`;
+  el.onclick = (e) => {
+    const b = e.target.closest("[data-cp]"); if (b) { const k = b.dataset.cp; return void copyTo(b, k === "start" ? startMsg : t[k], el.querySelector(`[data-cm="${k}"]`), el.querySelector(`[data-cpre="${k}"]`)); }
+    const o = e.target.closest("[data-openp]"); if (o) { closeLayers(); C.go(hashFor("projects", o.dataset.openp)); }
+  };
+}
+const closeLayers = () => { document.querySelectorAll(".sheet, .dim").forEach((x) => x.remove()); };
+function addProject() {
+  const el = layer({ cls: "short" });
+  el.innerHTML = `<div class="phead"><h3>Add a project</h3><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>
+    <label class="fld">Name <input id="ap_name" maxlength="120" autocomplete="off" placeholder="For example Home - Garden"></label>
+    <label class="fld">State <select id="ap_state"><option value="open">Open: bots may work on it</option><option value="focus">Focus: this is what I am working on now</option><option value="parked">Parked: not now</option><option value="closed">Closed</option></select></label>
+    <label class="fld"><input id="ap_priv" type="checkbox"> Private: no bot can see it, and it cannot be connected to one</label>
+    <p class="mut" id="ap_msg" role="status"></p>
+    <div class="acts"><button data-close>Cancel</button><button class="yes" id="ap_go">Create</button></div>`;
+  const name = el.querySelector("#ap_name"); name.focus();
+  const go = async () => {
+    const nm = name.value.trim(), msg = el.querySelector("#ap_msg"); if (!nm) { msg.textContent = "Type a name first."; name.focus(); return; }
+    const priv = el.querySelector("#ap_priv").checked, st = el.querySelector("#ap_state").value;
+    el.querySelector("#ap_go").disabled = true;
+    const r = await sb.rpc("owner_add_project", { p_name: nm, p_private: priv });
+    if (r.error) { el.querySelector("#ap_go").disabled = false; msg.textContent = r.error.message === "title_size" ? "The name must be 1 to 120 characters." : r.error.message; return; }
+    const id = r.data?.id;
+    let note = "";
+    if (st !== "open" && id) { const u = await sb.rpc("owner_set_project_state", { p_id: id, p_state: st, p_cap: null }); if (u.error) note = u.error.message === "too_many_focus_projects" ? "It was made Open, because three projects are already in Focus. Park or close one to make room." : "It was made Open; the state could not be set: " + u.error.message; }
+    C.draw();
+    if (priv) { el.innerHTML = `<div class="phead"><h3>Added “${esc(nm)}”</h3><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>${note ? `<p class="mut" role="status">${esc(note)}</p>` : ""}<p class="mut">It is private, so no bot can see it and there is nothing to connect. Your own tasks can use it.</p><div class="acts"><button class="yes" data-close>Done</button></div>`; return; }
+    connectStep(el, { id, name: nm, note });
+  };
+  el.querySelector("#ap_go").onclick = go; name.onkeydown = (e) => { if (e.key === "Enter") go(); };
+}
+
+// ---------- the Inbox: a place to drop ideas, nothing else ----------
+export async function drawInbox(main) {
+  const r = await sb.from("tasks").select("id,title,created_at").eq("level", "personal").eq("status", "inbox").eq("needs_human", false).eq("private", false).is("project_id", null).is("parent_id", null).order("created_at", { ascending: false }).limit(300);
+  if (r.error) return missing(r.error) ? false : (main.innerHTML = `<p class="mut"><b>Could not load your Inbox.</b> ${esc(String(r.error.message ?? "").slice(0, 140))}. Reload the page; if it keeps happening, sign out and sign in again.</p>`, true);
+  const rows = r.data ?? [];
+  const row = (t) => `<div class="tk" data-id="${t.id}"><button class="ck" data-check="${t.id}" aria-label="Done with this idea: ${esc(t.title)}"></button><button class="rt" data-detail="${t.id}"><b>${esc(t.title)}</b></button><button class="info" data-detail="${t.id}" aria-label="Details">i</button></div>`;
+  main.innerHTML = `<div class="t iadd"><label class="mut" for="iadd">Drop an idea. Sort it later.</label><div class="quick"><input id="iadd" placeholder="Add an idea" maxlength="200" autocomplete="off" enterkeyhint="done"><button data-iadd class="yes">Add</button></div><p class="mut" id="imsg" role="status"></p></div>
+    <div id="ilist">${rows.map(row).join("")}</div><p class="mut" id="iempty" ${rows.length ? "hidden" : ""}>Nothing in the Inbox. Add an idea above.</p>
+    <p class="mut" style="font-size:.85rem">Your chief of staff sorts these into projects, and asks you when unsure. You can also open one and pick a project yourself.</p>`;
+  const input = main.querySelector("#iadd"), msg = main.querySelector("#imsg"), list = main.querySelector("#ilist");
+  const addOne = async (title) => {
+    const a = await sb.rpc("owner_add_task", { p_title: title, p_project: null, p_private: false });
+    if (a.error) { msg.textContent = a.error.message === "title_size" ? "An idea must be 1 to 200 characters." : a.error.message; return false; }
+    list.insertAdjacentHTML("afterbegin", row({ id: a.data?.id, title })); main.querySelector("#iempty").hidden = true; return true;
+  };
+  const addText = async (text) => {
+    const lines = String(text).split(/\r?\n/).map((x) => x.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim()).filter(Boolean); if (!lines.length) return;
+    let n = 0; for (const l of lines) { if (await addOne(l.slice(0, 200))) n++; else break; }
+    if (n) { msg.textContent = n === 1 ? "Added." : `Added ${n} ideas.`; input.value = ""; }
+    input.focus();   // the box stays ready for the next one
+  };
+  input.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); addText(input.value); } };
+  input.addEventListener("paste", (e) => { const t = e.clipboardData?.getData("text") ?? ""; if (/\r?\n\s*\S/.test(t.trim())) { e.preventDefault(); addText(t); } });
+  main.onclick = async (e) => {
+    const q = (x) => e.target.closest(x);
+    if (q("[data-iadd]")) addText(input.value);
+    else if (q("[data-check]")) { const id = q("[data-check]").dataset.check; const c = await sb.rpc("owner_complete_task", { p_id: id }); if (c.error) err(c.error); else { main.querySelector(`.tk[data-id="${id}"]`)?.remove(); if (!list.children.length) main.querySelector("#iempty").hidden = false; } }
+    else if (q("[data-detail]")) taskDetail(q("[data-detail]").dataset.detail, () => C.draw());
+  };
+  return true;
+}
+
 // ---------- projects ----------
 let psearch = "";
 export async function drawProjects(main, route) {
@@ -60,10 +144,11 @@ export async function drawProjects(main, route) {
     ? `<button class="pcard" data-open="${p.id}"><span class="t1"><b>${esc(p.name)}</b>${p.private ? lock : ""}<span class="pill">${esc(p.state)}</span></span><span class="s">${esc(p.area ?? "")}${p.area ? " · " : ""}${bots(p)}</span><span class="chips">${chips(p) || '<span class="s">Nothing open</span>'}</span></button>`
     : `<button class="prow" data-open="${p.id}"><b>${esc(p.name)}</b>${p.private ? lock : ""}<span class="s">${p.open_tasks} ${p.open_tasks === 1 ? "task" : "tasks"} open</span>${p.blocked ? `<span class="chip r">${p.blocked} blocked</span>` : ""}<span class="go2">›</span></button>`;
   const full = route?.id && (route.full || (route.tab && route.tab !== "overview"));   // the sheet is a preview of the overview; any other tab is the full profile
-  main.innerHTML = full ? "" : `<div class="bar2">${seg("pv", [["cards", "Cards"], ["list", "List"]], mode)}<span class="sp"></span><button class="yes" data-connect>+ Connect</button></div>
+  main.innerHTML = full ? "" : `<div class="bar2">${seg("pv", [["cards", "Cards"], ["list", "List"]], mode)}<span class="sp"></span><button class="yes" data-addproject>+ Add project</button><button data-connect>Connect</button></div>
     ${all.length > 8 ? `<p><input id="psearch" type="search" placeholder="Find a project" aria-label="Find a project" value="${esc(psearch ?? "")}" autocomplete="off" style="width:100%"></p>` : ""}
-    <div class="${mode === "cards" ? "pgrid" : "plist"}">${list.map(item).join("") || '<p class="mut">No projects yet. Use + Connect, or add one on the Tasks screen.</p>'}</div>`;
+    <div class="${mode === "cards" ? "pgrid" : "plist"}">${list.map(item).join("") || '<p class="mut">No projects yet. Tap + Add project.</p>'}</div>`;
   if (!full) main.insertAdjacentHTML("beforeend", MANAGE);
+  main.querySelector("[data-addproject]")?.addEventListener("click", addProject);
   const ps = main.querySelector("#psearch");
   if (ps) ps.oninput = () => { psearch = ps.value; const q = psearch.trim().toLowerCase(), rows = q ? all.filter((p) => p.name.toLowerCase().includes(q)) : all; main.querySelector(".pgrid, .plist").innerHTML = rows.map(item).join("") || '<p class="mut">No project matches.</p>'; };
   if (route?.id) {
