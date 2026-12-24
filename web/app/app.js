@@ -12,7 +12,7 @@ const sb = DEMO ? (await import("./demo-data.js")).demoClient() : window.supabas
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"'`]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "`": "&#96;" }[c]));
 const SS = DEMO ? null : await import("./second-step.js");   // the owner's second sign-in step (security keys, authenticator app, emergency key)
-if (SS) SS.init({ sb, esc });
+if (SS) SS.init({ sb, esc, url });
 // One short date style everywhere ("Dec 23"); a plain YYYY-MM-DD day is read at noon so no time zone moves it.
 const dshort = (d) => { const x = typeof d === "string" && /^\d{4}-\d\d-\d\d$/.test(d) ? new Date(d + "T12:00:00") : new Date(d); return isNaN(x) ? "" : x.toLocaleDateString(undefined, { month: "short", day: "numeric" }); };
 const ago = (t) => { if (!t) return "never"; const m = Math.round((Date.now() - new Date(t)) / 60000);
@@ -836,7 +836,7 @@ async function auth() {
     const gate = (fnName) => { $("nav").innerHTML = ""; document.body.classList.add("signedout"); fnName($("main")); return null; };
     if (rq && !(rq.required === false && sessionStorage.getItem("qp_skip_second"))) {
       if (await SS.pendingChallenge()) return gate((el) => SS.drawChallenge(el, { required: rq.required, url, done }));
-      if (rq.required && rq.aal !== "aal2") return gate((el) => SS.drawEnrollAfterRecovery(el, { done }));
+      if (rq.required && rq.aal !== "aal2" && !(await SS.keyCheckMode())) return gate((el) => SS.drawEnrollAfterRecovery(el, { done }));
     }
   }
   if (session) {

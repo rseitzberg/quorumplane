@@ -3,8 +3,10 @@
 // (public.is_owner() needs the second step once it is required). This file is only the screens.
 // Keys are bound to a domain: window.QP.rpId (default: this page's host name) is that domain.
 
-let sb, esc;
-export function init(ctx) { ({ sb, esc } = ctx); }
+import { createCredential, getCredential } from "./webauthn-json.js";
+
+let sb, esc, projectUrl;
+export function init(ctx) { ({ sb, esc } = ctx); projectUrl = ctx.url; }
 
 const rpId = () => window.QP?.rpId || location.hostname;
 const wa = () => ({ rpId: rpId(), rpOrigins: [location.origin] });
@@ -12,7 +14,7 @@ const $ = (id) => document.getElementById(id);
 const say = (el, t, bad) => { if (el) { el.textContent = t; el.className = bad ? "warn" : "mut"; } };
 // Some hosted Supabase projects refuse security keys outright (HTTP 422, "not currently supported"). Say so plainly and stop offering them.
 const refused = (e) => /not currently supported|not supported|webauthn.*(disabled|not enabled)/i.test(e?.message ?? "");
-const NOKEYS = "This Supabase project does not accept security keys, so they cannot be added here. Nothing was changed, and you cannot get locked out by this. Use the authenticator app, or see docs/SECOND_STEP.md for other options.";
+const NOKEYS = "This Supabase project does not accept security-key second steps, so they cannot be added that way. Nothing was changed, and you cannot get locked out by this. You can use our own key check instead, or the authenticator app.";
 const keysOff = () => { try { return sessionStorage.getItem("qp_nokeys") === "1"; } catch { return false; } };
 const markKeysOff = () => { try { sessionStorage.setItem("qp_nokeys", "1"); } catch { /* ignore */ } };
 const nice = (e) => /not allowed|NotAllowed|abort/i.test(e?.message ?? e?.name ?? "") ? "That was cancelled or timed out. Try again and touch the key when it blinks." : (e?.message ?? String(e));
@@ -21,7 +23,11 @@ const nice = (e) => /not allowed|NotAllowed|abort/i.test(e?.message ?? e?.name ?
 export function nudgeAlerts(url) { try { fetch(`${url}/functions/v1/mcp/security-tick`, { method: "POST", mode: "no-cors", keepalive: true }); } catch { /* the 5 minute check does it */ } }
 
 // ---- sign-in: after the password, if the account has a second step ----
+export async function keyCheckMode() { const ks = await kcState(); return !!(ks && ks.mode === "key_check"); }
+
 export async function pendingChallenge() {
+  const ks = await kcState();
+  if (ks && ks.mode === "key_check" && ks.required) return ks.verified ? null : { keycheck: true, state: ks };
   const a = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
   if (a.error || !a.data) return null;
   if (a.data.nextLevel !== "aal2" || a.data.currentLevel === "aal2") return null;
@@ -30,6 +36,7 @@ export async function pendingChallenge() {
 }
 
 export async function drawChallenge(el, { required, url, done }) {
+  const pc = await pendingChallenge(); if (pc?.keycheck) return drawKeyChallenge(el, { url, done });
   const fs = (await pendingChallenge())?.factors ?? [];
   const keys = fs.filter((f) => f.factor_type === "webauthn"), totp = fs.filter((f) => f.factor_type === "totp");
   el.innerHTML = `<div id="signin"><img src="${new URL("icons/icon-192.png", import.meta.url).href}" alt="Quorumplane" width="96" height="96">
@@ -69,6 +76,8 @@ export function drawEnrollAfterRecovery(el, { done }) {
 
 // ---- Settings ----
 export async function drawSettings(main, { reload }) {
+  const ks = await kcState();
+  if (ks && (ks.mode === "key_check" || ks.has_keys || kcChosen())) return drawKeySettings(main, { reload, ks });
   const st = await sb.rpc("owner_second_step_state");
   if (st.error || !st.data) return;   // not the owner (or an older database): no section
   const S = st.data, box = document.createElement("div"); box.id = "ss_box";
@@ -81,7 +90,7 @@ export async function drawSettings(main, { reload }) {
       ${S.required ? `<p><button data-off>Turn off</button></p>` : `<p><button class="yes" data-on ${todo.length ? "disabled" : ""}>Require the second step</button> ${todo.length ? `<span class="mut">First: ${esc(todo.join(", then "))}.</span>` : ""}</p>`}</div>
     <div class="t"><b>Security keys</b><div class="mut">Keys work only on this address (${esc(rpId())}). Add at least two, and keep one somewhere safe.</div>
       ${keys.map((k) => `<p>${esc(k.name || "key")} · ${k.tested ? "tested" : "not tested"} <button data-test="${esc(k.id)}">Test</button> <button data-del="${esc(k.id)}">Remove</button></p>`).join("") || `<p class="mut">None yet.</p>`}
-      ${keysOff() && !keys.length ? `<p class="warn">${esc(NOKEYS)}</p>` : `<p><input id="ss_kname" placeholder="Name for the new key" maxlength="40"> <button data-addkey>Add a security key</button></p>`}</div>
+      ${keysOff() && !keys.length ? `<p class="warn">${esc(NOKEYS)}</p><p><button data-usekc>Use our own key check instead</button></p>` : `<p><input id="ss_kname" placeholder="Name for the new key" maxlength="40"> <button data-addkey>Add a security key</button></p>`}</div>
     <div class="t"><b>Authenticator app (optional)</b>
       ${tot.map((k) => `<p>${esc(k.name || "app")} <button data-del="${esc(k.id)}">Remove</button></p>`).join("")}
       ${tot.length ? "" : `<p><button data-addtotp>Add an authenticator app</button></p><div id="ss_totp"></div>`}</div>
@@ -99,6 +108,7 @@ export async function drawSettings(main, { reload }) {
         const m = await sb.rpc("owner_factor_mark_tested", { p_factor: d.test }); if (m.error) return say(msg, "The test did not count: " + m.error.message, true); reload(); }
       else if (d.del) { if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap again to remove"; return; }
         const r = await sb.auth.mfa.unenroll({ factorId: d.del }); if (r.error) return say(msg, r.error.message, true); reload(); }
+      else if (d.usekc !== undefined) { try { localStorage.setItem("qp_keycheck", "1"); } catch { /* ignore */ } reload(); }
       else if (d.addtotp !== undefined) { const r = await sb.auth.mfa.enroll({ factorType: "totp", friendlyName: "Authenticator app" }); if (r.error) return say(msg, r.error.message, true);
         const q = r.data.totp; $("ss_totp").innerHTML = `<img alt="QR code to scan" width="180" height="180" src="${esc(q.qr_code)}"><p class="mut">Or type this key into the app: <code>${esc(q.secret)}</code></p><input id="ss_tc" inputmode="numeric" placeholder="6-digit code"> <button data-vtotp="${esc(r.data.id)}">Finish</button>`; }
       else if (d.vtotp) { const r = await sb.auth.mfa.challengeAndVerify({ factorId: d.vtotp, code: $("ss_tc").value.trim() }); if (r.error) return say(msg, "That code was not accepted.", true); reload(); }
@@ -110,5 +120,85 @@ export async function drawSettings(main, { reload }) {
       else if (d.on !== undefined) { const r = await sb.rpc("owner_second_step_set_required", { p_on: true }); if (r.error) return say(msg, r.error.message, true); reload(); }
       else if (d.off !== undefined) { const r = await sb.rpc("owner_second_step_set_required", { p_on: false }); if (r.error) return say(msg, r.error.message, true); reload(); }
     } catch (err) { say(msg, nice(err), true); }
+  };
+}
+
+
+// ---- our own key check: password first, then a security key checked by the `key` function (see docs/SECOND_STEP.md) ----
+const kcChosen = () => { try { return localStorage.getItem("qp_keycheck") === "1"; } catch { return false; } };
+async function kcState() { const r = await sb.rpc("owner_keycheck_state"); return r.error ? null : r.data; }
+const kcNice = (e) => /not allowed|NotAllowed|abort/i.test(e?.message ?? e?.name ?? "") ? "That was cancelled or timed out. Try again and touch the key when it blinks." : (e?.message ?? String(e));
+const KC_WORDS = { sign_in_first: "Sign in again.", not_allowed: "Adding a key needs a key sign-in first.", no_keys: "No security key is registered.", not_verified: "That key was not accepted. Check that you entered its PIN and are on the right address.",
+  bad_challenge: "That took too long or was used already. Try again.", unknown_key: "That is not one of your registered keys.", counter: "That key looks like a copy (its counter did not go up).", owner_only: "This is only for the owner." };
+async function kcCall(route, body) {
+  const t = (await sb.auth.getSession()).data.session?.access_token;
+  const r = await fetch(`${projectUrl}/functions/v1/key/${route}`, { method: "POST", headers: { Authorization: `Bearer ${t}`, "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(KC_WORDS[j.error] ?? "The key check refused: " + (j.error ?? r.status));
+  return j;
+}
+async function kcRegister(name) { const o = await kcCall("register-options"); const cred = await createCredential(o.options); return kcCall("register-verify", { challenge_id: o.challenge_id, response: cred, name }); }
+async function kcVerify(only) { const o = await kcCall("verify-options", only ? { only } : {}); const cred = await getCredential(o.options); return kcCall("verify-finish", { challenge_id: o.challenge_id, response: cred }); }
+
+function drawKeyChallenge(el, { url, done }) {
+  el.innerHTML = `<div id="signin"><img src="${new URL("icons/icon-192.png", import.meta.url).href}" alt="Quorumplane" width="96" height="96">
+    <h2>Second step</h2><p class="mut">Your password was accepted. Now hold your security key to the phone (or touch it) and enter its PIN if asked.</p>
+    <button class="yes" data-kc>Use my security key</button>
+    <p class="mut" id="ss_msg" role="status"></p>
+    <details><summary>Lost your keys, or the key check is down? Use the emergency key</summary>
+      <p class="mut">The emergency key signs you in once, without a key. It is then used up: make a new one in Settings and look over your keys.</p>
+      <input id="ss_rk" placeholder="Emergency key" autocomplete="off" autocapitalize="off" spellcheck="false"><button data-rk>Use the emergency key</button></details>
+    <p><button data-out>Sign out</button></p></div>`;
+  const msg = $("ss_msg");
+  el.onclick = async (e) => {
+    const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
+    try {
+      if (d.kc !== undefined) { say(msg, "Touch your key…"); await kcVerify(); done(); }
+      else if (d.rk !== undefined) {
+        const r = await sb.rpc("owner_recovery_use", { p_key: $("ss_rk").value });
+        if (r.error) return say(msg, /locked/.test(r.error.message) ? "Too many wrong tries. Wait an hour, or use the way back in from the Supabase dashboard (docs/SECURITY.md)." : /unavailable/.test(r.error.message) ? "There is no usable emergency key." : r.error.message, true);
+        if (!r.data) return say(msg, "That emergency key is not right.", true);
+        nudgeAlerts(url); try { sessionStorage.setItem("qp_emergency", "1"); } catch { /* ignore */ } done(); }
+      else if (d.out !== undefined) { await sb.auth.signOut({ scope: "local" }); location.reload(); }
+    } catch (err) { say(msg, kcNice(err), true); }
+  };
+}
+
+async function drawKeySettings(main, { reload, ks }) {
+  const box = document.createElement("div"); box.id = "ss_box";
+  const h1 = main.querySelector("h1"); if (h1) h1.after(box); else main.prepend(box);
+  const keys = ks.keys ?? [], used = keys.filter((k) => k.last_used_at), R = ks.recovery ?? {}, site = ks.site ?? {};
+  const todo = [keys.length < 2 || used.length < keys.length ? `add two keys and use each once (${used.length} of ${Math.max(2, keys.length)} used)` : null, !R.exists ? "make an emergency key" : !R.tested ? "test the emergency key" : null, !ks.verified ? "sign in once with a key (Test button)" : null].filter(Boolean);
+  let emergency = ""; try { if (sessionStorage.getItem("qp_emergency") === "1") { emergency = `<p class="warn">The emergency key was just used and is spent. Make a new one below, then look over your keys and remove any you do not recognise.</p>`; sessionStorage.removeItem("qp_emergency"); } } catch { /* ignore */ }
+  box.innerHTML = `<h2>Second step (security keys)</h2>${emergency}
+    <div class="t"><b>${ks.required ? "Required" : "Not required yet"}</b><div class="mut">${ks.required ? "Signing in takes your password and then a security key. Nothing in the app or the database answers to a password alone." : "Your password alone still opens everything. Add two keys and an emergency key, use each once, then turn it on."}</div>
+      ${ks.required ? `<p><button data-off>Turn off</button></p>` : `${keys.length ? `<p class="mut">Tick every key that is yours. A key you do not recognise must be removed first.</p>${keys.map((k) => `<p><label><input type="checkbox" data-own="${esc(k.id)}"> ${esc(k.name || "key")} (added ${esc(String(k.created_at).slice(0, 10))})</label></p>`).join("")}` : ""}<p><button class="yes" data-on disabled>Require password and key</button> ${todo.length ? `<span class="mut">First: ${esc(todo.join(", then "))}.</span>` : ""}</p>`}</div>
+    <div class="t"><b>Security keys</b><div class="mut">Keys work only on this address: ${esc(site.rp_id ?? "?")}. Add at least two and keep one somewhere safe. A key you do not recognise: remove it.</div>
+      ${keys.map((k) => `<p>${esc(k.name || "key")} · added ${esc(String(k.created_at).slice(0, 10))} · ${k.last_used_at ? "used " + esc(String(k.last_used_at).slice(0, 10)) : "not used yet"} <button data-test="${esc(k.credential_id)}">Test</button> <button data-del="${esc(k.id)}">Remove</button></p>`).join("") || `<p class="mut">None yet.</p>`}
+      <p><input id="ss_kname" placeholder="Name for the new key" maxlength="40"> <button data-addkey>Add a security key</button></p></div>
+    ${ks.required ? "" : `<div class="t"><b>Address the keys are tied to</b><div class="mut">Set this before adding keys. The key domain is usually your site's domain (for example example.com), the address is the full web address of this app.</div>
+      <p><input id="ss_rp" value="${esc(site.rp_id ?? "")}" placeholder="example.com"> <input id="ss_or" value="${esc(site.origins ?? "")}" placeholder="https://app.example.com"> <button data-site>Save</button></p></div>`}
+    <div class="t"><b>Emergency key</b><div class="mut">${R.exists ? `${R.tested ? "Tested" : "Not tested"}.` : "None yet."} It is shown once and only a scrambled copy is kept. It signs you in once without a key (if the key check is down or every key is lost), then it is used up.</div>
+      <p><button data-mkrk>${R.exists ? "Replace the emergency key" : "Make an emergency key"}</button></p><div id="ss_rkshow"></div>
+      ${R.exists ? `<p><input id="ss_rktest" placeholder="Type the key to test it" autocomplete="off" autocapitalize="off" spellcheck="false"> <button data-rktest>Test</button></p>` : ""}</div>
+    <p class="mut" id="ss_msg" role="status"></p>`;
+  const msg = $("ss_msg");
+  const owned = () => [...box.querySelectorAll("[data-own]")];
+  const refreshOn = () => { const on = box.querySelector("[data-on]"); if (on) on.disabled = !!todo.length || !owned().length || !owned().every((c) => c.checked); };
+  box.onchange = refreshOn;
+  box.onclick = async (e) => {
+    const b = e.target.closest("button"); if (!b || b.disabled) return; const d = b.dataset;
+    try {
+      if (d.addkey !== undefined) { say(msg, "Touch your key…"); await kcRegister($("ss_kname").value.trim() || "Security key"); reload(); }
+      else if (d.test) { say(msg, "Touch the key you want to test…"); await kcVerify(d.test); reload(); }
+      else if (d.del) { if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap again to remove"; return; }
+        const r = await sb.rpc("owner_key_remove", { p_id: d.del }); if (r.error) return say(msg, /last_key/.test(r.error.message) ? "You cannot remove the last key while the second step is required." : r.error.message, true); reload(); }
+      else if (d.site !== undefined) { const r = await sb.rpc("owner_keycheck_set_site", { p_rp: $("ss_rp").value.trim(), p_origins: $("ss_or").value.trim() }); if (r.error) return say(msg, "That address was not accepted.", true); reload(); }
+      else if (d.mkrk !== undefined) { const r = await sb.rpc("owner_recovery_regenerate"); if (r.error) return say(msg, r.error.message, true);
+        $("ss_rkshow").innerHTML = `<div class="t"><b>Your emergency key. It is shown once.</b><p><code style="word-break:break-all">${esc(r.data)}</code></p><p class="mut">Save it now in your password manager, and print or write it down for a safe place. Then reload this page and test it.</p></div>`; }
+      else if (d.rktest !== undefined) { const r = await sb.rpc("owner_recovery_test", { p_key: $("ss_rktest").value }); if (r.error) return say(msg, /locked/.test(r.error.message) ? "Locked for an hour after wrong tries." : r.error.message, true); if (!r.data) return say(msg, "That is not the emergency key.", true); reload(); }
+      else if (d.on !== undefined) { const r = await sb.rpc("owner_keycheck_set_required", { p_on: true, p_keys: owned().map((c) => c.dataset.own) }); if (r.error) return say(msg, /confirm_keys/.test(r.error.message) ? "The keys ticked are not exactly the keys on the account. Reload and try again." : r.error.message, true); reload(); }
+      else if (d.off !== undefined) { const r = await sb.rpc("owner_keycheck_set_required", { p_on: false }); if (r.error) return say(msg, r.error.message, true); reload(); }
+    } catch (err) { say(msg, kcNice(err), true); }
   };
 }
