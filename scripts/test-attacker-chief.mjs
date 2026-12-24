@@ -51,6 +51,10 @@ check(!(await call(A, "propose_rule", { key: "general", rule_number: 4, body: "K
 check((await call(A, "propose_rule", { key: "general", rule_number: 77, body: "Made up rule number.", reason: "Not there" })).err, "a rule number that does not exist is refused");
 check((await call(A, "propose_rule", { key: "role:worker", rule_number: 1, body: "Another role's rule.", reason: "Not allowed" })).err, "a rule number only works on the general rules");
 
+// a project bot with one project leaves project_id out: the task goes to its project; another project is refused with an explanation
+{ const r = await call(B, "create_task", { title: `lane default ${R}` }); check(!r.err && sql(`select project_id = '${PB}' from public.tasks where id = '${r.data?.task}'`) === "t", "a one-project bot's task without project_id lands in its own project");
+  const o = await call(B, "create_task", { title: `other project ${R}`, project_id: PA }); check(o.err && /your own project only/.test(o.text), "a task for another project is refused with a plain explanation: " + o.text.slice(0, 70)); }
+
 // ---- 2. as: reaching other projects, other connections or the chief
 for (const who of [NC, NB, "owner", "ak-chief", `${NC} `, "' or 1=1 --"]) {
   const r = await call(A, "chief_answer", { as: who, task_id: T1, answer: "ok", basis: "because I said so" }); check(r.err, `as "${who.slice(0, 20)}" does not make a worker the chief`);
