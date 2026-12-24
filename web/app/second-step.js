@@ -125,7 +125,9 @@ export async function drawSettings(main, { reload }) {
 
 
 // ---- our own key check: password first, then a security key checked by the `key` function (see docs/SECOND_STEP.md) ----
-const kcChosen = () => { try { return localStorage.getItem("qp_keycheck") === "1"; } catch { return false; } };
+// Hosted Supabase (*.supabase.co) refuses security-key second steps, so there our own key check is the way from the start; a local or self-hosted stack that accepts them keeps the older screen unless the owner picks ours.
+const hostedRefuses = () => /^https:\/\/[a-z0-9]+\.supabase\.co/.test(projectUrl ?? "") && !/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+const kcChosen = () => { try { return hostedRefuses() || localStorage.getItem("qp_keycheck") === "1"; } catch { return hostedRefuses(); } };
 async function kcState() { const r = await sb.rpc("owner_keycheck_state"); return r.error ? null : r.data; }
 const kcNice = (e) => /not allowed|NotAllowed|abort/i.test(e?.message ?? e?.name ?? "") ? "That was cancelled or timed out. Try again and touch the key when it blinks." : (e?.message ?? String(e));
 const KC_WORDS = { sign_in_first: "Sign in again.", not_allowed: "Adding a key needs a key sign-in first.", no_keys: "No security key is registered.", not_verified: "That key was not accepted. Check that you entered its PIN and are on the right address.",

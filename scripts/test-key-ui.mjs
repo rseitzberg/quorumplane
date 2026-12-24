@@ -1,6 +1,7 @@
 // The security-key second step (our own key check) through the real screens (Settings, sign-in, emergency key), with virtual security keys.
 // Local stack with passkeys on (see test-passkey-gate.mjs), run after `supabase db reset`:
 //   API_URL=... PUBLISHABLE_KEY=... SECRET_KEY=... node scripts/test-passkey-ui.mjs
+import { serveProjects } from "./test-projects.mjs";
 import { chromium, devices } from "playwright";
 import http from "node:http";
 import fs from "node:fs";
@@ -15,7 +16,7 @@ const check = (name, ok, extra = "") => { console.log(`${ok ? "ok  " : "FAIL"} $
 const sk = { apikey: SK, Authorization: `Bearer ${SK}`, "Content-Type": "application/json" };
 const sql = (q) => execSync(`docker exec -i supabase_db_quorumplane psql -U postgres -d postgres -tAc ${JSON.stringify(q)}`, { encoding: "utf8" }).trim();
 const root = path.resolve("web");
-const server = http.createServer((q, s) => { let f = path.join(root, decodeURIComponent(q.url.split("?")[0])); if (f.endsWith("/")) f += "index.html";
+const server = http.createServer((q, s) => { if (serveProjects(q, s)) return; let f = path.join(root, decodeURIComponent(q.url.split("?")[0])); if (f.endsWith("/")) f += "index.html";
   fs.readFile(f, (e, d) => { if (e) { s.writeHead(404); return s.end(); } s.writeHead(200, { "Content-Type": { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".json": "application/json", ".png": "image/png" }[path.extname(f)] ?? "application/octet-stream" }); s.end(d); }); }).listen(8099);
 const BASE = "http://localhost:8099/app/index.html";
 const email = `owner${Date.now()}@example.test`, password = "test-pass-12345";
