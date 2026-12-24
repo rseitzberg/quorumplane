@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Security key test</title>
+<style>
+  body { font: 17px/1.45 -apple-system, system-ui, sans-serif; max-width: 34rem; margin: 0 auto; padding: 1rem; color: #1b1f24; background: #fff; }
+  @media (prefers-color-scheme: dark) { body { color: #e8ebef; background: #14171a; } button { background: #2b3a55; color: #fff; } }
+  button { font: inherit; padding: .7rem 1rem; margin: .3rem 0; border: 0; border-radius: .6rem; background: #1f4e9c; color: #fff; width: 100%; }
+  button:disabled { opacity: .45; }
+  .mut { color: #667; font-size: .92rem; } li { margin: .3rem 0; } .ok::marker { content: "✓ "; color: #1a7f37; } .bad::marker { content: "✗ "; color: #c62828; } .info::marker { content: "• "; }
+  pre { white-space: pre-wrap; background: rgba(128,128,128,.15); padding: .7rem; border-radius: .5rem; font-size: .9rem; }
+</style>
+</head>
+<body>
+<h1>Security key test</h1>
+<p class="mut">Checks that a security key (for example a YubiKey on NFC) works with this phone and browser. It has no sign-in, stores nothing and sends nothing anywhere: everything is checked inside this page, and a reload forgets it all. Do not use it for anything else.</p>
+<p class="mut" id="where"></p>
+<ol>
+  <li><b>Register the key.</b> Tap, hold the key to the top of the phone, enter its PIN if asked.</li>
+  <li><b>Check the key.</b> Tap again; the page checks the key's answer itself.</li>
+</ol>
+<button id="reg">1. Register my key</button>
+<button id="chk" disabled>2. Check my key</button>
+<ul id="out"></ul>
+<p class="mut">When you are done, copy this and send it back:</p>
+<pre id="sum">No result yet.</pre>
+<script src="keytest.js"></script>
+</body>
+</html>
