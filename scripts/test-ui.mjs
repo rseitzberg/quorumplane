@@ -527,11 +527,44 @@ if (!OLD_DB) { const p = await open(devices["iPhone 13"], "#lists");   // lists:
   await p.goto(BASE + "#today"); await p.waitForTimeout(1200); await p.tap("#menuB"); await p.waitForTimeout(300);
   check("open lists are not nested in the menu and the menu has no numbers", (await p.locator("#nav .nav-sub").count()) === 0 && !/\d/.test(await p.locator("#nav").innerText()), (await p.locator("#nav").innerText()).replace(/\n/g, "|"));
   const navTxt = await p.locator("#nav").innerText(), iInbox = navTxt.indexOf("Inbox"), iLists = navTxt.indexOf("Lists"), iTasks = navTxt.indexOf("Tasks");
-  check("the menu lists Inbox, then Lists, then Tasks", iInbox > 0 && iInbox < iLists && iLists < iTasks, navTxt.replace(/\n/g, "|"));
-  check("an unfinished list and unsorted Inbox items do not put a dot on Lists, Tasks or Inbox", (await p.locator('#nav .nav[data-v="lists"] .adot, #nav .nav[data-inbox] .adot').count()) === 0);
+  check("the menu lists Inbox, then Tasks, then Lists", iInbox > 0 && iInbox < iTasks && iTasks < iLists, navTxt.replace(/\n/g, "|"));
+  check("an unfinished list and unsorted Inbox items do not put a dot on Lists, Tasks or Inbox", (await p.locator('#nav .nav[data-v="lists"] .adot, #nav .nav[data-v="inbox"] .adot').count()) === 0);
   if (SHOTS) await p.screenshot({ path: path.join(SHOTS, "menu-dots.png") });
-  await p.goto(BASE + "#today"); await p.waitForTimeout(1200); if ((await p.locator("#menuB").getAttribute("aria-expanded")) !== "true") { await p.tap("#menuB"); await p.waitForTimeout(300); } await p.tap("#nav [data-inbox]"); await p.waitForSelector('[data-gkey="inbox"]');
-  check("the Inbox line in the menu opens Tasks at the Inbox group", /#tasks/.test(p.url()) && await p.locator('[data-gkey="inbox"]').isVisible());
+  await p.goto(BASE + "#today"); await p.waitForTimeout(1200); if ((await p.locator("#menuB").getAttribute("aria-expanded")) !== "true") { await p.tap("#menuB"); await p.waitForTimeout(300); } await p.tap('#nav [data-v="inbox"]'); await p.waitForSelector("#iadd");
+  const dname = "lst";   // a tag for the rows this block creates
+  check("the Inbox line in the menu opens the Inbox page, which has only an add box and unsorted ideas", /#inbox/.test(p.url()) && (await p.locator(".grp, [data-fold]").count()) === 0 && (await p.locator("#iadd").isVisible()));
+  { const it = await p.locator("main").innerText(); check("the Inbox page leaves out requests from bots", !/Needs you:/.test(it) && !/asked by a bot/.test(it), it.slice(0, 160)); }
+  await p.fill("#iadd", `Idea alpha ${dname}`); await p.press("#iadd", "Enter"); await p.waitForSelector(`#ilist .tk:has-text("Idea alpha ${dname}")`);
+  check("adding an idea with Enter shows it at once, empties the box and keeps it ready", (await p.inputValue("#iadd")) === "" && (await p.evaluate(() => document.activeElement?.id)) === "iadd");
+  await p.evaluate((txt) => { const i = document.getElementById("iadd"); const dt = new DataTransfer(); dt.setData("text", txt); i.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true })); }, `- Idea beta ${dname}\n2) Idea gamma ${dname}\n`);
+  await p.waitForSelector(`#ilist .tk:has-text("Idea gamma ${dname}")`);
+  { const rows = await db("tasks", `title=like.Idea*${dname}&select=title,status,project_id,private,level`);
+    check("pasted lines become separate ideas in the Inbox (bullets and numbers removed)", rows.length === 3 && rows.every((r) => r.status === "inbox" && !r.project_id && !r.private && r.level === "personal") && rows.some((r) => r.title === `Idea beta ${dname}`), JSON.stringify(rows)); }
+  await shot(p, "inbox-page");
+  await p.locator(`#ilist .tk:has-text("Idea alpha ${dname}") [data-check]`).tap(); await p.waitForTimeout(600);
+  check("ticking an idea takes it out of the Inbox", (await p.locator(`#ilist .tk:has-text("Idea alpha ${dname}")`).count()) === 0);
+  await p.goto(BASE + "#tasks"); await p.reload(); await p.waitForTimeout(1500);
+  check("Tasks still has its Inbox group with the other ideas", (await p.locator('[data-gkey="inbox"]').innerText()).includes(`Idea beta ${dname}`));
+  // ---- adding a project from Projects, then the connect step ----
+  { const nm = `Home - Garden ${dname}`, pv = `Home - Secret ${dname}`, tokn = (await (await fetch(`${API}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: PK, "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) })).json()).access_token;
+    await p.goto(BASE + "#projects"); await p.reload(); await p.waitForSelector("[data-addproject]");
+    await p.tap("[data-addproject]"); await p.fill("#ap_name", nm); await shot(p, "add-project"); await p.selectOption("#ap_state", "parked"); await p.tap("#ap_go"); await p.waitForSelector("[data-cp=long]");
+    const pj = await db("projects", `name=eq.${encodeURIComponent(nm)}&select=id,state,private`);
+    check("Add project creates the project in the chosen state, not private", pj.length === 1 && pj[0].state === "parked" && pj[0].private === false, JSON.stringify(pj));
+    await shot(p, "connect-step");
+    const st = await p.locator(".sheet").last().innerText();
+    check("the connect step shows the project's name, the setup text and the approval step", st.includes(nm) && (await p.locator("[data-cp=name]").count()) === 1 && /Approvals/.test(st) && /exactly/.test(st), st.slice(0, 200));
+    { const shown = (await p.locator("[data-cpre=long]").textContent()).trim(), file = (await fetch(BASE.replace("index.html", "connect-text.txt")).then((r) => r.text())).trim();
+      check("the connect step's setup text is the permanent one, unchanged by the project", shown === file && shown.length > 500, `${shown.length} vs ${file.length}`); }
+    const cb = (await db("bots", "parent_bot=is.null&select=id&limit=1"))[0];
+    await rest("join_requests", "POST", { connection_id: cb.id, project_name: nm, norm_name: nm.toLowerCase(), bot_name: `garden-${dname}`, purpose: "test", brief: "A brief" });
+    const jr = await (await fetch(`${API}/rest/v1/rpc/owner_join_requests`, { method: "POST", headers: { apikey: PK, Authorization: `Bearer ${tokn}`, "Content-Type": "application/json" }, body: "{}" })).json();
+    check("a project that asks to join under the same name is matched to the project already made", (jr.find((x) => x.project_name === nm) ?? {}).match_project_id === pj[0].id, JSON.stringify(jr.map((x) => [x.project_name, x.match_project_id])));
+    await p.locator(".sheet").last().locator("[data-close]").last().tap(); await p.waitForTimeout(400);
+    await p.tap("[data-addproject]"); await p.fill("#ap_name", pv); await p.check("#ap_priv"); await p.tap("#ap_go"); await p.waitForTimeout(1200);
+    const pr = await db("projects", `name=eq.${encodeURIComponent(pv)}&select=private`);
+    check("a private project gets no connect step", pr.length === 1 && pr[0].private === true && (await p.locator("[data-cp]").count()) === 0 && /nothing to connect/.test(await p.locator(".sheet").last().innerText()));
+    await p.locator(".sheet").last().locator("[data-close]").last().tap(); }
   { const [od] = await rest("tasks", "POST", [{ title: "Overdue dot test", kind: "task", level: "personal", status: "next", owner: "robert", due: "2020-01-01", needs_human: false }]);   // an overdue task of Robert's puts a dot on Today and Tasks, and clears when it is done
     const dots = async () => { await p.goto(BASE + "#bots"); await p.waitForTimeout(1500); return p.evaluate(() => ({ today: !!document.querySelector('#nav .nav[data-v="today"] .adot'), tasks: !!document.querySelector('#nav .nav[data-v="tasks"] .adot'), btn: !!document.querySelector("#menuB .adot"), label: document.querySelector('#nav .nav[data-v="tasks"] .adot')?.getAttribute("aria-label") })); };
     const d1 = await dots();
