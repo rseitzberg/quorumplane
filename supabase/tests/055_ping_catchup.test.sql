@@ -1,6 +1,7 @@
 -- The catch-up count for pings to the chief of staff: questions for the owner and work in review that arrived after the last ping
 -- of that kind (made-up data).
 begin;
+delete from public.notify_state;
 select plan(8);
 insert into public.projects (id, name, state, private) values ('dddddddd-0000-4000-8000-0000000000e1', 'pc-proj', 'focus', false), ('dddddddd-0000-4000-8000-0000000000e2', 'pc-private', 'focus', true);
 insert into public.tasks (id, title, project_id, status, level, needs_human, owner, kind, created_at) values

@@ -225,6 +225,19 @@ function botReqs(reqs, srcT, pjn) {
   const body = Object.entries(groups).map(([bot, ts]) => ts.length === 1 ? row(ts[0]) : `<div class="grp2"><button class="bar" data-qfold aria-expanded="false"><span style="flex:1"><b>${bot ? who(bot) : "A bot"}</b><small class="ask">needs ${ts.length} things from you</small></span><span class="chev" aria-hidden="true">▸</span></button><div class="sub" hidden>${ts.map(row).join("")}</div></div>`).join("");
   return heading("r", FLAG, "Bots need you", reqs.length, "approvals") + body;
 }
+// What the chief of staff answered or passed on for you in the last week. Its answers are marked as its own, never yours; Correct tells the bot.
+function chiefAnswers(list) {
+  const rows = (list ?? []).slice(0, 5);
+  if (!rows.length) return "";
+  const first = (t) => String(t.question ?? "").split("\n")[0].trim().slice(0, 90) || "A question";
+  const body = rows.map((t) => {
+    const key = "ca" + t.id, st = t.state === "answered" ? "Answered by your chief of staff" : t.state === "corrected" ? "Answered by your chief of staff, corrected by you" : "Passed on to you";
+    INFO[key] = { title: first(t), html: `<p class="mut">${esc(st)} · ${ago(t.at)}${t.asked_by ? " · asked by " + who(t.asked_by) : ""}</p><div class="pre">${esc(t.question ?? "")}</div>${t.state === "passed" ? `<p><b>Summary from your chief of staff:</b> ${esc(t.basis ?? "")}</p>` : `<p><b>Answer:</b> ${esc(t.answer ?? "")}</p><p class="mut">Based on: ${esc(t.basis ?? "")}</p>`}${t.state === "answered" ? '<label class="mut">If that is wrong, say what is right<textarea id="sh_a" rows="3" maxlength="2000"></textarea></label>' : ""}`,
+      acts: t.state === "answered" ? `<div class="acts"><button class="yes" data-act="c-fix" data-id="${esc(t.id)}" data-needs="sh_a" disabled aria-disabled="true">Correct it</button></div>` : "" };
+    return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(first(t))}</b><small>${esc(st)} · ${ago(t.at)}</small></button>${infoBtn(key)}</div>`;
+  }).join("");
+  return `<div class="t"><b>Your chief of staff answered</b><div class="mut">Plain questions it settled or passed on, this week.</div>${body}</div>`;
+}
 function taskRow(t, pjn) {
   const key = "t" + t.id;
   const meta = [esc(pjn?.[t.project_id] ?? "Inbox"), t.due ? V.fmtDue(t.due) : "", t.minutes ? `${t.minutes} min` : "", esc(t.place), t.energy ? `${esc(t.energy)} energy` : "", t.needs_human ? "asked by a bot" : ""].filter(Boolean).join(" · ");
@@ -265,6 +278,7 @@ async function sheetAct(btn) {
     r = await sb.rpc("owner_decide_proposal", note ? { p_id: id, p_approve: kind === "p-yes", p_note: note } : { p_id: id, p_approve: kind === "p-yes" });
   }
   else if (kind.startsWith("r-")) r = await sb.rpc("owner_review_task", { p_id: id, p_decision: kind === "r-yes" ? "approve" : "send_back", p_comment: c || null });
+  else if (kind === "c-fix") { const ans = document.getElementById("sh_a")?.value.trim(); if (!ans) return; r = await sb.rpc("owner_correct_chief_answer", { p_id: id, p_answer: ans }); }
   else if (kind === "t-done0") r = await sb.rpc("owner_complete_task", { p_id: id });
   else if (kind === "t-done") {
     const ans = document.getElementById("sh_a")?.value.trim();
@@ -315,6 +329,7 @@ async function drawView() {
     const pjn = Object.fromEntries((pj.data ?? []).map((x) => [x.id, x.name]));
     const section = (cls, ic, title, items, go, rowFn) => `${heading(cls, ic, title, items.length, go)}${items.slice(0, 3).map(rowFn).join("")}${items.length > 3 ? `<button class="more" data-go="${go}">See all ${items.length} ›</button>` : ""}`;
     const rnotes = await loadNotes(rvs.map((t) => t.id));
+    let caList = []; if (owner && !DEMO) { try { const ca = await sb.rpc("owner_chief_answers", { p_days: 7 }); if (!ca.error && Array.isArray(ca.data)) caList = ca.data; } catch { /* older database: no card */ } }
     const brief = (br.data ?? [])[0];
     // First run: an empty project gets three steps with ticks instead of a bare "nothing here".
     let firstRun = "";
@@ -333,6 +348,7 @@ async function drawView() {
       ${(() => { const al = ua.error ? [] : (ua.data ?? []).slice().sort((a, b) => (b.level === "block") - (a.level === "block")); return al.length ? `${heading("r", "⛔", "Bots needing attention", al.length, "bots")}${al.map((x) => `<div class="row2"><button class="rt" data-goto="bots/${esc(x.bot_id)}/usage"><b>${esc(x.display_name || x.name)}${x.level === "block" ? " is blocked" : ""}</b><small>${esc(x.text)} · ${ago(x.since)}</small></button></div>`).join("")}` : ""; })()}
       ${section("r", "⚑", "Decide", dec, "approvals", decRow)}
       ${botReqs(reqs, srcT, pjn)}
+      ${owner && !DEMO ? chiefAnswers(caList) : ""}
       ${section("a", "▣", "In review", rvs, "approvals", (t) => reviewRow({ ...t, notes: rnotes[t.id] }, pjn))}
       ${section("b", "✓", "Your tasks", mine, "tasks", (t) => taskRow(t, pjn))}${mine.length ? "" : '<p class="mut quiet">Nothing is due today.</p>'}
       ${pushOk ? `<p><button id="push">Turn on phone notifications</button> <span class="mut" id="pushmsg"></span></p>` : ""}`;
