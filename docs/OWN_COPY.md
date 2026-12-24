@@ -5,7 +5,7 @@ and the rules server your bots connect to. No demo data and no backups to start 
 
 **Status.** Steps 4 and 5 and the safety checks were run word for word on a local Supabase stack on 2026-12-23 (the login
 made through the local auth API instead of the dashboard): the owner script refuses the placeholder address and a
-second run, and a logged-out request returns `[]`. Not yet run on a fresh hosted project by anyone but the maintainer's own
+second run, and a logged-out request returns `[]`. Re-run on 2026-12-24 against the current migrations (a fresh local stack; the local stack also loads `supabase/seed.sql`, which a hosted `db push` does not, so a real new owner sees empty screens while the local one sees two demo projects): placeholder email refused, owner made, second run refused, logged-out request `[]`, the new owner can read the board, the rules server answers 401 without a token. Local Supabase allows sign-ups by default, so the "turn sign-ups off" step 4 matters on the hosted project: a test sign-up succeeded locally. Not yet run on a fresh hosted project by anyone but the maintainer's own
 (no stranger has followed it end to end; if you do, please say what broke). The steps that can only be checked on a real hosted
 project are: creating the project and login in the dashboard (1, 4), `link`, `db push --remote` and `functions deploy` (2, 3),
 and everything in step 6 (fork, Pages, the `personal` environment, the sign-in workflow).
