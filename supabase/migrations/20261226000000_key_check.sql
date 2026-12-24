@@ -37,6 +37,7 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function public._keycheck_mode() from public, anon, authenticated;
 create function public._jwt_session() returns uuid language sql stable as $$ select nullif(auth.jwt() ->> 'session_id', '')::uuid $$;
+revoke all on function public._jwt_session() from public, anon, authenticated;
 
 create function public._session_verified(p_user uuid, p_session uuid) returns boolean
 language sql stable security definer set search_path = '' as $$

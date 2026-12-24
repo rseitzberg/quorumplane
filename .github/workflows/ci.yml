@@ -130,7 +130,7 @@ jobs:
           npx playwright install --with-deps chromium
 
       - name: Start local Supabase (database, sign-in, data API)
-        run: supabase start -x realtime,storage-api,imgproxy,mailpit,studio,logflare,vector,supavisor,postgres-meta,edge-runtime
+        run: supabase start -x realtime,storage-api,imgproxy,mailpit,studio,logflare,vector,supavisor,postgres-meta
 
       - name: Current database
         run: |
