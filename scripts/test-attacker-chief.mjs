@@ -132,5 +132,5 @@ check(seen.length === 0, `logged out on a personal deployment, no table shows a 
 
 // ---- cleanup
 for (const kv of (oldCaps || "").split(",")) { const [k, v] = kv.split("="); sql(`update public.deployment_settings set value = '${v}' where key = '${k}'`); }
-sql(`update public.bots set paused = false where id in (select id from public._atk_paused); update public.bots set paused = true where name in ('${NA}','${NB}','${NC}');`);
+sql(`update public.bots set paused = true where name in ('${NA}','${NB}','${NC}'); update public.bots set paused = false where id in (select id from public._atk_paused);`);
 console.log(bad === 0 ? "PASS" : `FAIL (${bad})`); process.exit(bad === 0 ? 0 : 1);
