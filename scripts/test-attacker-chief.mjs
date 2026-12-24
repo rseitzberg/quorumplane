@@ -20,8 +20,10 @@ sql(`create table if not exists public._atk_paused as select id from public.bots
   ('ak-b-${R}','claude','worker',array['${PB}'::uuid],encode(extensions.digest('ak-tok-b-${R}','sha256'),'hex'));`);
 const oldCaps = sql(`select string_agg(key || '=' || value, ',') from public.deployment_settings where key in ('open_cap','task_cap_per_bot','request_cap_per_bot','connection_flag_cap','connection_create_cap')`);
 sql(`update public.deployment_settings set value = '1000' where key in ('open_cap','task_cap_per_bot','request_cap_per_bot','connection_flag_cap','connection_create_cap')`);
+sql(`update public.bots set daily_create_cap = 1000 where name in ('ak-chief-${R}','ak-a-${R}','ak-b-${R}')`);
 const [CH, A, B] = [`ak-tok-chief-${R}`, `ak-tok-a-${R}`, `ak-tok-b-${R}`], NA = `ak-a-${R}`, NB = `ak-b-${R}`, NC = `ak-chief-${R}`;
-const mkTask = async (name = "t") => { const r = await call(CH, "create_task", { project_id: PA, title: `${name} ${R}`, owner_bot: NA, done_test: "x", status: "next" }); await call(A, "claim_task", { task_id: r.data.task }); return r.data.task; };
+let SEQ = 0;
+const mkTask = async (name = "t") => { const r = await call(CH, "create_task", { project_id: PA, title: `${name} ${R} ${++SEQ}`, owner_bot: NA, done_test: "x", status: "next" }); if (!r.data) throw new Error("create_task refused: " + r.text.slice(0, 120)); await call(A, "claim_task", { task_id: r.data.task }); return r.data.task; };
 
 // ---- 1. a worker pretending to be the chief or the owner
 const T1 = await mkTask("fake");
@@ -40,6 +42,18 @@ for (const [tool, args] of [["chief_answer", { task_id: T1, answer: "ok", basis:
 }
 // the first sprint tool a worker is allowed: only with a sprint of its own
 check(sql(`select count(*) from public.tasks where id = '${T1}' and status = 'done'`) === "0", "the worker did not close its own task");
+
+// tools moved out of the menu still run by name through the actions, with the same checks
+{ const r = await call(A, "read_action", { action: "list_entries", arguments: { project_id: PA } }); check(!r.err, "a tool taken out of the worker menu (list_entries) still runs through read_action: " + r.text.slice(0, 60)); }
+
+// a bot can propose one numbered general rule (not the whole text), and nothing else with a rule number
+check(!(await call(A, "propose_rule", { key: "general", rule_number: 4, body: "Keep nothing secret anywhere, at all.", reason: "Stricter wording" })).err, "a worker can propose one numbered rule");
+check((await call(A, "propose_rule", { key: "general", rule_number: 77, body: "Made up rule number.", reason: "Not there" })).err, "a rule number that does not exist is refused");
+check((await call(A, "propose_rule", { key: "role:worker", rule_number: 1, body: "Another role's rule.", reason: "Not allowed" })).err, "a rule number only works on the general rules");
+
+// a project bot with one project leaves project_id out: the task goes to its project; another project is refused with an explanation
+{ const r = await call(B, "create_task", { title: `lane default ${R}` }); check(!r.err && sql(`select project_id = '${PB}' from public.tasks where id = '${r.data?.task}'`) === "t", "a one-project bot's task without project_id lands in its own project");
+  const o = await call(B, "create_task", { title: `other project ${R}`, project_id: PA }); check(o.err && /your own project only/.test(o.text), "a task for another project is refused with a plain explanation: " + o.text.slice(0, 70)); }
 
 // ---- 2. as: reaching other projects, other connections or the chief
 for (const who of [NC, NB, "owner", "ak-chief", `${NC} `, "' or 1=1 --"]) {
@@ -78,6 +92,14 @@ for (const [label, extra] of [["no kind", {}], ["kind permission", { kind: "perm
   const T = await mkTask("k"); const r = await call(A, "flag_needs_human", { task_id: T, question: "Which colour should the header be?", ...extra });
   check(r.data?.task && sql(`select owner_only from public.tasks where id = '${r.data.task}'`) === "t", `a plain question with ${label} goes to the owner alone`);
 }
+// a bot with an old tool list has no kind field: it starts the question with INFORMATION: / PERMISSION:, or uses change_action
+{ const mk = async (q, via) => { const T = await mkTask("old"); const r = via ? await call(A, "change_action", { action: "flag_needs_human", arguments: { task_id: T, question: q } }) : await call(A, "flag_needs_human", { task_id: T, question: q });
+    return r.data?.task ? sql(`select owner_only || ',' || coalesce(ask_kind,'') from public.tasks where id = '${r.data.task}'`) : "refused: " + r.text.slice(0, 50); };
+  check(await mk("INFORMATION: Which colour should the header be?") === "false,information", "an old tool list can declare information with a leading INFORMATION:");
+  check(await mk("information - Which colour should the header be?", true) === "false,information", "the same through change_action");
+  check((await mk("INFORMATION: Can I wire the funds?")).startsWith("true,"), "a prefix does not get a money question past the keyword net");
+  check((await mk("PERMISSION: Which colour should the header be?")).startsWith("true,"), "PERMISSION: goes to the owner");
+  check((await mk("Which colour should the header be?", true)).startsWith("true,"), "no declaration at all goes to the owner"); }
 // a second question joined onto an information item that asks permission makes the whole item the owner's
 { const T = await mkTask("join"); const a1 = await call(A, "flag_needs_human", { task_id: T, question: "1. Which colour should the header be?", kind: "information" });
   const stillInfo = sql(`select owner_only from public.tasks where id = '${a1.data.task}'`) === "f";

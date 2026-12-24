@@ -215,7 +215,7 @@ function lineDiff(a, b) {
 }
 // Only the changed lines, with one unchanged line either side; the rest folds into "N unchanged lines".
 function ruleDiffHtml(q) {
-  const d = lineDiff(q.part != null ? q.current_part : q.current_body, q.body), keep = d.map((x, i) => x[0] !== " " || (d[i - 1] && d[i - 1][0] !== " ") || (d[i + 1] && d[i + 1][0] !== " "));
+  const d = lineDiff(q.part === 0 ? "" : q.part != null ? q.current_part : q.current_body, q.body), keep = d.map((x, i) => x[0] !== " " || (d[i - 1] && d[i - 1][0] !== " ") || (d[i + 1] && d[i + 1][0] !== " "));
   if (!d.some((x) => x[0] !== " ")) return '<p class="mut">The proposed text is the same as the current rule.</p>';
   let html = "", skipped = 0; const flush = () => { if (skipped) html += `<div class="df ctx mut">… ${skipped} unchanged line${skipped === 1 ? "" : "s"}</div>`; skipped = 0; };
   d.forEach(([k, t], i) => { if (!keep[i]) { skipped++; return; } flush();
@@ -223,8 +223,8 @@ function ruleDiffHtml(q) {
   flush();
   return `<div class="rdiff" role="group" aria-label="What changes compared with the current rule">${html}</div>`;
 }
-const ruleWarn = (q) => q.base_version != null && q.current_version != null && q.current_version !== q.base_version
-  ? `<p class="warnbox" role="status"><b>The rule has changed since this was proposed.</b> It was written against version ${q.base_version}; the rule is now version ${q.current_version}. Read the changes before approving.</p>` : "";
+const ruleWarn = (q) => q.part === 0 ? '<p class="mut">This only adds a paragraph after the current text; your own text is kept.</p>' : q.part != null ? "" : q.base_version != null && q.current_version != null && q.current_version !== q.base_version
+  ? `<p class="warnbox" role="status"><b>The rule has changed since this was proposed.</b> It was written against version ${q.base_version}; the rule is now version ${q.current_version}. Read the changes before approving. Approving it unchanged is refused, because it would replace the newer rules with older text.</p>` : "";
 let RULE_DOCS = [];
 async function loadRuleChanges() {
   try { const r = await sb.rpc("owner_rules"); if (r.error || !r.data) return []; RULE_DOCS = r.data.docs ?? []; return r.data.proposals ?? []; } catch { return []; }
@@ -235,7 +235,7 @@ function ruleRow(q) {
     <p><b>Why:</b> ${esc(q.reason || "(no reason given)")}</p><h3 class="mut">What changes</h3>${ruleDiffHtml(q)}
     <label class="mut">Proposed text (you can edit it before approving)<textarea id="sh_rb" rows="10" style="width:100%">${esc(q.body)}</textarea></label>`,
     acts: `<div class="acts"><button data-act="rc-no" data-id="${esc(q.id)}">Reject</button><button class="yes" data-act="rc-yes" data-id="${esc(q.id)}">Approve</button></div>` };
-  return `<div class="row2 rc"><button class="rt" data-info="${key}"><b>Rule change: ${esc(name)}</b><small><span class="rtag">Rule change</span> ${who(q.bot)} · ${ago(q.created_at)}${q.current_version !== q.base_version ? " · the rule changed since" : ""}</small></button>${infoBtn(key)}</div>`;
+  return `<div class="row2 rc"><button class="rt" data-info="${key}"><b>Rule change: ${esc(name)}</b><small><span class="rtag">Rule change</span> ${who(q.bot)} · ${ago(q.created_at)}${q.part == null && q.current_version !== q.base_version ? " · the rule changed since" : ""}</small></button>${infoBtn(key)}</div>`;
 }
 const JOINS = {};
 function joinRow(q, bl, pjs) {

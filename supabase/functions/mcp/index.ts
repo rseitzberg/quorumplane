@@ -118,6 +118,9 @@ async function usageTick(): Promise<Response> {
     // tasks still unsorted an hour later: one reminder to the chief; after a day one quiet item for the owner (no phone alert)
     const sr = await rpc("sort_reminders", { p_remind_minutes: 60, p_escalate_hours: 24 });
     if (sr.ok && Number((sr.data as Json | null)?.remind ?? 0) > 0 && await pingChief({ kind: "tasks", count: Number((sr.data as Json).remind), title: "Still waiting to be sorted" }, "grok-tasks-remind", 0)) sent++;
+    // still unsorted after that: the chief hears again every 6 hours (a chief that was down or not yet set up)
+    const rp = await rpc("tasks_repeat", { p_hours: 6 });
+    if (rp.ok && Number(rp.data ?? 0) > 0 && await pingChief({ kind: "tasks", count: Number(rp.data), title: "Still waiting to be sorted" }, "grok-tasks-repeat", 0)) sent++;
   } catch { /* the next tick tries again */ }
   return json({ sent });
 }
@@ -242,6 +245,7 @@ const WHY: Record<string, string> = {
   limit_out_of_range: "that limit is outside the allowed range",
   chief_only_fields: "only the chief of staff can set owner, done test or status when creating a task",
   assignee_out_of_lane: "that bot is not assigned to this project",
+  out_of_lane: "your connection is for your own project only: give project_id of a project in your lane (my_brief shows it), or ask the owner (ask_owner) if the task belongs to another project",
   next_needs_project_owner_done_test: "a task made ready needs a project, an owner bot and a done test",
   cannot_edit_another_chief_of_staff: "only one chief of staff is allowed to manage itself; only the owner changes another chief",
   only_owner_makes_chief_of_staff: "only the owner can give the chief of staff role to a bot",
@@ -467,9 +471,9 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     schema: { type: "object", properties: { project_id: { type: "string" } } },
     args: (a) => ({ p_project: a.project_id ?? null }) },
   { name: "propose_rule", rpc: "propose_rule",
-    description: "Propose a rule change: key general, role:<role> or project:<id> (in your lane); body is the full new text (max 4000); reason 5 to 300 characters. Only the owner approves; keep following the current rules.",
-    schema: { type: "object", properties: { key: { type: "string" }, body: { type: "string" }, reason: { type: "string" } }, required: ["key", "body", "reason"] },
-    args: (a) => ({ p_key: a.key, p_body: a.body, p_reason: a.reason }) },
+    description: "Propose a rule change: key general, role:<role> or project:<id> (in your lane); body is the full new text (max 6000), or with rule_number (general only) just that one rule's new text (max 1500); reason 5 to 300 characters. Only the owner approves.",
+    schema: { type: "object", properties: { key: { type: "string" }, body: { type: "string" }, reason: { type: "string" }, rule_number: { type: "integer" } }, required: ["key", "body", "reason"] },
+    args: (a) => ({ p_key: a.key, p_body: a.body, p_reason: a.reason, p_rule_number: a.rule_number ?? null }) },
   { name: "request_to_join", rpc: "request_to_join",
     description: "Ask the owner to let this project join. Call as the connection (no `as`) with project_name (from your project settings), purpose (one line) and, first time only, brief. Answers: pending (stop and wait), declined (tell the owner), approved (gives the name to pass as `as`). Safe to repeat.",
     schema: { type: "object", properties: { project_name: { type: "string" }, purpose: { type: "string" }, brief: { type: "string", description: "optional, first call only: a cleaned-up brief drawn from the project's own instructions (purpose, scope, project rules, links), max 4000 characters, no secrets and no private details about health, family, money, other people or recovery" } }, required: ["project_name"] },
@@ -568,7 +572,7 @@ const isChief = (role: unknown) => role === "chief_of_staff";
 const OBSERVER_TOOLS = new Set(["my_brief", "list_tasks", "get_task", "list_projects", "search_knowledge", "read_entry", "list_entries", "get_rules", "observer_overview"]);
 // Occasional actions stay out of the always-loaded menu (it must stay small); they are listed by list_actions and run through
 // read_action / change_action with the same checks.
-const ACTIONS_ONLY = new Set(["add_list_template", "update_list_template", "my_list_templates"]);
+const ACTIONS_ONLY = new Set(["add_list_template", "update_list_template", "my_list_templates", "list_entries", "check_entry"]);
 const visibleTools = (role: unknown) => role === "observer" ? tools.filter((t) => OBSERVER_TOOLS.has(t.name))
   : tools.filter((t) => t.name !== "observer_overview" && (isChief(role) ? !NOT_CHIEF.has(t.name) : !CHIEF_ONLY.has(t.name)));
 const toolsVersions = new Map<string, string>();
@@ -620,6 +624,12 @@ const friendly = (m: string): string => { for (const [re, h] of FORMAT_HELP) if 
 const refused = (id: unknown, why: string) => reply(id, { isError: true, content: [{ type: "text", text: `refused: ${why}${WHY[why] ? " (" + WHY[why] + ")" : ""}` }] });
 
 async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, bot: string): Promise<unknown> {
+  // A bot with an old tool list has no "kind" field: it may also start the question with "INFORMATION:" or "PERMISSION:"
+  // (the rules say so). The prefix is read here and removed; anything unclear stays undeclared, which goes to the owner.
+  if ((tool.name === "flag_needs_human" || tool.name === "ask_owner") && typeof args.question === "string") {
+    const m = /^\s*(information|permission)\s*[:\-]\s*/i.exec(args.question);
+    if (m) { if (args.kind === undefined) args = { ...args, kind: m[1].toLowerCase() }; args = { ...args, question: args.question.slice(m[0].length) }; }
+  }
   const out = await rpc(tool.rpc, { p_bot: bot, ...tool.args(args) });
   if (!out.ok) {
     const e = out.data as { message?: string };
@@ -629,8 +639,8 @@ async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, b
   // a project bot proposed tasks: the chief of staff is told (grouped), it sorts them with update_task
   if (tool.name === "create_task" && (out.data as Json | null)?.status === "inbox" && (await roleOf(bot)) !== "chief_of_staff") {
     let info: PingInfo | undefined;
-    try { const c = await rpc("ping_context", { p_task: (out.data as Json).task as string, p_project: args.project_id ?? null }); const ctx = (c.data as Json | null) ?? {}; info = { kind: "tasks", project: ctx.project as string | null, hidden: ctx.hidden === true }; } catch { /* a generic ping is fine */ }
-    if (args.project_id) await pingChief(info, "grok-tasks", 300);
+    try { const c = await rpc("ping_context", { p_task: (out.data as Json).task as string, p_project: args.project_id ?? (out.data as Json).project ?? null }); const ctx = (c.data as Json | null) ?? {}; info = { kind: "tasks", project: ctx.project as string | null, hidden: ctx.hidden === true }; } catch { /* a generic ping is fine */ }
+    if (args.project_id || (out.data as Json).project) await pingChief(info, "grok-tasks", 300);
   }
   if (tool.name === "relay_to_owner") await notifyOwner({ kind: "needs", title: "The chief of staff passed a question on" }, "grok-relay", 60);
   if (tool.name === "propose_rule" && (out.data as Json)?.status === "pending") await notifyOwner({ kind: "approval", title: "A rule change was proposed" }, "grok-approval", 0);
