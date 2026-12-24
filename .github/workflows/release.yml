@@ -83,6 +83,16 @@ jobs:
           SQL
           supabase db query --remote --yes -f owner-check.sql
 
+      - name: Report rule texts the release could not update because the owner edited them (rule names only)
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          cat > rules-check.sql <<'SQL'
+          select coalesce(string_agg(key, ', ' order by key), 'none') as rules_with_a_waiting_new_default
+            from public.rule_proposals where bot = 'quorumplane update' and status = 'pending';
+          SQL
+          supabase db query --remote --yes -f rules-check.sql
+
       - name: Check the 5-minute usage job and the hourly check are scheduled (prints only true or false)
         continue-on-error: true
         run: |

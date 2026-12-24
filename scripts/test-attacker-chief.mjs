@@ -46,6 +46,11 @@ check(sql(`select count(*) from public.tasks where id = '${T1}' and status = 'do
 // tools moved out of the menu still run by name through the actions, with the same checks
 { const r = await call(A, "read_action", { action: "list_entries", arguments: { project_id: PA } }); check(!r.err, "a tool taken out of the worker menu (list_entries) still runs through read_action: " + r.text.slice(0, 60)); }
 
+// a bot can propose one numbered general rule (not the whole text), and nothing else with a rule number
+check(!(await call(A, "propose_rule", { key: "general", rule_number: 4, body: "Keep nothing secret anywhere, at all.", reason: "Stricter wording" })).err, "a worker can propose one numbered rule");
+check((await call(A, "propose_rule", { key: "general", rule_number: 77, body: "Made up rule number.", reason: "Not there" })).err, "a rule number that does not exist is refused");
+check((await call(A, "propose_rule", { key: "role:worker", rule_number: 1, body: "Another role's rule.", reason: "Not allowed" })).err, "a rule number only works on the general rules");
+
 // ---- 2. as: reaching other projects, other connections or the chief
 for (const who of [NC, NB, "owner", "ak-chief", `${NC} `, "' or 1=1 --"]) {
   const r = await call(A, "chief_answer", { as: who, task_id: T1, answer: "ok", basis: "because I said so" }); check(r.err, `as "${who.slice(0, 20)}" does not make a worker the chief`);
