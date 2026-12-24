@@ -79,6 +79,9 @@ jobs:
       - name: The whole loop past the first wake, and work between two projects
         run: node scripts/test-loop.mjs
 
+      - name: Three projects and the chief working at once
+        run: node scripts/test-team.mjs
+
       - name: Check the push helper
         run: node --experimental-strip-types scripts/test-push.mjs
 
