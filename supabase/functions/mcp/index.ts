@@ -75,6 +75,9 @@ const SECURITY_PING: Record<string, string> = {
   recovery_key_wrong: "A wrong emergency sign-in key was tried",
   key_added: "A security key was added",
   key_removed: "A security key was removed",
+  project_key_made: "A project key was made or replaced",
+  project_key_removed: "A project key was removed",
+  project_key_misses: "A project bot was tried with a wrong or missing key",
   recovery_key_locked: "The emergency sign-in key was locked after wrong tries",
   second_step_required_on: "The second sign-in step is now required",
   second_step_required_off: "The second sign-in step is no longer required",
@@ -763,16 +766,18 @@ async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, b
 // A connection may act as one of its own sub-bots by naming it in `as`. The database accepts the name only when
 // that sub-bot's parent is this very connection; everything else (another connection's bot, the chief of staff,
 // a name that does not exist) gets the same refusal. No `as` means the connection acts as itself.
-async function actingBot(conn: string, asName: unknown): Promise<{ bot: string } | { why: string }> {
+async function actingBot(conn: string, asName: unknown, asKey?: unknown): Promise<{ bot: string } | { why: string }> {
   if (asName === undefined || asName === null) return { bot: conn };
   if (typeof asName !== "string" || !asName.trim() || asName.length > 60) return { why: "unknown_sub_bot" };
-  const r = await rpc("sub_bot_for", { p_conn: conn, p_name: asName });
+  // the project key (optional unless the owner locked that project bot) goes only to the database check, never anywhere else
+  const key = typeof asKey === "string" && asKey.length <= 100 ? asKey : null;
+  const r = await rpc("sub_bot_for_key", { p_conn: conn, p_name: asName, p_key: key });
   if (r.ok && typeof r.data === "string") return { bot: r.data };
   const m = (r.data as { message?: string })?.message;
   return { why: m === "bot_paused" ? "bot_paused" : m === "sub_bot_not_allowed" ? "sub_bot_not_allowed" : "unknown_sub_bot" };
 }
 const withAs = (schema: Json): Json => {
-  const props = { ...((schema.properties ?? {}) as Json), as: { type: "string", description: "Sub-bot name (optional)" } };
+  const props = { ...((schema.properties ?? {}) as Json), as: { type: "string", description: "Sub-bot name (optional)" }, as_key: { type: "string", description: "Project key, only if your instructions give one" } };
   return { ...schema, properties: props };
 };
 
@@ -810,7 +815,7 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
     case "initialize":
       return reply(id, { protocolVersion: PROTOCOL, capabilities: { tools: { listChanged: false } },
         serverInfo: { name: "quorumplane", version: "0.1.0" },
-        instructions: START_TEXT + " If your own instructions name a sub-bot you act as, pass its name as `as` in every call." });
+        instructions: START_TEXT + " If your own instructions name a sub-bot you act as, pass its name as `as` in every call; if they also give a project key, pass it as `as_key` in every call." });
     case "ping": return reply(id, {});
     case "tools/list":
       return reply(id, { tools: [
@@ -823,7 +828,10 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
       let observerCall = false;
       const args = (p.arguments ?? {}) as Json;
       const innerArgs = typeof args.arguments === "object" && args.arguments !== null && !Array.isArray(args.arguments) ? args.arguments as Json : {};
-      const acting = (p.name === "list_actions") ? { bot } : await actingBot(bot, args.as ?? innerArgs.as);
+      const asKey = args.as_key ?? innerArgs.as_key;
+      const acting = (p.name === "list_actions") ? { bot } : await actingBot(bot, args.as ?? innerArgs.as, asKey);
+      // from here on nothing sees the key: it is removed from the arguments before they are counted, hashed or passed on
+      delete args.as_key; delete innerArgs.as_key;
       if ("why" in acting) return refused(id, acting.why);
       const conn = bot;
       bot = acting.bot;

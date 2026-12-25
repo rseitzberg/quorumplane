@@ -76,6 +76,9 @@ jobs:
       - name: Lists as bots use them (chief adds while the owner ticks; template limits)
         run: node scripts/test-lists-bots.mjs
 
+      - name: Run the project key checks
+        run: node scripts/test-project-key.mjs
+
       - name: The whole loop past the first wake, and work between two projects
         run: node scripts/test-loop.mjs
 
