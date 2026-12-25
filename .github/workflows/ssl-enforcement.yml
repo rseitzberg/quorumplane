@@ -1,0 +1,57 @@
+name: Database SSL enforcement
+
+# Checks, turns on or turns off "enforce SSL on incoming connections" for a project's Postgres. HTTPS APIs already require TLS; this
+# setting closes direct Postgres connections that do not use SSL. After turning it on, the workflow tests what this repository
+# uses (link, schema dump, a remote query, a dry-run of the migrations) and turns it back OFF by itself if any of them fails.
+# Prints on/off values only. Personal waits for the owner's approval; demo needs none.
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'demo or personal (personal waits for the owner approval)'
+        required: true
+        default: demo
+      action:
+        description: 'check (default), enable or disable'
+        required: false
+        default: check
+
+permissions:
+  contents: read
+
+jobs:
+  ssl:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target }}
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+      ACTION: ${{ inputs.action }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1
+        with:
+          version: 3.7.0
+      - name: Check, enable or disable
+        run: |
+          set -uo pipefail
+          [[ "$PROJECT_REF" =~ ^[a-z0-9]{20}$ ]] || { echo "unexpected project ref"; exit 1; }
+          api="https://api.supabase.com/v1/projects/$PROJECT_REF/ssl-enforcement"
+          show() { curl -s "$api" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" | jq -c '{currentConfig, appliedSuccessfully}' ; }
+          put() { code=$(curl -s -o /dev/null -w '%{http_code}' -X PUT "$api" -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' -d "{\"requestedConfig\":{\"database\":$1}}"); echo "SSL enforcement update ($1) answered HTTP $code"; case "$code" in 2*) ;; *) exit 1;; esac; }
+          case "$ACTION" in
+            check) echo "now:"; show; exit 0;;
+            disable) put false; sleep 5; show; exit 0;;
+            enable) ;;
+            *) echo "action must be check, enable or disable"; exit 1;;
+          esac
+          echo "before:"; show
+          put true; sleep 10; show
+          fail=0
+          ./scripts/retry.sh supabase link --project-ref "$PROJECT_REF" > /dev/null || fail=1
+          supabase db dump --remote -f /tmp/schema-check.sql > /dev/null || { echo "schema dump FAILED with SSL enforced"; fail=1; }
+          echo "select 1 as ok;" > /tmp/q.sql; supabase db query --remote --yes -f /tmp/q.sql > /dev/null || { echo "remote query FAILED with SSL enforced"; fail=1; }
+          supabase db push --remote --dry-run > /dev/null || { echo "migration dry run FAILED with SSL enforced"; fail=1; }
+          if [ "$fail" = 1 ]; then echo "Something failed, so SSL enforcement is being turned back OFF."; put false; sleep 5; show; exit 1; fi
+          echo "All four checks passed with SSL enforced. It stays ON."
