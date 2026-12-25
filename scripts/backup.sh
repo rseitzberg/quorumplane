@@ -14,6 +14,8 @@ supabase db dump $FLAG --data-only -f "$dir/data.sql"
 tar czf "$dir/b.tgz" -C "$dir" schema.sql data.sql
 printf '%s' "$BACKUP_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
   --symmetric --cipher-algo AES256 -o "$dir/$name" "$dir/b.tgz"
+# Optional second copy outside Supabase: the caller names a folder (OFFSITE_DIR) and publishes it elsewhere.
+if [[ -n "${OFFSITE_DIR:-}" ]]; then mkdir -p "$OFFSITE_DIR"; cp "$dir/$name" "$OFFSITE_DIR/$name"; echo "Copied $name to the off-site folder."; fi
 auth=(-H "apikey: $SERVICE_KEY" -H "Authorization: Bearer $SERVICE_KEY")
 # A private bucket, created once. 400/409 means it already exists.
 curl -s -o /dev/null "${auth[@]}" -H 'Content-Type: application/json' -X POST "$SUPABASE_URL/storage/v1/bucket" \
