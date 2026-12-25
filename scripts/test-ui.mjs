@@ -335,6 +335,17 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
     await p.tap(".sheet [data-act=t-done0]"); await settle(p);
     rows = await db("tasks", `title=eq.Needs%20you:%20Colors%20${dname}`); check(pre + "Done, nothing to add completes a request without an answer", rows[0].status === "done", rows[0].status);
     await rest(`tasks?needs_human=eq.true&kind=eq.needs_human&title=like.*${dname}`, "PATCH", { status: "dropped" }, "return=minimal"); }   // leave nothing of these behind for the next screen size
+  // ---- what the chief passed on and the owner has answered: history on Approvals ("You answered"), never on Today ----
+  { const now = new Date().toISOString(), base = { kind: "needs_human", level: "personal", owner: "robert", needs_human: true, asked_by: bn, chief_state: "passed", chief_note: "Passed on: a plain check from the chief.", chief_at: now };
+    await rest("tasks", "POST", { ...base, title: `Needs you: Security check ${dname}`, details: `Security check question ${dname}`, status: "done", completed_at: now });
+    await rest("tasks", "POST", { ...base, title: `Needs you: Still open ${dname}`, details: `Still open question ${dname}`, status: "inbox" });
+    await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1200);
+    const tx = await p.locator("main").innerText();
+    check(pre + "Today has no chief-answered history box", !/answered this week|your chief of staff answered/i.test(tx) && !tx.includes(`Security check question ${dname}`), tx.slice(0, 200));
+    await p.goto(BASE + "#approvals"); await p.reload(); await p.waitForTimeout(1200);
+    const ax = await p.locator("main").innerText();
+    check(pre + "Approvals lists a question the owner answered as You answered, and not one still waiting", /you answered/i.test(ax) && ax.includes(`Security check question ${dname}`) && !/passed on to you/i.test(ax), ax.slice(-300));
+    await rest(`tasks?title=like.*${dname}&chief_state=eq.passed`, "PATCH", { status: "dropped" }, "return=minimal"); }
   await p.locator("main .row2", { hasText: `Buy the domain ${dname}` }).locator(".rt").tap(); await p.waitForSelector(".sheet [data-act=p-yes]");
   await p.fill(".sheet #sh_n", "Fine, buy it once");
   await p.tap(".sheet [data-act=p-yes]"); await settle(p);
