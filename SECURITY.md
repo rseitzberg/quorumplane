@@ -18,7 +18,7 @@ Include what you found, how to reproduce it and what it could affect. You will g
 - Owner actions can require a second sign-in step (security keys), enforced in the database. See [docs/SECOND_STEP.md](docs/SECOND_STEP.md) and [docs/SECURITY.md](docs/SECURITY.md).
 
 ## No warranty
-This is open-source software under the MIT license, with no warranty (see LICENSE). If you run your own copy, you are responsible for its settings, keys and backups; follow the checklist in docs/SECURITY.md and keep your copy updated.
+This is open-source software in the public domain (the Unlicense; see LICENSE, and THIRD_PARTY_NOTICES.md for the bundled MIT parts), with no warranty (see LICENSE). If you run your own copy, you are responsible for its settings, keys and backups; follow the checklist in docs/SECURITY.md and keep your copy updated.
 
 ## Supported versions
 Only the latest release receives fixes.

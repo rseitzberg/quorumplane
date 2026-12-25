@@ -1,0 +1,68 @@
+name: Off-site backup
+
+# Weekly (and on demand) encrypted backup of the personal project, copied to a PRIVATE GitHub repository that belongs to the owner,
+# so a copy exists outside Supabase (the release backup lives in the same project). Same encryption as the release backup (gpg, the
+# BACKUP_PASSPHRASE of the personal environment); only the encrypted file is stored. Waits for the owner's approval like any
+# personal run. Does nothing, and says so, until BACKUP_REPO and BACKUP_REPO_TOKEN are saved in the personal environment.
+on:
+  schedule:
+    - cron: '17 9 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: offsite-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    environment: personal
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+      BACKUP_REPO: ${{ secrets.BACKUP_REPO }}
+      BACKUP_REPO_TOKEN: ${{ secrets.BACKUP_REPO_TOKEN }}
+    steps:
+      - name: Stop politely when the destination is not set up
+        id: gate
+        run: |
+          if [ -z "${BACKUP_REPO:-}" ] || [ -z "${BACKUP_REPO_TOKEN:-}" ]; then
+            echo "BACKUP_REPO (owner/name of a private repository) and BACKUP_REPO_TOKEN are not saved in the personal environment yet. Nothing was backed up."; echo "go=no" >> "$GITHUB_OUTPUT"
+          else echo "go=yes" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.gate.outputs.go == 'yes'
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1
+        if: steps.gate.outputs.go == 'yes'
+        with:
+          version: 3.7.0
+      - name: Back up and copy off site
+        if: steps.gate.outputs.go == 'yes'
+        run: |
+          set -euo pipefail
+          [[ "$PROJECT_REF" =~ ^[a-z0-9]{20}$ ]] || { echo "unexpected project ref"; exit 1; }
+          [[ "$BACKUP_REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || { echo "BACKUP_REPO must look like owner/name"; exit 1; }
+          echo "::add-mask::$BACKUP_REPO_TOKEN"
+          ./scripts/retry.sh supabase link --project-ref "$PROJECT_REF" > /dev/null
+          keys=$(supabase projects api-keys --project-ref "$PROJECT_REF" -o json)
+          key=$(printf '%s' "$keys" | node -e '
+            const k = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            const f = k.find((x) => x.name === "service_role") ?? k.find((x) => x.type === "secret");
+            if (!f) process.exit(1); console.log(f.api_key);')
+          echo "::add-mask::$key"
+          priv=$(curl -s -o /dev/null -w '%{http_code}' "https://api.github.com/repos/$BACKUP_REPO")
+          # a PRIVATE repo answers 404 without a token; a public one answers 200: refuse to put even an encrypted file in a public repo
+          [ "$priv" = "404" ] || { echo "The backup repository must be private (an unauthenticated request got HTTP $priv). Nothing was copied."; exit 1; }
+          OFFSITE_DIR="$RUNNER_TEMP/offsite" SUPABASE_URL="https://$PROJECT_REF.supabase.co" SERVICE_KEY="$key" DUMP_FLAG=--remote ./scripts/backup.sh
+          git clone --depth 1 "https://x-access-token:${BACKUP_REPO_TOKEN}@github.com/${BACKUP_REPO}.git" "$RUNNER_TEMP/dest" 2> /dev/null
+          cd "$RUNNER_TEMP/dest"
+          cp "$RUNNER_TEMP"/offsite/backup-*.gpg .
+          ls -1 backup-*.gpg | sort | head -n -12 | xargs -r git rm -q   # keep the newest 12
+          git add -A
+          git -c user.name="backup" -c user.email="backup@users.noreply.github.com" commit -q -m "Encrypted backup $(date -u +%F)"
+          git push -q origin HEAD 2> /dev/null
+          echo "Copied the encrypted backup to the private repository and kept the newest 12."
