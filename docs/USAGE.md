@@ -35,3 +35,10 @@ automatic stop off (`usage_brake_on`).
 
 The chief cannot pause itself, change limits, or lift a block; only the owner can.
 Checked every 5 minutes by `usage_tick` (a database job calls `/usage-tick`).
+
+## Usage report for choosing limits
+
+`scripts/usage-report.sql` is read only. It lists, per bot and per day since a date you give, the calls, tasks added, entries added
+and starts (wakes sent), then each bot's busiest day and a suggested daily limit (busiest day x 1.5, rounded up) and the busiest day for all
+bots together. Run it against your own project with `psql "$DATABASE_URL" -v since=2026-12-25 -f scripts/usage-report.sql`, or paste it into the
+Supabase SQL editor after replacing `:'since'` with a quoted date. It prints counts and bot names only. Days are UTC days.
