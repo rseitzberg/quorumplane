@@ -1,7 +1,7 @@
 -- A project that finishes a task while more assigned work waits for it was never woken again: a wake was queued only when a task was
 -- assigned (or an answer arrived), and a Claude run ends after its hand-in. Two fixes:
---  * when a task is finished (done), the bot that held it is queued for a wake; the wake only goes out if work is still waiting
---    (wake_claim drops it otherwise), and every limit still applies;
+--  * when a task is finished (done) and more assigned work still waits for the bot that held it, that bot is queued for a wake
+--    (every limit still applies);
 --  * wake_leftovers: any enabled bot that has assigned work waiting, no wake queued and no wake for 2 hours is queued again by the
 --    5-minute tick. Two empty wakes in a row still slow it to one a day, so a bot that cannot act on the work does not loop.
 create or replace function public._tasks_wake() returns trigger
@@ -14,9 +14,9 @@ begin
   end if;
   if new.status = 'done' and tg_op = 'UPDATE' and old.status is distinct from 'done' then
     if new.asked_by is not null then perform public._wake_mark(new.asked_by); end if;
-    if new.level = 'project' then
-      if new.assigned_to is not null then perform public._wake_mark(new.assigned_to); end if;
-      if new.claimed_by is not null and new.claimed_by is distinct from new.assigned_to then perform public._wake_mark(new.claimed_by); end if;
+    if new.level = 'project' then   -- the bot that held it, if more of its assigned work is still waiting
+      perform public._wake_mark(b.name) from public.bots b join public.bot_wake bw on bw.bot_id = b.id
+       where b.name in (coalesce(new.assigned_to, ''), coalesce(new.claimed_by, '')) and public._wake_waiting(b, bw.last_wake_at) > 0;
     end if;
   end if;
   return new;
