@@ -254,6 +254,7 @@ const WHY: Record<string, string> = {
   cannot_prove_own_capability: "another bot or the owner must test it",
   unknown_item: "use an item key from list_capabilities, such as web, code or mcp",
   note_size: "give a short note, up to 300 characters",
+  rules_too_long: "the rules would be longer than the 12000 characters allowed; propose a shorter text (or shorten another rule in the same proposal), or flag_needs_human so the owner can make room",
   source_must_be_https: "the source link must start with https://",
   task_not_done: "the test task must be done first",
   cannot_change_own_role_or_lane: "you cannot change your own role or lane; only the owner can",
