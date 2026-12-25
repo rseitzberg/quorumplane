@@ -296,7 +296,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   check(pre + "Today shows Action needed and never a Completed group", today.includes("Action needed") && !today.includes("Completed"));
   await shot(p, `${dname}-today`);
   // ---- the way into Connections and settings, by tapping (the form to add a project bot by hand lives there) ----
-  for (const v of ["bots", "projects", "tasks"]) {
+  for (const v of ["bots", "tasks"]) {   // Projects no longer has this page: its connect sheet and boards moved
     await p.goto(BASE + "#" + v); await p.reload(); await p.waitForTimeout(1200);
     await p.locator(".mlink [data-sub=manage]").tap(); await p.waitForTimeout(900);
     check(pre + `${v}: Connections and settings opens from the screen and offers the way back`, (await p.locator(".subsw [data-sub=browse]").count()) === 1);
@@ -318,6 +318,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
     await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(800); }
   // ---- wake setup on a bot's page: the address and token go in once and never come back ----
   { const url = "https://api.anthropic.com/v1/claude_code/routines/abc123def456/fire", tok = `tok_${dname}_abcdefghij`;
+    await rest(`bots?id=eq.${bot.id}`, "PATCH", { platform: "claude" });   // wake is offered for Claude projects only
     await p.goto(BASE + `#bots/${bot.id}/full/connections`); await p.reload(); await p.waitForTimeout(1500);
     const hasWake = (await p.locator("[data-wurl]").count()) > 0;
     if (hasWake) {
@@ -327,11 +328,35 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
       check(pre + "a wrong address is refused in plain words", (await p.locator("[data-wmsg]").innerText()).includes("Fire URL"), await p.locator("[data-wmsg]").innerText());
       await p.fill("[data-wurl]", url); await p.fill("[data-wtok]", tok); await p.tap("[data-wsave]"); await p.waitForTimeout(1200);
       const wt = await p.locator("body").innerText();
-      check(pre + "after saving, starting shows as set up with the starts in the last 24 hours and no number to type", wt.includes("Starting is set up") && /\d+ starts? in the last 24 hours/.test(wt) && (await p.locator("[data-wcap]").count()) === 0, wt.slice(-300));
+      check(pre + "after saving, starting shows as set up with the starts in the last 24 hours and no number to type", wt.includes("Wake is set up") && /\d+ starts? in the last 24 hours/.test(wt) && (await p.locator("[data-wcap]").count()) === 0, wt.slice(-300));
       check(pre + "the address and token are never shown again", !wt.includes("abc123def456") && !wt.includes(tok) && (await p.locator("input[data-wurl], input[data-wtok]").evaluateAll((e) => e.filter((x) => x.value).length)) === 0);
       await p.tap("[data-wremove]"); await p.tap("[data-wremove]"); await p.waitForTimeout(1000);
       check(pre + "Remove (two taps) takes it back to the form", (await p.locator("[data-wurl]").count()) > 0);
     } else check(pre + "Wake setup is hidden on a database without it", true);
+    // the same setup on the project's own Overview, one row per bot
+    await p.goto(BASE + `#projects/${wk.id}/full/overview`); await p.reload(); await p.waitForTimeout(1800);
+    if ((await p.locator("[data-wake]").count()) > 0) {
+      check(pre + "the project's Overview has a Wake row for its Claude bot with a Set up wake button", (await p.locator(".wrow", { hasText: bn }).count()) === 1 && (await p.locator(".wrow", { hasText: bn }).locator("button").innerText()) === "Set up wake");
+      await p.locator(".wrow", { hasText: bn }).locator("button").tap(); await p.waitForTimeout(900);
+      check(pre + "tapping it opens the form (with the chat message) inside the project", (await p.locator("[data-wbox] [data-wurl]").count()) === 1 && (await p.locator("[data-wbox] [data-wcopy]").count()) === 1);
+      await p.fill("[data-wbox] [data-wurl]", url); await p.fill("[data-wbox] [data-wtok]", tok); await p.tap("[data-wbox] [data-wsave]"); await p.waitForTimeout(1300);
+      const pt = await p.locator("body").innerText();
+      check(pre + "saved from the project page: Wake is set up, the old pace line is not repeated, nothing secret shown", pt.includes("Wake is set up") && !pt.includes("How often is set on its project") && !pt.includes(tok) && !pt.includes("abc123def456"), pt.slice(0, 300));
+      check(pre + "the row button now says Wake settings", (await p.locator(".wrow", { hasText: bn }).locator("button").innerText()) === "Wake settings");
+      await p.locator("[data-wtoggle]").first().tap(); await p.waitForTimeout(900);
+      check(pre + "Pause from the project page pauses it", (await db("bot_wake", `bot_id=eq.${bot.id}&select=enabled`))[0]?.enabled === false);
+      await p.locator("[data-wremove]").first().tap(); await p.locator("[data-wremove]").first().tap(); await p.waitForTimeout(1000);
+      check(pre + "Remove (two taps) from the project page clears it", (await db("bot_wake", `bot_id=eq.${bot.id}&select=bot_id`)).length === 0);
+      await rest(`bots?id=eq.${bot.id}`, "PATCH", { platform: "chatgpt" });
+      await p.reload(); await p.waitForTimeout(1500);
+      check(pre + "a bot that is not a Claude project gets no wake button", (await p.locator(".wrow", { hasText: bn }).locator("button").count()) === 0 && (await p.locator(".wrow", { hasText: bn }).innerText()).includes("Not woken"));
+    } else check(pre + "Wake on the project page is hidden on a database without it", true);
+    // Close sprint now lives on the project's Overview
+    { const [sp] = await rest("sprints", "POST", { project_id: wk.id, goal: `Ship pricing ${dname}`, state: "active", proposed_by: bn, starts_at: new Date().toISOString(), ends_at: new Date(Date.now() + 6048e5).toISOString() }).catch(() => []);
+      if (sp) { await p.reload(); await p.waitForTimeout(1500);
+        check(pre + "the project's Overview shows the sprint goal and Close sprint", (await p.locator("body").innerText()).includes(`Ship pricing ${dname}`) && (await p.locator("[data-closesprint]").count()) === 1);
+        p.once("dialog", (d) => d.accept("Good week")); await p.locator("[data-closesprint]").tap(); await p.waitForTimeout(1200);
+        check(pre + "Close sprint closes it and saves the retro", (await db("sprints", `id=eq.${sp.id}&select=state,retro`))[0]?.state === "closed"); } }
     await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1000); }
   // ---- requests from bots ("Bots need you") ----
   { const ob = `other-${dname}`;
