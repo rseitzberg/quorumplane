@@ -1,6 +1,6 @@
 -- One setting per project: None, Light or Focus; closing is separate and reversible (made-up data).
 begin;
-select plan(14);
+select plan(20);
 insert into public.owners (user_id) values ('aaaaaaaa-0000-4000-8000-0000000000f1');
 insert into public.projects (id, name) values ('dddddddd-0000-4000-8000-0000000000f1', 'os-new');
 select is((select state from public.projects where name = 'os-new'), 'focus', 'a new project starts on Focus');
@@ -25,5 +25,17 @@ select lives_ok($$select public.owner_reopen_project('dddddddd-0000-4000-8000-00
 reset role;
 select is((select state from public.projects where name = 'os-new'), 'open', 'it comes back as Light');
 select is((select closed_from from public.projects where name = 'os-new'), null, 'and forgets the old level');
+-- None: no communication from worker bots; the chief of staff may still add (it waits)
+update public.projects set state = 'parked' where name = 'os-new';
+insert into public.bots (id, name, platform, role) values ('cccccccc-0000-4000-8000-0000000000f2', 'os-chief', 'grok', 'chief_of_staff');
+select throws_ok($$select public.create_task('cccccccc-0000-4000-8000-0000000000f1', 'dddddddd-0000-4000-8000-0000000000f1', 'an idea')$$, 'P0001', 'project_parked', 'a worker bot cannot add a task to a None project');
+select lives_ok($$select public.create_task('cccccccc-0000-4000-8000-0000000000f2', 'dddddddd-0000-4000-8000-0000000000f1', 'chief adds for Robert')$$, 'the chief of staff can, on the owner''s behalf');
+insert into public.tasks (project_id, title, status, assigned_to) values ('dddddddd-0000-4000-8000-0000000000f1', 'waits in none', 'next', 'os-bot');
+select is(public._wake_waiting((select b from public.bots b where name = 'os-bot'), null), 0, 'work in a None project is not waiting for a bot');
+update public.projects set state = 'closed' where name = 'os-new';
+select throws_ok($$select public.create_task('cccccccc-0000-4000-8000-0000000000f1', 'dddddddd-0000-4000-8000-0000000000f1', 'an idea')$$, 'P0001', 'project_closed', 'nor to a closed one');
+update public.projects set state = 'focus' where name = 'os-new';
+select is(public._wake_waiting((select b from public.bots b where name = 'os-bot'), null), 1, 'back on Focus the same task is waiting');
+select lives_ok($$select public.create_task('cccccccc-0000-4000-8000-0000000000f1', 'dddddddd-0000-4000-8000-0000000000f1', 'an idea')$$, 'and the worker can add again');
 select * from finish();
 rollback;

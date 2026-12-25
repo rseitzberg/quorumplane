@@ -141,7 +141,7 @@ export async function drawProjects(main, route) {
     p.blocked ? `<span class="chip r">${p.blocked} blocked</span>` : "", p.done_this_week ? `<span class="chip">${p.done_this_week} done this week</span>` : ""].join("");
   const bots = (p) => p.bots.length ? p.bots.map((b) => esc(b.display_name || b.name)).join(", ") : "Just you";
   const item = (p) => mode === "cards"
-    ? `<button class="pcard" data-open="${p.id}"><span class="t1"><b>${esc(p.name)}</b>${p.private ? lock : ""}<span class="pill">${esc(levelName(p.state))}</span></span><span class="s">${esc(p.area ?? "")}${p.area ? " · " : ""}${bots(p)}</span><span class="chips">${chips(p) || '<span class="s">Nothing open</span>'}</span></button>`
+    ? `<button class="pcard pj" data-open="${p.id}"><span class="t1"><b>${esc(p.name)}</b>${p.private ? lock : ""}<span class="pill">${esc(levelName(p.state))}</span></span><span class="s">${esc(p.area ?? "")}${p.area ? " · " : ""}${bots(p)}</span><span class="chips">${chips(p) || '<span class="s">Nothing open</span>'}</span></button>`
     : `<button class="prow" data-open="${p.id}"><b>${esc(p.name)}</b>${p.private ? lock : ""}<span class="s">${p.open_tasks} ${p.open_tasks === 1 ? "task" : "tasks"} open</span>${p.blocked ? `<span class="chip r">${p.blocked} blocked</span>` : ""}<span class="go2">›</span></button>`;
   const full = route?.id && (route.full || (route.tab && route.tab !== "overview"));   // the sheet is a preview of the overview; any other tab is the full profile
   main.innerHTML = full ? "" : `<div class="bar2">${seg("pv", [["cards", "Cards"], ["list", "List"]], mode)}<span class="sp"></span><button class="yes" data-addproject>+ Add project</button><button data-connect>Connect</button></div>
@@ -180,8 +180,8 @@ async function openProject(el, id, tab0, mode) {
     overview: async (b) => {
       const cnt = o.counts ?? {}, n = (k) => cnt[k] ?? 0;
       b.innerHTML = `${o.active_sprint ? `<div class="t"><span class="mut">SPRINT GOAL</span><div>${esc(o.active_sprint.goal)}</div></div>` : ""}
-        <div class="stats">${["inbox", "next", "doing", "review", "blocked", "later", "done"].map((k) => { const c = k === "later" ? n("waiting") + n("someday") : n(k); return `<button class="stat ${k === "blocked" && c ? "r" : k === "review" && c ? "a" : ""}" data-tab="board"><b>${c}</b>${k === "later" ? "Later" : STATUS[k]}</button>`; }).join("")}</div>
         <div id="pacebox"></div>
+        <div class="stats">${["inbox", "next", "doing", "review", "blocked", "later", "done"].map((k) => { const c = k === "later" ? n("waiting") + n("someday") : n(k); return c ? `<button class="stat ${k === "blocked" ? "r" : k === "review" ? "a" : ""}" data-tab="board"><b>${c}</b> ${k === "later" ? "Later" : STATUS[k]}</button>` : ""; }).join("") || '<span class="mut">Nothing open yet.</span>'}</div>
         <h2>Working on it</h2>${o.bots.length ? o.bots.map((x) => `<button class="rowb" data-bot="${x.id}"><b>${esc(x.display_name || x.name)}</b><span class="s">${esc(x.platform ?? "")} · ${esc(rn(x.role))}${x.paused ? " · paused" : ""} · seen ${ago(x.last_seen)}</span></button>`).join("") : '<p class="mut">Just you. No bot works on this project.</p>'}
         ${o.sections.length ? `<h2>Sections</h2>${o.sections.map((s) => `<button class="rowb" data-tab="breakdown"><b>${esc(s.name)}</b><span class="s">${s.open} open</span></button>`).join("")}` : ""}
         <h2>Knowledge</h2><button class="rowb" data-tab="knowledge"><b>${o.knowledge.entries} records, ${o.knowledge.notes} notes</b><span class="s">Last activity ${ago(o.last_event_at)}</span></button>
@@ -328,7 +328,7 @@ const LEVELS = [["none", "None", "never started"], ["light", "Light", "a few a d
 const levelOf = (state) => ({ parked: "none", open: "light", focus: "focus" }[state] ?? null);
 const levelSeg = (cur, light, limited) => `<div class="seg" role="group" aria-label="How often this project's bots are started">${LEVELS.map(([v, l, d]) =>
   `<button data-level="${v}" aria-pressed="${cur === v}">${l}<small>${v === "light" && limited ? `up to ${light} a day` : d}</small></button>`).join("")}</div>`;
-const LEVEL_HELP = '<p class="mut">None: its bots are never started and cannot add or take tasks here. Light: they are started when work is waiting, a few times a day at most. Focus: they are started whenever work is waiting.</p>';
+const LEVEL_HELP = { none: "None: its bots are never started and worker bots cannot add or take tasks here.", light: "Light: its bots are started when work is waiting, a few times a day at most.", focus: "Focus: its bots are started whenever work is waiting." };
 const missingFn = (e) => e && (e.code === "PGRST202" || /could not find the function|schema cache/i.test(e.message ?? ""));
 // Save the level. A database from before the single setting has the state and the pace apart; set both the same way.
 export async function setLevel(id, level) {
@@ -352,9 +352,9 @@ export async function paceBox(el, projectId) {
   const o = r.data, p = (o.projects ?? []).find((x) => x.id === projectId);
   if (!p) { el.innerHTML = ""; return; }
   const lim = o.starts_limited, light = o.light_starts ?? 2, closed = p.state === "closed";
-  el.innerHTML = `<h2>How often its bots start</h2><div class="t">${closed ? `<p class="mut">This project is closed, so nothing starts. <button data-reopen>Reopen project</button></p>` : levelSeg(levelOf(p.state), light, lim)}
-    ${(p.bots ?? []).length ? p.bots.map((b) => `<div class="stl"><b>${esc(b.display_name || b.name)}</b> <span class="mut">${esc(wakeLine(b))}</span></div>`).join("") : '<p class="mut">No bot works on this project yet.</p>'}
-    ${LEVEL_HELP}<p class="mut" data-pmsg role="status"></p></div>`;
+  const cur = levelOf(p.state);
+  el.innerHTML = `<div class="t">${closed ? `<p class="mut">This project is closed, so nothing starts. <button data-reopen>Reopen project</button></p>` : `${levelSeg(cur, light, lim)}<p class="mut">${LEVEL_HELP[cur]}</p>`}
+    ${(p.bots ?? []).map((b) => `<div class="stl"><b>${esc(b.display_name || b.name)}</b> <span class="mut">${esc(wakeLine(b))}</span></div>`).join("")}<p class="mut" data-pmsg role="status"></p></div>`;
   if (DEMO) el.querySelectorAll("[data-level],[data-reopen]").forEach((b) => { b.disabled = true; });
   el.onclick = async (e) => {
     const b = e.target.closest("[data-level],[data-reopen]"); if (!b) return;
