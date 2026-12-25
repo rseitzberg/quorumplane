@@ -48,21 +48,25 @@ const box = async () => (await page.locator("#ss_box").innerText().catch(() => "
 await signIn();
 await page.evaluate(() => localStorage.setItem("qp_keycheck", "1")); await signIn();
 check("Settings shows the security-key section", /Second step \(security keys\)/i.test(await box()), await box());
-for (const [name, dev] of [["Key A", devA], ["Key B", devB]]) { await only(dev); await settle(300); await page.fill("#ss_kname", name); await page.waitForSelector("[data-addkey]:not([disabled])", { timeout: 20000 }); await page.click("[data-addkey]"); await settle(3500); }
+for (const [name, dev] of [["Key A", devA], ["Key B", devB]]) { await only(dev); await settle(300); await page.fill("#ss_kname", name); await page.waitForFunction(() => /^Ready/.test(document.getElementById("ss_kstat")?.textContent ?? ""), null, { timeout: 20000 }); await page.click("[data-addkey]"); await settle(3500); }
 const kreq = [...KREQ];
 check("every key request starts inside the tap, with the tap still counting", kreq.length >= 2 && kreq.every((r) => r.inTap && r.active), JSON.stringify(kreq));
 check("registering asks for ES256 and RS256 only, no extensions or hints, a display name, as the test page does", kreq.filter((r) => r.m === "create").every((r) => r.algs.join() === "-7,-257" && !r.ext && !r.hints && r.disp && !r.transports), JSON.stringify(kreq.filter((r) => r.m === "create")));
-check("two keys listed, not used yet", (await box()).match(/not used yet/g)?.length === 2, await box());
+const shot = async (n) => { if (process.env.SHOTS) { fs.mkdirSync(process.env.SHOTS, { recursive: true }); await settle(300); await page.screenshot({ path: path.join(process.env.SHOTS, n + ".png") }); } };
+await shot("1-keys-just-added");
+check("two keys listed, not used yet", (await box()).match(/Not tested yet/g)?.length === 2 && /Key added/.test(await box()), await box());
 check("Require is disabled until the keys are used and the emergency key is tested", await page.locator("[data-on]").isDisabled());
 await page.click("[data-mkrk]"); await settle(1200);
 const rk = (await page.locator("#ss_rkshow code").innerText()).trim(); check("an emergency key is shown", rk.length >= 30);
 await page.reload(); await settle(1800); await page.fill("#ss_rktest", rk); await page.click("[data-rktest]"); await settle(1500);
-check("the emergency key tests ok", /Tested/.test(await box()), await box());
+check("the emergency key tests ok, with a clear success note and a green Tested", /Emergency key tested: it is correct/.test(await box()) && /✓ Tested/.test(await box()), await box());
+await shot("2-emergency-tested");
 await only(devB); await settle(300); await page.locator("[data-test]").nth(1).click(); await settle(1500); await page.locator("[data-test]").nth(1).click(); await settle(3500);
 await only(devA); await settle(300); await page.locator("[data-test]").nth(0).click(); await settle(1500); await page.locator("[data-test]").nth(0).click(); await settle(3500);
 check("Require stays off until both keys are ticked as the owner's", await page.locator("[data-on]").isDisabled());
 for (const c of await page.locator("[data-own]").all()) await c.check();
-check("both keys show as used and Require can be pressed", !(await box()).includes("not used yet") && await page.locator("[data-on]").isEnabled(), await page.locator("#ss_msg").innerText());
+await shot("3-keys-tested");
+check("both keys show as used and Require can be pressed", !(await box()).includes("Not tested yet") && await page.locator("[data-on]").isEnabled(), await page.locator("#ss_msg").innerText());
 await page.click("[data-on]"); await settle(1500);
 check("password and key is now required", /Required/.test(await box()) && sql("select value from public.deployment_settings where key='second_step_required'") === "true");
 
@@ -71,7 +75,7 @@ await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: devB })
 await signOut(); await signIn("#today");
 check("after the password the app asks for a security key and shows no data", (await page.locator("[data-kc]").count()) === 1 && !/secret task/.test(await page.content()));
 await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId: devA, enabled: true }); await settle(300);
-await page.waitForSelector("[data-kc]:not([disabled])", { timeout: 20000 }); await page.click("[data-kc]"); await settle(4000);
+await page.waitForFunction(() => /^Ready/.test(document.getElementById("ss_msg")?.textContent ?? ""), null, { timeout: 20000 }); await page.click("[data-kc]"); await settle(4000);
 { const all = [...KREQ]; check("sign-in and test key requests also start inside the tap", all.filter((r) => r.m === "get").length >= 1 && all.filter((r) => r.m === "get").every((r) => r.inTap && r.active && !r.ext && !r.transports), JSON.stringify(all.filter((r) => r.m === "get"))); }
 check("the key opens the app", (await page.locator("[data-kc]").count()) === 0 && (await page.locator("#main").innerText()).length > 20);
 

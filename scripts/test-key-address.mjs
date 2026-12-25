@@ -39,7 +39,15 @@ check("the saved address (localhost) does not fit this page, so Add a security k
 check("the boxes are filled from this page, not localhost", (await page.inputValue("#ss_rp")) === "app.fit.test" && (await page.inputValue("#ss_or")) === "http://app.fit.test:8099");
 check("the card says in words why", /does not match this page/.test(await box().innerText()));
 await page.click("[data-site]"); await settle(2500);
-check("after saving, Add a security key turns on once the key request is ready and the card says it matches", await page.waitForSelector("[data-addkey]:not([disabled])", { timeout: 20000 }).then(() => true, () => false) && /matches this page/.test(await box().innerText()));
+check("after saving, Add a security key turns on once the key request is ready and the card says it matches", await page.waitForFunction(() => /^Ready/.test(document.getElementById("ss_kstat")?.textContent ?? ""), null, { timeout: 20000 }).then(() => true, () => false) && /matches this page/.test(await box().innerText()));
+// an address saved with a trailing slash or capitals is the same address: it fits, and saving writes the plain form
+check("the key log is there and holds no secrets", /key-ui/.test(await page.inputValue("#ss_klog")) && !/eyJ|challenge|@example/i.test(await page.inputValue("#ss_klog")), await page.inputValue("#ss_klog"));
+// the button is never silent: when the key request cannot be prepared, the line under it says so and a tap says so again
+await ctx.route("**/functions/v1/key/register-options", (r) => r.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: "not_allowed" }) }));
+await page.reload(); await settle(3500);
+check("a failed key request is explained right under the button", /Could not get the key request ready/.test(await page.locator("#ss_kstat").innerText()) && !(await page.locator("[data-addkey]").isDisabled()), await page.locator("#ss_kstat").innerText());
+await page.click("[data-addkey]"); await settle(1500);
+check("tapping it says why again, in plain words", /Could not get the key request ready: Adding a key needs a key sign-in first/.test(await page.locator("#ss_kstat").innerText()), await page.locator("#ss_kstat").innerText());
 check("no script errors " + errs.join("|"), errs.length === 0);
 await browser.close(); server.close();
 console.log(fails.length ? `\n${fails.length} failed` : "\nall passed"); process.exit(fails.length ? 1 : 0);
