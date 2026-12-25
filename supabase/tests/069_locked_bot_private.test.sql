@@ -1,6 +1,6 @@
 -- Private projects with an access list: members see and work inside; nobody else does; the exceptions stay hidden; requests, tickets, limits.
 begin;
-select plan(38);
+select plan(44);
 insert into public.owners (user_id) values ('aaaaaaaa-0000-4000-8000-0000000000f1');
 insert into public.bots (id, name, platform, role, lane_projects, token_hash) values
   ('cccccccc-0000-4000-8000-0000000000f1', 'lb-conn', 'claude', 'worker', '{}', 'h-lb-conn'),
@@ -104,5 +104,27 @@ select is(public.sub_bot_for_key((select id from b where name = 'lb-conn'), 'lb-
 update public.bot_passes set expires_at = now() - interval '1 minute';
 select is(public.sub_bot_for_key((select id from b where name = 'lb-conn'), 'lb-locked', (select p from ps)), null, 'an expired pass is refused');
 select is(public.wake_pass((select id from b where name = 'lb-other')), null, 'a bot with no grant gets no pass');
+-- a bot that proves itself with its working key when it asks: only the access is added, no new key
+insert into public.projects (id, name, state, private) values ('dddddddd-0000-4000-8000-0000000000f7', 'lb-Third private', 'open', true);
+create temp table keyb as select key_hash h from public.bots where name = 'lb-locked';
+grant all on keyb to public;
+select is((public.request_project_access((select proof_id from public.bots where name = 'lb-locked'), 'lb-Third private', null)->>'status'), 'waiting_for_owner', 'a keyed bot can ask as itself');
+select is((select mode from public.access_requests where project_id = 'dddddddd-0000-4000-8000-0000000000f7'), 'plain', 'asking with a working key is a plain request');
+create temp table rid2 as select id from public.access_requests where project_id = 'dddddddd-0000-4000-8000-0000000000f7';
+grant all on rid2 to public;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-0000000000f1","role":"authenticated"}', true);
+select is((public.owner_decide_access_request((select id from rid2), true, null)->>'status'), 'approved', 'the owner approves with one tap, no code');
+reset role;
+select is((select key_hash from public.bots where name = 'lb-locked'), (select h from keyb), 'and its key is not replaced');
+-- granting from Settings to a project bot that has a start address sends the key there; none is shown
+insert into public.bot_wake (bot_id, secret_id, daily_cap, enabled) select (select id from b where name = 'lb-other'), vault.create_secret('{"url":"x","token":"y"}', 'lb-wake-x'), 3, true;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-0000000000f1","role":"authenticated"}', true);
+create temp table g3 as select public.owner_grant_project_access('dddddddd-0000-4000-8000-0000000000f4', (select id from b where name = 'lb-other')) as r;
+grant all on g3 to public;
+reset role;
+select ok((select r->>'key' from g3) is null and (select (r->>'via_start_address')::boolean from g3), 'a bot with a start address gets no key on screen; it is sent to the start address');
+select is((select mode || '/' || status from public.access_requests where bot_id = (select id from b where name = 'lb-other')), 'wake/approved', 'a start-address request is queued');
 select * from finish();
 rollback;

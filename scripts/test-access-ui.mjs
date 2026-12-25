@@ -5,6 +5,7 @@ import { serveProjects } from "./test-projects.mjs";
 import { chromium, devices } from "playwright";
 import http from "node:http";
 import fs from "node:fs";
+import { execFileSync } from "node:child_process";
 import path from "node:path";
 const API = process.env.API_URL ?? "http://127.0.0.1:54321", PK = process.env.PUBLISHABLE_KEY, SK = process.env.SECRET_KEY;
 if (!PK || !SK) throw new Error("set PUBLISHABLE_KEY and SECRET_KEY (supabase status -o env)");
@@ -56,6 +57,15 @@ check((await rest(`projects?select=hide_name&id=eq.${proj.id}`))[0].hide_name ==
 await box.locator("[data-hide]").click(); await page.waitForTimeout(800);
 await box.locator(`[data-revoke="${grok.id}"]`).click(); await page.waitForTimeout(1000);
 check((await rest("project_access?select=bot_id")).length === 1, "Remove takes a bot off the list at once");
+// a project bot that has a start address: the key goes there, nothing is shown to paste
+const add2 = await ownerRpc("owner_add_sub_bot", { p_parent: conn.id, p_name: "wake-fictional", p_role: "worker", p_lane: [] });
+if (!add2.ok) throw new Error("owner_add_sub_bot 2: " + await add2.text());
+execFileSync("docker", ["exec", "-i", "supabase_db_quorumplane", "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-tA"], { input: `insert into public.bot_wake (bot_id, secret_id, daily_cap, enabled) select (select id from public.bots where name = 'wake-fictional'), vault.create_secret('{"url":"https://x.test/fire","token":"t"}', 'acui-wake'), 3, true;` });
+await page.reload(); await page.waitForTimeout(1500); await box.locator("#accbot").waitFor();
+await box.locator("#accbot").selectOption({ label: "wake-fictional (project bot)" }); await box.locator("[data-grant]").click(); await page.waitForTimeout(1500);
+check(/Key on its way/.test(await box.innerText()) && await box.locator("#accnewkey").count() === 0, "a bot with a start address: the key goes there and nothing is shown to paste");
+await box.scrollIntoViewIfNeeded(); await shot("a2b-access-list-start-address");
+check((await rest("access_requests?select=mode,status&mode=eq.wake")).some((r) => r.status === "approved"), "a start-address request is queued");
 // a request in code mode waits in Approvals
 const [proj2] = await rest("projects", "POST", [{ name: "Estate - Fictional papers", state: "open", private: true }]);
 const rq = await rpcSvc("request_project_access", { p_bot: conn.id, p_project: "Estate - Fictional papers", p_name: "health-fictional" }).catch((e) => ({ err: e.message }));
@@ -66,10 +76,13 @@ check(await row.count() === 1, "the request shows in Approvals");
 await shot("a3-approvals-request");
 await row.locator("[data-info]").first().click(); await page.waitForSelector(".sheet [data-acode]");
 await shot("a4-request-sheet");
+check(await page.locator(".sheet [data-act=a-yes]").isDisabled(), "Approve is off until a code is typed");
+await page.fill(".sheet [data-acode]", "ZZZ"); check(await page.locator(".sheet [data-act=a-yes]").isDisabled(), "and still off with three characters");
+await page.fill(".sheet [data-acode]", "ZZZZ"); check(await page.locator(".sheet [data-act=a-yes]").isEnabled(), "and on with four");
 await page.fill(".sheet [data-acode]", "ZZZZ"); await page.locator(".sheet [data-act=a-yes]").click(); await page.waitForTimeout(800);
 check(/not right/.test(page.__dialog ?? ""), "a wrong code is refused with a plain message");
 await page.fill(".sheet [data-acode]", rq.code); await page.locator(".sheet [data-act=a-yes]").click(); await page.waitForTimeout(1200);
-check((await rest("project_access?select=bot_id")).length === 2 && await page.locator(".row2", { hasText: "Wants access" }).count() === 0, "the right code approves and the row goes away");
+check((await rest("project_access?select=bot_id")).length === 3 && await page.locator(".row2", { hasText: "Wants access" }).count() === 0, "the right code approves and the row goes away");
 check(errs.length === 0, "no script errors " + errs.join("|"));
 await browser.close(); server.close();
 console.log(bad ? `\n${bad} failed` : "\nall passed"); process.exit(bad ? 1 : 0);

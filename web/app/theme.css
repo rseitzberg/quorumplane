@@ -364,3 +364,4 @@ main .hd.m{--c:var(--mine);--pillink:var(--mineink)}
 :root{--mine:#3f6f76;--mineink:#fff}:root[data-theme=dark]{--mine:#86b9c0;--mineink:#0d1a1c}
 
 .okbadge{color:#1a7f3c;font-weight:700}[data-theme=dark] .okbadge{color:#6fd391}.nobadge{color:#9a5b00;font-weight:700}[data-theme=dark] .nobadge{color:#f0b35a}.keydone{border:2px solid #1a7f3c;background:color-mix(in srgb,#1a7f3c 10%,var(--card,#fff));font-size:1.05rem}
+[data-act=a-yes]:disabled{opacity:.4;border-style:dashed}

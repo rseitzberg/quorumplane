@@ -129,7 +129,7 @@ begin
 end $$;
 create function public.owner_grant_project_access(p_project uuid, p_bot uuid) returns jsonb
 language plpgsql security definer set search_path = '' as $$
-declare b public.bots; why text; k text;
+declare b public.bots; why text; k text; wake boolean := false;
 begin
   if not public.is_owner() then raise exception 'owner_only'; end if;
   if not public._shareable(p_project) then raise exception 'project_not_shareable'; end if;
@@ -137,9 +137,16 @@ begin
   select * into b from public.bots where id = p_bot;
   perform public._grant_access(p_project, p_bot);
   select * into b from public.bots where id = p_bot;
-  if b.parent_bot is not null and b.key_hash is null then k := public._mint_bot_key(p_bot); end if;   -- shown once; an existing key is left alone
+  if b.parent_bot is not null and b.key_hash is null then
+    if exists (select 1 from public.bot_wake w where w.bot_id = p_bot and w.enabled) then
+      -- the project has a start address: the key goes there (the run collects it and saves it in the project's memory), nothing to paste
+      insert into public.access_requests (project_id, bot_id, conn_id, mode, status, approved_at, collect_until)
+        values (p_project, p_bot, b.parent_bot, 'wake', 'approved', now(), now() + interval '30 minutes');
+      wake := true;
+    else k := public._mint_bot_key(p_bot); end if;   -- no start address: shown once for the owner to paste; an existing key is left alone
+  end if;
   insert into public.security_events (kind) values ('access_granted');
-  return jsonb_build_object('granted', true, 'key', k);
+  return jsonb_build_object('granted', true, 'key', k, 'via_start_address', wake);
 end $$;
 create function public.owner_revoke_project_access(p_project uuid, p_bot uuid) returns void
 language plpgsql security definer set search_path = '' as $$
