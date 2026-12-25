@@ -14,7 +14,7 @@ select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-0000000
 select public.owner_set_wake('cccccccc-0000-4000-8000-0000000000b1', 'https://api.anthropic.com/v1/claude_code/routines/trig_wf1/fire', 'tok_wf1_abcdefghijklmnop', 10);
 select public.owner_set_wake('cccccccc-0000-4000-8000-0000000000b2', 'https://api.anthropic.com/v1/claude_code/routines/trig_wf2/fire', 'tok_wf2_abcdefghijklmnop', 10);
 reset role;
-update public.deployment_settings set value = '0' where key in ('wake_delay_seconds', 'wake_gap_seconds');
+update public.deployment_settings set value = '0' where key in ('wake_delay_seconds', 'wake_gap_seconds', 'wake_floor_seconds');
 insert into public.tasks (title, project_id, status, level, assigned_to, done_test) values ('wf t1', 'dddddddd-0000-4000-8000-0000000000b1', 'next', 'project', 'wf-bot', 'x'), ('wf t2', 'dddddddd-0000-4000-8000-0000000000b1', 'next', 'project', 'wf-bot2', 'x');
 -- a refused token (401)
 set local role service_role;

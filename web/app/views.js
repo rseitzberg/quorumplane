@@ -319,6 +319,7 @@ export function wakeLine(b) {
     work_waiting_no_wake_queued: "Work is waiting. A new assignment or answer will start it.",
     bot_cap: `Reached its limit of ${st.bot_cap} starts a day (${st.wakes_24h} used).${when(st.free_at)}`,
     empty_streak: `Slowed to one start a day because its last starts found nothing to do.${when(st.free_at)}`,
+    hourly_cap: `All projects together are near the limit of 100 starts an hour, so this start is held and goes out in a few minutes.`,
     global_cap: `All projects together reached their limit of ${st.all_bots_cap} starts a day.${when(st.free_at)}`,
     pace_off: "Its project is paused, so it is never started.", project_parked: "Its project is paused or closed, so nothing starts.",
     bot_paused: "This bot is paused.", bot_blocked: "Stopped for a while by the usage limit.", off: "Starting is paused for this bot.",
@@ -384,9 +385,9 @@ export async function drawStarting(main, extra = []) {
     <p class="mut">All projects together: <b>${o.total_24h}</b> starts in the last 24 hours${limited ? ` of at most ${o.total_cap}` : " (no limit set, only a very high ceiling)"}.</p>
     ${o.wait_before != null ? `<h2>When a bot is started</h2>
       <label class="fld">Wait before starting<select data-wsel="before" aria-label="Wait before starting">${waitOpts(WAIT_BEFORE, o.wait_before, "Right away")}</select></label>
-      <p class="mut">After work is assigned to a bot, wait this long first, so tasks that arrive together start it once.</p>
+      <p class="mut">After work is assigned to a bot, wait this long first, so tasks that arrive together start it once. \"Right away\" means within about a minute.</p>
       <label class="fld">Wait between starts<select data-wsel="between" aria-label="Wait between starts">${waitOpts(WAIT_BETWEEN, o.wait_between, "No wait")}</select></label>
-      <p class="mut">The shortest time from one start of a bot to the next. Work that arrives meanwhile is kept and starts the bot when the wait ends. Starts a day are limited separately, under Advanced.</p><p class="mut" data-wmsg2 role="status"></p>` : '<p class="mut">The waits before and between starts arrive with the next update.</p>'}
+      <p class="mut">The shortest time from one start of a bot to the next, never less than 2 minutes. Work that arrives meanwhile is kept and starts the bot when the wait ends. Starts a day are limited separately, under Advanced.</p><p class="mut" data-wmsg2 role="status"></p>` : '<p class="mut">The waits before and between starts arrive with the next update.</p>'}
     <details class="adv" id="adv"><summary><b>Advanced</b> <span class="mut">limits and numbers</span></summary>
       <p class="mut">Both limits are off to begin with, so nothing slows a bot down except a very high ceiling that catches mistakes. Switch them on once you know what normal looks like. You are warned at about 80% and again when a bot reaches a limit, and so is your chief of staff.</p>
       ${L ? `${sw("starts", L.starts_limited, "Limit how often projects start", `Off: Light and the total are not held back. On: a Light project starts at most <b>${light}</b> times a day, all projects together at most <b>${L.wake_total_setting}</b>, and a Light bot slows to once a day after two starts that found nothing. Focus never has a number. A project set to Off is never started either way.`)}

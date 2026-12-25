@@ -26,7 +26,7 @@ insert into public.tasks (title, project_id, status, level, assigned_to, done_te
   ('mp a3', 'dddddddd-0000-4000-8000-0000000000a3', 'next', 'project', 'mp-bot3', 'x'),
   ('mp a4', 'dddddddd-0000-4000-8000-0000000000a4', 'next', 'project', 'mp-bot4', 'x');
 select is((select count(*)::int from public.bot_wake where pending_since is not null), 3, 'three set-up bots are queued, the fourth has no wake setup');
-update public.deployment_settings set value = '0' where key in ('wake_delay_seconds', 'wake_gap_seconds');
+update public.deployment_settings set value = '0' where key in ('wake_delay_seconds', 'wake_gap_seconds', 'wake_floor_seconds');
 set local role service_role;
 create temp table claimed as select e->>'bot_id' as bot, (e->>'waiting')::int as waiting, e->>'url' as url from jsonb_array_elements(public.wake_claim(10)) e;
 reset role;

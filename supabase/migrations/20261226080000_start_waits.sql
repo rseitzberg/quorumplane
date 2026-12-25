@@ -5,13 +5,14 @@
 -- A bot is due when both waits have passed: queued_since + wait before, and last start + wait between. Before this, one 10 minute
 -- "grouping" window (wake_group_seconds) was the only wait; it now becomes the wait before starting (new default 1 minute) and the
 -- wait between starts takes the 10 minutes.
-insert into public.deployment_settings (key, value) values ('wake_delay_seconds', '60'), ('wake_gap_seconds', '600') on conflict (key) do nothing;
+insert into public.deployment_settings (key, value) values ('wake_delay_seconds', '60'), ('wake_gap_seconds', '600'), ('wake_floor_seconds', '120') on conflict (key) do nothing;
 
 create function public._wake_delay() returns integer language sql stable security definer set search_path = '' as $$
   select least(greatest(public._setting_int('wake_delay_seconds', 60), 0), 3600)
 $$;
 create function public._wake_gap() returns integer language sql stable security definer set search_path = '' as $$
-  select least(greatest(public._setting_int('wake_gap_seconds', 600), 0), 14400)
+  -- never less than the floor (2 minutes): "No wait" still keeps starts of one bot apart
+  select greatest(least(greatest(public._setting_int('wake_gap_seconds', 600), 0), 14400), public._setting_int('wake_floor_seconds', 120))
 $$;
 revoke all on function public._wake_delay(), public._wake_gap() from public, anon, authenticated;
 
@@ -27,6 +28,11 @@ begin
     src := replace(src, $q$'wake_group_seconds'$q$, $q$'wake_delay_seconds'$q$);
     if r.sig::text = 'wake_claim(integer)' then
       if position('bw.pending_since <= now() - make_interval(secs => win)' in src) = 0 then raise exception 'wake_claim patch did not apply'; end if;
+      -- all projects together near Anthropic's limit of 100 API starts an hour for an account: hold (stays queued, starts later)
+      if position('>= public._wake_global_cap() then continue; end if;' in src) = 0 then raise exception 'wake_claim hourly patch did not apply'; end if;
+      src := replace(src, '>= public._wake_global_cap() then continue; end if;',
+        $q$>= public._wake_global_cap() then continue; end if;
+    if (select count(*) from public.wake_log l where l.at > now() - interval '1 hour' and l.ok is distinct from false) >= 90 then continue; end if;$q$);
       -- a bot started three times in a row without writing anything is stuck: say so once on the owner's list (the sweep keeps trying, one start a day)
       if position('empty_streak = streak where bot_id = r.bot_id;' in src) = 0 then raise exception 'wake_claim notice patch did not apply'; end if;
       src := replace(src, 'empty_streak = streak where bot_id = r.bot_id;',
@@ -39,6 +45,9 @@ begin
         $q$bw.pending_since <= now() - make_interval(secs => win) and (public._wake_gap() = 0 or bw.last_wake_at is null or bw.last_wake_at <= now() - make_interval(secs => public._wake_gap()))$q$);
     elsif r.sig::text = '_wake_state(uuid)' then
       if position('due_at := w.pending_since + make_interval(secs => win);' in src) = 0 then raise exception '_wake_state patch did not apply'; end if;
+      if position('when glob >= gcap then ''global_cap''' in src) = 0 then raise exception '_wake_state hourly patch did not apply'; end if;
+      src := replace(src, 'when glob >= gcap then ''global_cap''', 'when glob >= gcap then ''global_cap''
+    when (select count(*) from public.wake_log l where l.at > now() - interval ''1 hour'' and l.ok is distinct from false) >= 90 then ''hourly_cap''');
       src := replace(src, 'due_at := w.pending_since + make_interval(secs => win);',
         $q$due_at := greatest(w.pending_since + make_interval(secs => win), case when public._wake_gap() = 0 then '-infinity'::timestamptz else coalesce(w.last_wake_at, '-infinity'::timestamptz) + make_interval(secs => public._wake_gap()) end);$q$);
     end if;

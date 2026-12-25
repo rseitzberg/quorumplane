@@ -27,7 +27,7 @@ begin
     $job$select net.http_post(url := 'https://__REF__.supabase.co/functions/v1/mcp/sweep')$job$);
   perform cron.schedule('usage-tick', '*/5 * * * *',
     $job$select net.http_post(url := 'https://__REF__.supabase.co/functions/v1/mcp/usage-tick')$job$);
-  perform cron.schedule('wake-tick', '*/2 * * * *',
+  perform cron.schedule('wake-tick', '* * * * *',
     $job$select net.http_post(url := 'https://__REF__.supabase.co/functions/v1/mcp/wake-tick')$job$);
 exception when others then
   raise notice 'review sweep not scheduled: %', sqlerrm;

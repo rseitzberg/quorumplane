@@ -25,7 +25,7 @@ sql(`create table if not exists public._loop_paused as select id from public.bot
   ('lp-chief-${R}','grok','chief_of_staff','{}',encode(extensions.digest('lp-tok-chief','sha256'),'hex')),
   ('lp-a-${R}','claude','worker',array['${PA}'::uuid],encode(extensions.digest('lp-tok-a','sha256'),'hex')),
   ('lp-b-${R}','claude','worker',array['${PB}'::uuid],encode(extensions.digest('lp-tok-b','sha256'),'hex'));
- update public.deployment_settings set value = '0' where key in ('wake_delay_seconds', 'wake_gap_seconds'); update public.deployment_settings set value = '100' where key = 'wake_global_daily_cap';`);
+ update public.deployment_settings set value = '0' where key in ('wake_delay_seconds', 'wake_gap_seconds', 'wake_floor_seconds'); update public.deployment_settings set value = '100' where key = 'wake_global_daily_cap';`);
 const [CH, A, B] = ["lp-tok-chief", "lp-tok-a", "lp-tok-b"], NA = `lp-a-${R}`, NB = `lp-b-${R}`;
 const botId = (n) => sql(`select id from public.bots where name = '${n}'`);
 for (const [n, k] of [[NA, "a"], [NB, "b"]]) owner(`select public.owner_set_wake('${botId(n)}', 'https://api.anthropic.com/v1/claude_code/routines/trig_lp${k}${R}/fire', 'tok_lp${k}_abcdefghijklmnop', 20)`);

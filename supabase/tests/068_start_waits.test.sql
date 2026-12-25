@@ -1,6 +1,6 @@
 -- The two waits before a bot is started: before starting, and between starts (made-up data).
 begin;
-select plan(12);
+select plan(15);
 insert into public.owners (user_id) values ('aaaaaaaa-0000-4000-8000-0000000000f8');
 insert into public.projects (id, name, state) values ('dddddddd-0000-4000-8000-0000000000f8', 'sw-proj', 'focus');
 insert into public.bots (id, name, platform, role, lane_projects) values
@@ -35,8 +35,17 @@ select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-0000000
 select public.owner_set_start_waits(0, 0);
 reset role;
 set local role service_role;
-update public.bot_wake set pending_since = now(), last_wake_at = now(), empty_streak = 0;
-select is((select count(*)::int from jsonb_array_elements(public.wake_claim(5))), 1, 'with both waits at zero a start goes out at once');
+update public.bot_wake set pending_since = now(), last_wake_at = now() - interval '1 minute', empty_streak = 0;
+select is((select count(*)::int from jsonb_array_elements(public.wake_claim(5))), 0, 'even with both waits at zero, a start 1 minute ago holds the next (2 minute floor)');
+update public.bot_wake set pending_since = now(), last_wake_at = now() - interval '3 minutes', empty_streak = 0;
+select is((select count(*)::int from jsonb_array_elements(public.wake_claim(5))), 1, 'and after 3 minutes with no wait it goes out at once');
+-- near 100 starts an hour for all projects together: held, still queued
+insert into public.wake_log (bot_id, waiting, ok) select 'cccccccc-0000-4000-8000-0000000000f8', 1, true from generate_series(1, 90);
+update public.bot_wake set pending_since = now() - interval '5 minutes', last_wake_at = now() - interval '30 minutes', empty_streak = 0, daily_cap = 10;
+update public.deployment_settings set value = '200' where key = 'wake_global_daily_cap';
+select is((select count(*)::int from jsonb_array_elements(public.wake_claim(5))), 0, 'with 90 starts in the last hour nothing more goes out');
+select is((select pending_since is not null from public.bot_wake), true, 'and the work stays queued for later');
+delete from public.wake_log;
 -- three starts in a row that did nothing: one item on the owner's list
 update public.bot_wake set pending_since = now() - interval '2 minutes', last_wake_at = now() - interval '1 hour', empty_streak = 2;
 update public.deployment_settings set value = '100' where key = 'wake_global_daily_cap';
