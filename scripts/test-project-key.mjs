@@ -92,9 +92,18 @@ owner(`select public.owner_bot_key_remove('${idOf(A)}')`);
 check(!(await call(CONN, "my_brief", { as: A })).err, "after removing the key the bot works without one");
 check(sql(`select key_hash is null and key_salt is null from public.bots where id = '${idOf(A)}'`) === "t", "the hash is gone");
 
-// a private project's own bot (what a locked, sensitive project would be today)
+// a private project's own bot: unlocked it sees nothing; locked, it sees its own tasks only with the key; nobody else does
 const priv = await call(CONN, "list_tasks", { as: P });
-check(!priv.text.includes("pk task private"), "a bot of a PRIVATE project does not see that project's own tasks (private hides them from every bot)");
+check(!priv.text.includes("pk task private"), "an UNLOCKED bot of a PRIVATE project does not see that project's own tasks");
+const kp = owner(`select public.owner_bot_key_make('${idOf(P)}')`).find((l) => /^qpk-[0-9a-f]{32}$/.test(l));
+const privNoKey = await call(CONN, "list_tasks", { as: P });
+check(privNoKey.err && !privNoKey.text.includes("pk task private"), "once locked, the private project's bot is refused without its key");
+const privKey = await call(CONN, "list_tasks", { as: P, as_key: kp });
+check(privKey.text.includes("pk task private"), "with the key, the locked bot sees its private project's tasks");
+const chiefSees = await call("pk-tok-chief", "list_tasks", { limit: 200 });
+check(!chiefSees.text.includes("pk task private"), "the chief of staff still does not see them");
+const otherSees = await call(CONN, "list_tasks", { as: A });
+check(!otherSees.text.includes("pk task private"), "and neither does another project's bot");
 const pa = await call(CONN, "list_tasks", { as: A });
 check(pa.text.includes("pk task A"), "a bot of an ordinary project sees its own tasks");
 
