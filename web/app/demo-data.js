@@ -248,7 +248,7 @@ function demoRpc(D, fn, a) {
         reads: 40 - i * 5, calls: 60 - i * 7, bytes: 90000 - i * 9000, starts: b.id === "b-quill" ? 2 : 0, tasks: i, entries: 2 + i, requests: i % 2, own_routine: b.role === "chief_of_staff", wake_configured: b.id === "b-quill",
         cap: { tasks: 500, entries: 500, requests: 500, starts: 75 }, would_be: { tasks: 10, entries: 20, requests: 10, starts: 2 }, days: [55, 48, 61, 50, 58, 44, 60 - i * 7] })) });
     case "owner_limit_alerts": return ok([]);
-    case "owner_set_project_wake_pace": case "owner_set_limit_switch": case "owner_set_light_starts": case "owner_ack_limit_alert": case "owner_set_bot_limits": return ok({ ok: true });
+    case "owner_set_project_wake_pace": case "owner_set_project_level": case "owner_close_project": case "owner_reopen_project": case "owner_set_limit_switch": case "owner_set_light_starts": case "owner_ack_limit_alert": case "owner_set_bot_limits": return ok({ ok: true });
     case "owner_set_wake_limits": return ok({ ok: true });
     case "owner_set_daily_limits": return ok({ saved: true });
     case "owner_wake_status": return ok(a.p_bot === "b-quill" ? { configured: true, enabled: true, daily_cap: 75, pace: "focus", queued: false, last_wake_at: at(-3), last_status: 200, empty_in_a_row: 0, wakes_24h: 1, state: { state: "nothing_waiting" } } : { configured: false });

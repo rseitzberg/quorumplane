@@ -165,7 +165,7 @@ check(seen.length === 0, `logged out on a personal deployment, no table shows a 
   check((await call(CH, "set_bot_limits", { bot_id: IDA, tasks: 501 })).err && (await call(CH, "set_bot_limits", { bot_id: IDA, entries: -1 })).err, "nor go past the ceiling of 500 or below zero");
   check(sql(`select daily_create_cap from public.bots where id = '${IDA}'`) === "400", "a refused change leaves the number alone");
   const pc = await call(CH, "set_project_pace", { project_id: PA, pace: "off" });
-  check(!pc.err && sql(`select wake_pace from public.projects where id = '${PA}'`) === "off", "the chief sets a project's pace");
+  check(!pc.err && sql(`select state from public.projects where id = '${PA}'`) === "parked", "the chief sets a project's pace");
   check((await call(CH, "set_project_pace", { project_id: PA, pace: "turbo" })).err, "a made-up pace is refused");
   await call(CH, "set_project_pace", { project_id: PA, pace: "follow" });
   const sw = await call(CH, "set_limit_switch", { kind: "writes", on: false });

@@ -529,7 +529,7 @@ for (const [file, host, name] of [["consent.html", "tjyhrwoqlwvnmgggckqd.supabas
 { const ctx = await browser.newContext(devices["iPhone 13"]), page = await ctx.newPage(), errs = []; page.on("pageerror", (e) => errs.push(e.message));   // Settings: starting, usage and Advanced (sample numbers in the demo)
   await page.goto(BASE.replace("/app/index.html", "/demo/index.html#settings")); await page.waitForTimeout(1500);
   let st = (await page.locator("main").innerText()).toLowerCase();
-  check("Settings shows how often each project's bot starts, with Off, Light and Focus", st.includes("starting your bots") && (await page.locator("[data-proj] [data-pace=light]").count()) >= 1 && (await page.locator("[data-proj] [data-pace=off]").count()) >= 1 && (await page.locator("[data-proj] [data-pace=focus]").count()) >= 1, st.slice(0, 200) + errs.join());
+  check("Settings says how often is one setting on each project, with the totals, and no per-project list", st.includes("starting your bots") && st.includes("one setting on each project") && (await page.locator("[data-proj]").count()) === 0 && /\d+ in focus, \d+ in light, \d+ paused/.test(st), st.slice(0, 300));
   check("Settings shows what every bot did in the last 24 hours, counts only", st.includes("what your bots did in the last 24 hours") && st.includes("check-ins") && st.includes("knowledge entries"), st.slice(0, 300));
   check("a bot with its own routine says it starts on its own", st.includes("starts on its own"), st.slice(0, 300));
   check("the limits are tucked under Advanced, folded", !st.includes("31 of 40") && (await page.locator("details#adv").count()) === 1 && !(await page.locator("details#adv").getAttribute("open") !== null));
@@ -540,23 +540,28 @@ for (const [file, host, name] of [["consent.html", "tjyhrwoqlwvnmgggckqd.supabas
   check("one bot cannot be given more than all bots together", (await page.locator("[data-dlmsg]").innerText()).includes("more than all the bots"), await page.locator("[data-dlmsg]").innerText());
   await page.fill("[data-dl=tasks_per_bot]", "12"); await page.tap("[data-dlsave]"); await page.waitForTimeout(300);
   check("valid numbers save", (await page.locator("[data-dlmsg]").innerText()).startsWith("Saved"), await page.locator("[data-dlmsg]").innerText());
-  check("the demo's switches and pace buttons are switched off", (await page.locator("[data-proj] [data-pace=off]").first().isDisabled()) && (await page.locator("[data-sw=starts]").isDisabled()));
+  check("the demo's switches are switched off", await page.locator("[data-sw=starts]").isDisabled());
   await ctx.close(); }
 if (!OLD_DB) { const p = await open(devices["iPhone 13"], "#settings"); await p.waitForTimeout(800);   // signed in: starting, usage and the limits read and save through the real functions
   const tx0 = (await p.locator("main").innerText()).toLowerCase();
   check("signed-in Settings shows how often projects start, usage and Advanced", tx0.includes("starting your bots") && tx0.includes("what your bots did in the last 24 hours") && (await p.locator("details#adv").count()) === 1, p.errors.join() + tx0.slice(0, 200));
   const [pj0] = await db("projects", "order=name&limit=1");
-  const row0 = p.locator(`[data-proj="${pj0.id}"]`);
-  await row0.locator("[data-pace=off]").tap(); await p.waitForTimeout(900);
-  check("choosing Off for a project saves it", (await db("projects", `id=eq.${pj0.id}`))[0].wake_pace === "off");
-  check("and the choice shows as pressed, marked as set by you", (await p.locator(`[data-proj="${pj0.id}"] [data-pace=off]`).getAttribute("aria-pressed")) === "true" && (await p.locator(`[data-proj="${pj0.id}"]`).innerText()).includes("Set by you"));
   await p.goto(BASE + `#projects/${pj0.id}/full`); await p.reload(); await p.waitForTimeout(1500);
   await shot(p, "project-pace");
-  check("the project page has the same choice, with a way back to following the project", (await p.locator("#pacebox [data-pace=light]").count()) === 1 && (await p.locator("#pacebox [data-pace=follow]").count()) === 1, p.errors.join());
-  await p.locator("#pacebox [data-pace=light]").tap(); await p.waitForTimeout(900);
-  check("choosing Light on the project page saves it", (await db("projects", `id=eq.${pj0.id}`))[0].wake_pace === "light");
-  await p.locator("#pacebox [data-pace=follow]").tap(); await p.waitForTimeout(900);
-  check("Follow the project again clears the choice", (await db("projects", `id=eq.${pj0.id}`))[0].wake_pace === null);
+  check("the project page has one setting: Pause, Light and Focus", (await p.locator("#pacebox [data-level=pause]").count()) === 1 && (await p.locator("#pacebox [data-level=light]").count()) === 1 && (await p.locator("#pacebox [data-level=focus]").count()) === 1, p.errors.join());
+  await p.locator("#pacebox [data-level=pause]").tap(); await p.waitForTimeout(900);
+  check("choosing Pause parks the project", (await db("projects", `id=eq.${pj0.id}`))[0].state === "parked");
+  check("and the label next to the name says Paused", (await p.locator(".phead .pill").first().innerText()).trim() === "Paused", await p.locator(".phead .pill").first().innerText());
+  await p.locator("#pacebox [data-level=light]").tap(); await p.waitForTimeout(900);
+  check("choosing Light saves it as open", (await db("projects", `id=eq.${pj0.id}`))[0].state === "open");
+  await p.locator("#pacebox [data-level=focus]").tap(); await p.waitForTimeout(900);
+  check("choosing Focus saves it", (await db("projects", `id=eq.${pj0.id}`))[0].state === "focus" && (await p.locator("#pacebox [data-level=focus]").getAttribute("aria-pressed")) === "true");
+  await p.locator('[data-tab=settings]').tap(); await p.waitForTimeout(500);
+  await p.locator("[data-close-proj=close]").tap(); await p.waitForTimeout(900);
+  { const r = (await db("projects", `id=eq.${pj0.id}`))[0]; check("Close project closes it and remembers the level", r.state === "closed" && r.closed_from === "focus", JSON.stringify(r)); }
+  if (!(await p.locator("[data-close-proj=reopen]").count())) { await p.locator('[data-tab=settings]').tap(); await p.waitForTimeout(500); }
+  await p.locator("[data-close-proj=reopen]").tap(); await p.waitForTimeout(900);
+  check("Reopen project brings back the same level", (await db("projects", `id=eq.${pj0.id}`))[0].state === "focus");
   await p.goto(BASE + "#settings"); await p.reload(); await p.waitForTimeout(1500);
   await p.tap("#adv > summary"); await p.waitForTimeout(300);
   check("both switches start off", (await p.locator("[data-sw=starts]").getAttribute("aria-checked")) === "false" && (await p.locator("[data-sw=writes]").getAttribute("aria-checked")) === "false");
@@ -688,9 +693,9 @@ if (!OLD_DB) { const p = await open(devices["iPhone 13"], "#lists");   // lists:
   // ---- adding a project from Projects, then the connect step ----
   { const nm = `Home - Garden ${dname}`, pv = `Home - Secret ${dname}`, tokn = (await (await fetch(`${API}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: PK, "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) })).json()).access_token;
     await p.goto(BASE + "#projects"); await p.reload(); await p.waitForSelector("[data-addproject]");
-    await p.tap("[data-addproject]"); await p.fill("#ap_name", nm); await shot(p, "add-project"); await p.selectOption("#ap_state", "parked"); await p.tap("#ap_go"); await p.waitForSelector("[data-cp=long]");
+    await p.tap("[data-addproject]"); await p.fill("#ap_name", nm); await shot(p, "add-project"); await p.selectOption("#ap_state", "pause"); await p.tap("#ap_go"); await p.waitForSelector("[data-cp=long]");
     const pj = await db("projects", `name=eq.${encodeURIComponent(nm)}&select=id,state,private`);
-    check("Add project creates the project in the chosen state, not private", pj.length === 1 && pj[0].state === "parked" && pj[0].private === false, JSON.stringify(pj));
+    check("Add project creates the project with the chosen setting (Pause), not private", pj.length === 1 && pj[0].state === "parked" && pj[0].private === false, JSON.stringify(pj));
     await shot(p, "connect-step");
     const st = await p.locator(".sheet").last().innerText();
     check("the connect step shows a start message that names the project, the setup text and the approval step", st.includes(nm) && (await p.locator("[data-cp=start]").count()) === 1 && /Approvals/.test(st) && st.includes(`This project's name in Quorumplane is "${nm}"`), st.slice(0, 200));

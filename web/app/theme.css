@@ -176,7 +176,7 @@ main .acts button[data-act$="-no"]{border-color:var(--alert);color:var(--alert)}
 .pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(17rem,1fr));gap:.6rem}
 :is(main,.sheet) .pcard{display:flex;flex-direction:column;gap:.3rem;align-items:stretch;width:100%;padding:.8rem .9rem;background:var(--card);border:1px solid var(--line);border-radius:12px;min-height:5rem;font-weight:400}
 :is(main,.sheet) .pcard:hover{border-color:var(--mute)}
-.t1{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap}.t1 b{font-size:1.02rem}.t1 .pill{margin-left:auto}
+.t1{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap}.t1 b{font-size:1.02rem}.t1 .pill{margin-left:auto}.pj .t1{display:grid;grid-template-columns:1fr auto;align-items:start}.pj .t1 .pill{grid-column:2;white-space:nowrap}.pj .t1 .lock{grid-column:auto}
 .chips{display:flex;gap:.3rem;flex-wrap:wrap}
 .chip{display:inline-block;background:var(--chip);border-radius:8px;padding:.05rem .5rem;font-size:.78rem;color:var(--ink)}
 .chip.a{color:var(--warn);border:1px solid var(--warn)}.chip.r{color:var(--alert);border:1px solid var(--alert);font-weight:600}
@@ -197,6 +197,8 @@ main .acts button[data-act$="-no"]{border-color:var(--alert);color:var(--alert)}
 :is(main,.sheet) .ptabs button[aria-selected=true]{background:var(--chip);color:var(--ink);font-weight:700}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(6rem,1fr));gap:.5rem;margin:.3rem 0}
 :is(main,.sheet) .stat{display:block;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:.5rem .7rem;font-size:.8rem;color:var(--mute);font-weight:400;min-height:0}
+:is(main,.sheet) .stats{display:flex;flex-wrap:wrap;gap:.4rem;margin:.3rem 0}:is(main,.sheet) .stats .stat{display:inline-flex;gap:.3rem;align-items:baseline;width:auto;padding:.3rem .65rem;border-radius:999px;font-size:.85rem}:is(main,.sheet) .stats .stat b{font-size:.95rem;color:var(--ink)}
+[data-pmsg]:empty{display:none}
 .stat b{display:block;font-size:1.4rem;color:var(--ink)}.stat.r{border-color:var(--alert)}.stat.r b{color:var(--alert)}.stat.a{border-color:var(--warn)}.stat.a b{color:var(--warn)}
 :is(main,.sheet) .rowb{display:flex;flex-wrap:wrap;gap:.1rem .6rem;align-items:baseline;width:100%;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.55rem .8rem;margin:.3rem 0;font-weight:400;min-height:44px}
 .brow{display:flex;align-items:center;gap:.5rem;border-bottom:1px solid var(--line);padding:.2rem 0}

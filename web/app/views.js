@@ -78,7 +78,7 @@ function addProject() {
   const el = layer({ cls: "short" });
   el.innerHTML = `<div class="phead"><h3>Add a project</h3><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>
     <label class="fld">Name <input id="ap_name" maxlength="120" autocomplete="off" placeholder="For example Home - Garden"></label>
-    <label class="fld">State <select id="ap_state"><option value="open">Open: bots may work on it</option><option value="focus">Focus: this is what I am working on now</option><option value="parked">Parked: not now</option><option value="closed">Closed</option></select></label>
+    <label class="fld">How often its bots start <select id="ap_state"><option value="focus">Focus: whenever work is waiting</option><option value="light">Light: a few times a day</option><option value="pause">Pause: never started</option></select></label>
     <label class="fld"><input id="ap_priv" type="checkbox"> Private: no bot can see it, and it cannot be connected to one</label>
     <p class="mut" id="ap_msg" role="status"></p>
     <div class="acts"><button data-close>Cancel</button><button class="yes" id="ap_go">Create</button></div>`;
@@ -91,7 +91,7 @@ function addProject() {
     if (r.error) { el.querySelector("#ap_go").disabled = false; msg.textContent = r.error.message === "title_size" ? "The name must be 1 to 120 characters." : r.error.message === "project_exists" ? "A project with that name already exists." : r.error.message; return; }
     const id = r.data?.id;
     let note = "";
-    if (st !== "open" && id) { const u = await sb.rpc("owner_set_project_state", { p_id: id, p_state: st, p_cap: null }); if (u.error) note = u.error.message === "too_many_focus_projects" ? "It was made Open, because three projects are already in Focus. Park or close one to make room." : "It was made Open; the state could not be set: " + u.error.message; }
+    if (id) { const u = await setLevel(id, st); if (u.error) note = "It was made with the default setting; the choice could not be saved: " + u.error.message; }
     C.draw();
     if (priv) { el.innerHTML = `<div class="phead"><h3>Added “${esc(nm)}”</h3><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>${note ? `<p class="mut" role="status">${esc(note)}</p>` : ""}<p class="mut">It is private, so no bot can see it and there is nothing to connect. Your own tasks can use it.</p><div class="acts"><button class="yes" data-close>Done</button></div>`; return; }
     connectStep(el, { id, name: nm, note });
@@ -141,7 +141,7 @@ export async function drawProjects(main, route) {
     p.blocked ? `<span class="chip r">${p.blocked} blocked</span>` : "", p.done_this_week ? `<span class="chip">${p.done_this_week} done this week</span>` : ""].join("");
   const bots = (p) => p.bots.length ? p.bots.map((b) => esc(b.display_name || b.name)).join(", ") : "Just you";
   const item = (p) => mode === "cards"
-    ? `<button class="pcard" data-open="${p.id}"><span class="t1"><b>${esc(p.name)}</b>${p.private ? lock : ""}<span class="pill">${esc(p.state)}</span></span><span class="s">${esc(p.area ?? "")}${p.area ? " · " : ""}${bots(p)}</span><span class="chips">${chips(p) || '<span class="s">Nothing open</span>'}</span></button>`
+    ? `<button class="pcard pj" data-open="${p.id}"><span class="t1"><b>${esc(p.name)}</b>${p.private ? lock : ""}<span class="pill">${esc(levelName(p.state))}</span></span><span class="s">${esc(p.area ?? "")}${p.area ? " · " : ""}${bots(p)}</span><span class="chips">${chips(p) || '<span class="s">Nothing open</span>'}</span></button>`
     : `<button class="prow" data-open="${p.id}"><b>${esc(p.name)}</b>${p.private ? lock : ""}<span class="s">${p.open_tasks} ${p.open_tasks === 1 ? "task" : "tasks"} open</span>${p.blocked ? `<span class="chip r">${p.blocked} blocked</span>` : ""}<span class="go2">›</span></button>`;
   const full = route?.id && (route.full || (route.tab && route.tab !== "overview"));   // the sheet is a preview of the overview; any other tab is the full profile
   main.innerHTML = full ? "" : `<div class="bar2">${seg("pv", [["cards", "Cards"], ["list", "List"]], mode)}<span class="sp"></span><button class="yes" data-addproject>+ Add project</button><button data-connect>Connect</button></div>
@@ -165,7 +165,7 @@ async function openProject(el, id, tab0, mode) {
   const o = ov.data, p = o.project;
   const TABS = [["overview", "Overview"], ["breakdown", "Breakdown"], ["board", "Board"], ["activity", "Activity"], ["bots", "Bots"], ["knowledge", "Knowledge"], ["settings", "Settings"]];
   let tab = mode !== "sheet" && TABS.some(([k]) => k === tab0) ? tab0 : "overview";
-  el.innerHTML = `<div class="phead">${mode === "page" ? '<button class="x" data-back aria-label="Back to projects">‹</button>' : ""}<h3>${esc(p.name)}${p.private ? lock : ""}</h3><span class="pill">${esc(p.state)}</span><span class="sp"></span>
+  el.innerHTML = `<div class="phead">${mode === "page" ? '<button class="x" data-back aria-label="Back to projects">‹</button>' : ""}<h3>${esc(p.name)}${p.private ? lock : ""}</h3><span class="pill">${esc(levelName(p.state))}</span><span class="sp"></span>
     ${mode === "sheet" ? '<button class="x" data-expand aria-label="Open as full page" title="Open as full page">⤢</button><button class="x" data-close aria-label="Close">×</button>' : ""}</div>
     ${mode === "sheet" ? `<div class="acts"><button class="yes" data-expand>Open full profile ›</button></div>` : `<div class="ptabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="false">${l}</button>`).join("")}</div>`}<div class="pbody"></div>`;
   const body = el.querySelector(".pbody");
@@ -180,13 +180,13 @@ async function openProject(el, id, tab0, mode) {
     overview: async (b) => {
       const cnt = o.counts ?? {}, n = (k) => cnt[k] ?? 0;
       b.innerHTML = `${o.active_sprint ? `<div class="t"><span class="mut">SPRINT GOAL</span><div>${esc(o.active_sprint.goal)}</div></div>` : ""}
-        <div class="stats">${["inbox", "next", "doing", "review", "blocked", "later", "done"].map((k) => { const c = k === "later" ? n("waiting") + n("someday") : n(k); return `<button class="stat ${k === "blocked" && c ? "r" : k === "review" && c ? "a" : ""}" data-tab="board"><b>${c}</b>${k === "later" ? "Later" : STATUS[k]}</button>`; }).join("")}</div>
         <div id="pacebox"></div>
+        <div class="stats">${["inbox", "next", "doing", "review", "blocked", "later", "done"].map((k) => { const c = k === "later" ? n("waiting") + n("someday") : n(k); return c ? `<button class="stat ${k === "blocked" ? "r" : k === "review" ? "a" : ""}" data-tab="board"><b>${c}</b> ${k === "later" ? "Later" : STATUS[k]}</button>` : ""; }).join("") || '<span class="mut">Nothing open yet.</span>'}</div>
         <h2>Working on it</h2>${o.bots.length ? o.bots.map((x) => `<button class="rowb" data-bot="${x.id}"><b>${esc(x.display_name || x.name)}</b><span class="s">${esc(x.platform ?? "")} · ${esc(rn(x.role))}${x.paused ? " · paused" : ""} · seen ${ago(x.last_seen)}</span></button>`).join("") : '<p class="mut">Just you. No bot works on this project.</p>'}
         ${o.sections.length ? `<h2>Sections</h2>${o.sections.map((s) => `<button class="rowb" data-tab="breakdown"><b>${esc(s.name)}</b><span class="s">${s.open} open</span></button>`).join("")}` : ""}
         <h2>Knowledge</h2><button class="rowb" data-tab="knowledge"><b>${o.knowledge.entries} records, ${o.knowledge.notes} notes</b><span class="s">Last activity ${ago(o.last_event_at)}</span></button>
         ${o.brief ? `<p class="mut">Project brief v${o.brief.version}, last changed by ${who(o.brief.changed_by)} ${ago(o.brief.at)}.</p>` : ""}`;
-      if (mode !== "sheet") paceBox(b.querySelector("#pacebox"), id);
+      paceBox(b.querySelector("#pacebox"), id);
     },
     breakdown: async (b) => {
       const ts = await taskRows("open"); if (!ts) return;
@@ -214,7 +214,7 @@ async function openProject(el, id, tab0, mode) {
     },
     settings: async (b) => {
       b.innerHTML = `<div class="sw2"><span>Private (hidden from every bot)</span>${lockToggle(p.private, 'data-set="private"', "Private: hidden from every bot")}</div>
-        <label class="fld">State <select data-set="state">${["open", "focus", "parked", "closed"].map((s) => `<option ${s === p.state ? "selected" : ""}>${s}</option>`).join("")}</select></label>
+        <div class="sw2"><span>${p.state === "closed" ? "This project is closed. Nothing starts and bots cannot work on it." : "Close this project when it is finished. You can reopen it later."}</span><button data-close-proj="${p.state === "closed" ? "reopen" : "close"}">${p.state === "closed" ? "Reopen project" : "Close project"}</button></div>
         <h2>Sections</h2>${o.sections.map((s) => `<div class="sw2"><span>${esc(s.name)} <span class="s">${s.open} open</span></span><button data-delsec="${s.id}">Delete</button></div>`).join("") || '<p class="mut">No sections yet. Sections group the breakdown.</p>'}
         <div class="bar2"><input id="newsec" maxlength="60" placeholder="New section name"><button data-addsec>Add</button></div>
         <p class="mut" style="margin-top:1rem">Weekly caps, lanes and connecting a project are under <button class="link" data-sub-go="manage">Connections and settings</button>.</p>`;
@@ -238,9 +238,10 @@ async function openProject(el, id, tab0, mode) {
     }
     if (q("[data-addsec]")) { const v = el.querySelector("#newsec").value.trim(); if (!v) return; const r = await sb.rpc("owner_add_section", { p_project: id, p_name: v }); if (r.error) return err(r.error); return void C.draw(); }
     if (q("[data-delsec]")) { if (!confirm("Delete this section? Its tasks stay in the project.")) return; const r = await sb.rpc("owner_delete_section", { p_id: q("[data-delsec]").dataset.delsec }); if (r.error) return err(r.error); return void C.draw(); }
+    if (q("[data-close-proj]")) { const closing = q("[data-close-proj]").dataset.closeProj === "close"; const r = await setClosed(id, closing); if (r.error) return err(r.error); return void C.draw(); }
     if (q("[data-sub-go]")) return void C.manage("projects");
   };
-  el.onchange = async (e) => { if (e.target.dataset.set === "state") { const r = await sb.rpc("owner_set_project_state", { p_id: id, p_state: e.target.value, p_cap: null }); if (r.error) err(r.error); else C.draw(); } };
+  el.onchange = null;
   paint();
 }
 
@@ -316,32 +317,50 @@ export function wakeLine(b) {
     bot_cap: `Reached its limit of ${st.bot_cap} starts a day (${st.wakes_24h} used).${when(st.free_at)}`,
     empty_streak: `Slowed to one start a day because its last starts found nothing to do.${when(st.free_at)}`,
     global_cap: `All projects together reached their limit of ${st.all_bots_cap} starts a day.${when(st.free_at)}`,
-    pace_off: "Off for this project, so it is never started.", project_parked: "Its project is parked or closed, so nothing starts.",
+    pace_off: "Its project is paused, so it is never started.", project_parked: "Its project is paused or closed, so nothing starts.",
     bot_paused: "This bot is paused.", bot_blocked: "Stopped for a while by the usage limit.", off: "Starting is paused for this bot.",
     stopped: "Starting stopped after a failure. Open the bot's page to fix it." }[s];
   return t ?? "";
 }
-const PACES = [["off", "Off", "never started"], ["light", "Light", "a few a day"], ["focus", "Focus", "when work waits"]];
-const paceSeg = (pace, light, limited, attr) => `<div class="seg" role="group" aria-label="How often this project's bot is started">${PACES.map(([v, l, d]) =>
-  `<button ${attr}="${v}" aria-pressed="${pace === v}">${l}<small>${v === "light" && limited ? `up to ${light} a day` : d}</small></button>`).join("")}</div>`;
-const PACE_HELP = '<p class="mut">Off means this project\'s bot is never started. Light starts it when work is waiting, a few times a day at most. Focus starts it whenever work is waiting.</p>';
+// One setting per project: Pause, Light or Focus (stored as the project's state parked, open or focus). Closing is separate.
+export const levelName = (state) => ({ parked: "Paused", open: "Light", focus: "Focus", closed: "Closed" }[state] ?? state);
+const LEVELS = [["pause", "Pause", "never started"], ["light", "Light", "a few a day"], ["focus", "Focus", "when work waits"]];
+const levelOf = (state) => ({ parked: "pause", open: "light", focus: "focus" }[state] ?? null);
+const levelSeg = (cur, light, limited) => `<div class="seg" role="group" aria-label="How often this project's bots are started">${LEVELS.map(([v, l, d]) =>
+  `<button data-level="${v}" aria-pressed="${cur === v}">${l}<small>${v === "light" && limited ? `up to ${light} a day` : d}</small></button>`).join("")}</div>`;
+const LEVEL_HELP = { pause: "Paused: its bots are never started and worker bots cannot add or take tasks here.", light: "Light: its bots are started when work is waiting, a few times a day at most.", focus: "Focus: its bots are started whenever work is waiting." };
+const missingFn = (e) => e && (e.code === "PGRST202" || /could not find the function|schema cache/i.test(e.message ?? ""));
+// Save the level. A database from before the single setting has the state and the pace apart; set both the same way.
+export async function setLevel(id, level) {
+  const r = await sb.rpc("owner_set_project_level", { p_id: id, p_level: level });
+  if (!missingFn(r.error)) return r;
+  const u = await sb.rpc("owner_set_project_state", { p_id: id, p_state: { pause: "parked", light: "open", focus: "focus" }[level], p_cap: null });
+  if (u.error) return u;
+  await sb.rpc("owner_set_project_wake_pace", { p_project: id, p_pace: { pause: "off", light: "light", focus: "focus" }[level] });
+  return u;
+}
+export async function setClosed(id, closed) {
+  const r = await sb.rpc(closed ? "owner_close_project" : "owner_reopen_project", { p_id: id });
+  if (!missingFn(r.error)) return r;
+  return sb.rpc("owner_set_project_state", { p_id: id, p_state: closed ? "closed" : "open", p_cap: null });
+}
 
-// The choice for one project, on the project's page (Overview).
+// The one setting for a project, on its preview sheet and its page (Overview).
 export async function paceBox(el, projectId) {
   const r = await sb.rpc("owner_wake_overview");
   if (r.error || !r.data) { el.innerHTML = ""; return; }   // a database without it: nothing to show
   const o = r.data, p = (o.projects ?? []).find((x) => x.id === projectId);
   if (!p) { el.innerHTML = ""; return; }
-  const lim = r.data.starts_limited, light = o.light_starts ?? 2;
-  el.innerHTML = `<h2>Starting this project's bot</h2><div class="t">${paceSeg(p.pace, light, lim, "data-pace")}
-    <p class="mut">${p.pace_set ? `Set by you. <button class="lnk" data-pace="follow">Follow the project again</button>` : `Following the project: it is ${esc(p.state)}. Tap a choice to set it yourself.`}</p>
-    ${(p.bots ?? []).length ? p.bots.map((b) => `<div class="stl"><b>${esc(b.display_name || b.name)}</b> <span class="mut">${esc(wakeLine(b))}</span></div>`).join("") : '<p class="mut">No bot works on this project yet.</p>'}
-    ${PACE_HELP}<p class="mut" data-pmsg role="status"></p></div>`;
-  if (DEMO) el.querySelectorAll("[data-pace]").forEach((b) => { b.disabled = true; });
+  const lim = o.starts_limited, light = o.light_starts ?? 2, closed = p.state === "closed";
+  const cur = levelOf(p.state);
+  el.innerHTML = `<div class="t">${closed ? `<p class="mut">This project is closed, so nothing starts. <button data-reopen>Reopen project</button></p>` : `${levelSeg(cur, light, lim)}<p class="mut">${LEVEL_HELP[cur]}</p>`}
+    ${(p.bots ?? []).map((b) => `<div class="stl"><b>${esc(b.display_name || b.name)}</b> <span class="mut">${esc(wakeLine(b))}</span></div>`).join("")}<p class="mut" data-pmsg role="status"></p></div>`;
+  if (DEMO) el.querySelectorAll("[data-level],[data-reopen]").forEach((b) => { b.disabled = true; });
   el.onclick = async (e) => {
-    const b = e.target.closest("[data-pace]"); if (!b) return;
-    const x = await sb.rpc("owner_set_project_wake_pace", { p_project: projectId, p_pace: b.dataset.pace });
+    const b = e.target.closest("[data-level],[data-reopen]"); if (!b) return;
+    const x = b.dataset.reopen !== undefined ? await setClosed(projectId, false) : await setLevel(projectId, b.dataset.level);
     if (x.error) { const m = el.querySelector("[data-pmsg]"); if (m) m.textContent = "Could not save. " + x.error.message; return; }
+    const pill = el.closest(".sheet, #pp")?.querySelector(".phead .pill"); if (pill && x.data?.state) pill.textContent = levelName(x.data.state);
     paceBox(el, projectId);
   };
 }
@@ -353,9 +372,6 @@ export async function drawStarting(main, extra = []) {
   if (ov.error || !ov.data) return false;   // a database older than this keeps the classic cards
   const o = ov.data, L = lo.error ? null : lo.data, box = document.createElement("div"); main.appendChild(box);
   const light = L?.light_starts ?? 2, limited = !!o.starts_limited;
-  const rows = (o.projects ?? []).map((p) => `<div class="t pace" data-proj="${esc(p.id)}"><b>${esc(p.name)}${p.private ? lock : ""}</b> <span class="pill">${esc(p.state)}</span>
-      ${paceSeg(p.pace, light, limited, "data-pace")}
-      <div class="mut">${p.pace_set ? "Set by you." : "Following the project."} ${(p.bots ?? []).length ? esc(wakeLine(p.bots[0])) : "No bot works on this project yet."}</div></div>`).join("");
   const usage = (L?.bots ?? []).filter((b) => b.role !== "observer");
   const typical = (d) => { const prev = d.slice(0, -1).filter((n) => n > 0); return prev.length ? prev.reduce((a, c) => a + c, 0) / prev.length : null; };
   const usageRow = (b) => { const t = typical(b.days ?? []), unusual = t != null && b.calls >= 50 && b.calls >= 3 * t;
@@ -365,8 +381,8 @@ export async function drawStarting(main, extra = []) {
       <div class="ubs">${bit("check-ins", b.reads)}${b.own_routine ? '<span class="ub mut">Starts on its own</span>' : b.wake_configured === false ? '<span class="ub mut">Not set up for starting</span>' : bit("starts", b.starts, b.cap?.starts, b.would_be?.starts)}${bit("tasks added", b.tasks, b.cap?.tasks, b.would_be?.tasks)}${bit("knowledge entries", b.entries, b.cap?.entries, b.would_be?.entries)}${bit("requests to you", b.requests, b.cap?.requests, b.would_be?.requests)}</div>
       <div class="mut">${b.calls} requests in all · ${Math.max(1, Math.round((b.bytes ?? 0) / 1024))} KB moved${t != null ? ` · usually about ${Math.round(t)} a day` : ""}</div></div>`; };
   const sw = (kind, on, title, desc) => `<div class="sw2"><div><b>${title}</b><div class="mut">${desc}</div></div><button class="switch" role="switch" aria-checked="${on}" data-sw="${kind}" aria-label="${title}"><span class="track"></span></button></div>`;
-  box.innerHTML = `<h2>Starting your bots</h2><p class="mut">Quorumplane starts a bot only when work is waiting for it. Choose how often, for each project. Bots with their own routine (like your chief of staff) start on their own and are not listed here.</p>${PACE_HELP}
-    ${rows || '<p class="mut">No projects yet.</p>'}
+  box.innerHTML = `<h2>Starting your bots</h2><p class="mut">Quorumplane starts a bot only when work is waiting for it. How often is one setting on each project (Pause, Light or Focus): open a project and choose. Bots with their own routine (like your chief of staff) start on their own.</p>
+    <p class="mut">${(o.projects ?? []).filter((p) => p.state === "focus").length} in Focus, ${(o.projects ?? []).filter((p) => p.state === "open").length} in Light, ${(o.projects ?? []).filter((p) => p.state === "parked").length} paused.</p>
     <p class="mut">All projects together: <b>${o.total_24h}</b> starts in the last 24 hours${limited ? ` of at most ${o.total_cap}` : " (no limit set, only a very high ceiling)"}.</p>
     ${L ? `<h2>What your bots did in the last 24 hours</h2><p class="mut">Counts only, nothing from inside the notes. A bot that is much busier than its usual day is marked.</p>${usage.map(usageRow).join("") || '<p class="mut">No bots yet.</p>'}
       <p class="mut">All bots together made ${L.requests_24h} requests (reads included). You are told if that passes ${L.ceilings.all_requests} in a day.</p>` : ""}
@@ -378,13 +394,11 @@ export async function drawStarting(main, extra = []) {
       ${sw("writes", L.writes_limited, "Limit what bots add", "Off: a bot may add as much as it needs (up to the ceiling). On: each bot is held to the daily numbers below, and a bot that reaches one is told to try again tomorrow.")}
       <p class="mut">Ceilings that always apply: ${L.ceilings.bot_writes} of each kind of item a day per bot, ${L.ceilings.project_starts} starts a day per project, ${L.ceilings.all_starts} in all. Only a release changes these.</p>` : ""}
       <div id="advcards"></div></details>`;
-  if (DEMO) box.querySelectorAll("[data-pace],[data-sw],[data-savestart]").forEach((b) => { b.disabled = true; });   // the demo changes nothing
+  if (DEMO) box.querySelectorAll("[data-sw],[data-savestart]").forEach((b) => { b.disabled = true; });   // the demo changes nothing
   const adv = box.querySelector("#advcards"); for (const f of extra) await f(adv);
   box.onclick = async (e) => {
     const t = e.target.closest("button"); if (!t) return;
-    if (t.dataset.pace) { const id = t.closest("[data-proj]").dataset.proj;
-      const x = await sb.rpc("owner_set_project_wake_pace", { p_project: id, p_pace: t.dataset.pace }); if (!x.error) { box.remove(); drawStarting(main, extra); } }
-    else if (t.dataset.sw) { const on = t.getAttribute("aria-checked") !== "true";
+    if (t.dataset.sw) { const on = t.getAttribute("aria-checked") !== "true";
       const x = await sb.rpc("owner_set_limit_switch", { p_kind: t.dataset.sw, p_on: on }); if (!x.error) { box.remove(); const d = await drawStarting(main, extra); document.getElementById("adv")?.setAttribute("open", ""); return d; } }
     else if (t.hasAttribute("data-savestart")) { const m = box.querySelector("[data-startmsg]"), n = Number(box.querySelector("[data-lightn]").value), tot = Number(box.querySelector("[data-totaln]").value);
       const a = await sb.rpc("owner_set_light_starts", { p_n: n }), b = await sb.rpc("owner_set_wake_limits", { p_global_daily_cap: tot });
@@ -400,7 +414,7 @@ async function drawWake(box, botId) {
   const form = (replace) => `<div class="wform"><label class="fld">Fire URL<input type="url" data-wurl placeholder="https://api.anthropic.com/v1/claude_code/routines/…/fire" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"></label>
       <label class="fld">Token<input type="password" data-wtok placeholder="Paste the token" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
       <div class="acts"><button class="yes" data-wsave disabled aria-disabled="true">${replace ? "Replace Fire URL and token" : "Save"}</button></div></div>`;
-  const pace = { off: "Off", light: "Light", focus: "Focus" }[w.pace] ?? "Light";
+  const pace = { off: "Paused project", light: "Light", focus: "Focus" }[w.pace] ?? "Light";
   box.innerHTML = `<h2>Starting this project's Claude</h2>` + (w.configured ? `<div class="t"><b>${w.stopped === "refused" || w.stopped === "not_found" || w.stopped === "rejected" ? "⚠ Starting stopped working" : w.stopped === "unreachable" ? "⚠ Anthropic did not answer" : w.enabled ? "✓ Starting is set up" : "Starting is paused"}</b>
       <div class="mut">${w.last_wake_at ? `Last started ${ago(w.last_wake_at)}${w.last_status && w.last_status >= 300 ? " (it did not go through)" : ""}` : "Has not started yet"} · ${w.wakes_24h} start${w.wakes_24h === 1 ? "" : "s"} in the last 24 hours${w.queued ? " · one is queued" : ""}</div>
       ${w.stopped ? `<div class="mut" role="status">${esc(w.stopped === "refused" ? "Anthropic refused the token (it may have been revoked or mistyped). Its tasks are safe on the board. Choose Replace Fire URL and token and paste the new ones." : w.stopped === "not_found" ? "Anthropic could not find the routine (the Fire URL is wrong or the routine was deleted). Replace the Fire URL and token." : w.stopped === "rejected" ? "Anthropic rejected the request. Replace the Fire URL and token." : "Anthropic did not answer. It tries again by itself; nothing is lost.")}</div>` : ""}

@@ -4,13 +4,13 @@ begin;
 -- the limits are switched off after a release (migration 20261225000000); these tests check them
 update public.deployment_settings set value = '1' where key in ('writes_limit_on', 'starts_limit_on');
 select plan(19);
-insert into public.projects (id, name, last_touched) values
-  ('dddddddd-0000-4000-8000-0000000000e1', 'lim-open', now()),
-  ('dddddddd-0000-4000-8000-0000000000e2', 'lim-quiet', now() - interval '20 days'),
-  ('dddddddd-0000-4000-8000-0000000000e3', 'lim-quiet-empty', now() - interval '20 days'),
-  ('dddddddd-0000-4000-8000-0000000000e4', 'lim-focus', now()),
-  ('dddddddd-0000-4000-8000-0000000000e5', 'lim-parked', now()),
-  ('dddddddd-0000-4000-8000-0000000000e6', 'lim-private-quiet', now() - interval '30 days');
+insert into public.projects (id, name, last_touched, state) values
+  ('dddddddd-0000-4000-8000-0000000000e1', 'lim-open', now(), 'open'),
+  ('dddddddd-0000-4000-8000-0000000000e2', 'lim-quiet', now() - interval '20 days', 'open'),
+  ('dddddddd-0000-4000-8000-0000000000e3', 'lim-quiet-empty', now() - interval '20 days', 'open'),
+  ('dddddddd-0000-4000-8000-0000000000e4', 'lim-focus', now(), 'open'),
+  ('dddddddd-0000-4000-8000-0000000000e5', 'lim-parked', now(), 'open'),
+  ('dddddddd-0000-4000-8000-0000000000e6', 'lim-private-quiet', now() - interval '30 days', 'open');
 update public.projects set state = 'focus' where id = 'dddddddd-0000-4000-8000-0000000000e4';
 update public.projects set state = 'parked' where id = 'dddddddd-0000-4000-8000-0000000000e5';
 update public.projects set private = true where id = 'dddddddd-0000-4000-8000-0000000000e6';
@@ -58,7 +58,7 @@ select throws_ok(format($$select public.claim_task('cccccccc-0000-4000-8000-0000
 -- at most 3 in focus
 update public.projects set state = 'focus' where id in ('dddddddd-0000-4000-8000-0000000000e2', 'dddddddd-0000-4000-8000-0000000000e3');
 set local role authenticated; select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-0000000000a1","role":"authenticated"}', true);
-select throws_ok($$select public.owner_set_project_state('dddddddd-0000-4000-8000-0000000000e5', 'focus')$$, 'P0001', 'too_many_focus_projects', 'a fourth focus project is refused');
+select lives_ok($$select public.owner_set_project_state('dddddddd-0000-4000-8000-0000000000e5', 'focus')$$, 'there is no limit on focus projects any more');
 select throws_ok($$select public.owner_set_project_state('dddddddd-0000-4000-8000-0000000000e5', 'nonsense')$$, 'P0001', 'invalid_project_state', 'an unknown state is refused');
 reset role;
 select set_config('request.jwt.claims', '', true);
