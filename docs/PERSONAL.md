@@ -35,7 +35,7 @@ Steps marked **You** need the owner; everything else is done by workflows or by 
    should send a notification to your phone.
 5. **Claude**: switches the app's default to the personal project (one small pull request, merged by Claude) and
    tells you when it is live.
-6. **You**: open `https://rseitzberg.github.io/quorumplane/app/` on your phone, sign in, Share, Add to Home Screen.
+6. **You**: open your app address (the site address you built, ending in `/app/`) on your phone, sign in, Share, Add to Home Screen.
 7. **You**: Tasks, "New project": paste your list of projects, one per line (add `(private)` after any you want
    hidden from bots). Recovery is never shown to bots whatever you do.
 8. **You**: connect Grok to `https://grwryedteipeouqeiqho.supabase.co/functions/v1/mcp` (a custom connector, no client

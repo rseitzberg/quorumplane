@@ -105,10 +105,9 @@ node scripts/test-mcp.mjs
 
 ## The screen
 
-To run the owner's app against your own project, follow [OWN_COPY.md](OWN_COPY.md): it covers the project address file
-(`web/projects.js`), hosting the `web/` folder, creating your login and marking it as the owner.
+To run the owner's app against your own project, follow [OWN_COPY.md](OWN_COPY.md): it covers building and hosting your own site,
+creating your login and marking it as the owner.
 
-`web/app/` is the signed-in app (a PWA, published with GitHub Pages at `/quorumplane/app/`). To
-anyone who is not signed in it shows only a sign-in form and requests no data. The app opens the personal project by default (`defaultProject` in `web/app/config.js`); add
-`?project=demo` for the demo project. `web/demo/` is the separate public view-only demo
+`web/app/` is the signed-in app (a PWA). Each owner serves it from their own site, built by `scripts/build-personal-site.mjs`; the public GitHub Pages site only has the demo and a "moved" page at `/app/`. To
+anyone who is not signed in it shows only a sign-in form and requests no data. The app opens the project named `personal` (the build script writes it); the demo page is separate. `web/demo/` is the separate public view-only demo
 (see [DEMO.md](DEMO.md)): fictional data bundled in the page, no sign-in, no database.

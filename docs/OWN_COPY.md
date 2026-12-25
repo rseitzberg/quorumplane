@@ -8,9 +8,9 @@ made through the local auth API instead of the dashboard): the owner script refu
 second run, and a logged-out request returns `[]`. Re-run on 2026-12-24 against the current migrations (a fresh local stack; the local stack also loads `supabase/seed.sql`, which a hosted `db push` does not, so a real new owner sees empty screens while the local one sees two demo projects): placeholder email refused, owner made, second run refused, logged-out request `[]`, the new owner can read the board, the rules server answers 401 without a token. Local Supabase allows sign-ups by default, so the "turn sign-ups off" step 4 matters on the hosted project: a test sign-up succeeded locally. Not yet run on a fresh hosted project by anyone but the maintainer's own
 (no stranger has followed it end to end; if you do, please say what broke). The steps that can only be checked on a real hosted
 project are: creating the project and login in the dashboard (1, 4), `link`, `db push --remote` and `functions deploy` (2, 3),
-and everything in step 6 (fork, Pages, the `personal` environment, the sign-in workflow).
+and everything in steps 6 and 7 (your own site, the `personal` environment, the sign-in workflow).
 
-You need: Git, Node.js 20 or newer, a free [Supabase](https://supabase.com) account, a [GitHub](https://github.com) account (the app is published with GitHub Pages from your own copy of this repository), and about an hour. Docker is not needed for this guide. The commands were checked with Supabase CLI 3.7.0; `npx` will offer to download the CLI the first time (answer `y`), and newer versions may differ.
+You need: Git, Node.js 20 or newer, a free [Supabase](https://supabase.com) account, a [GitHub](https://github.com) account, a free static host for the app (Cloudflare, Netlify or similar, ideally with a domain name you own), and about an hour. Docker is not needed for this guide. The commands were checked with Supabase CLI 3.7.0; `npx` will offer to download the CLI the first time (answer `y`), and newer versions may differ.
 
 ## 1. Create the project
 
@@ -20,7 +20,7 @@ In Supabase, create a new project. Note its **project ref** (the 20 letters in i
 ## 2. Get the code and send the database to your project
 
 First make your own copy on GitHub: open [the repository](https://github.com/rseitzberg/quorumplane), press **Fork**, and then
-clone **your fork** (you will push to it in step 6, which you cannot do to the original). Replace `<you>` with your GitHub name:
+clone **your fork** (the sign-in workflow in step 7 runs from your own copy of the repository, not the original). Replace `<you>` with your GitHub name:
 
 ```sh
 git clone https://github.com/<you>/quorumplane.git
@@ -59,30 +59,36 @@ whole file into the dashboard's SQL editor and press Run. It refuses if an owner
 email is not exactly one confirmed login, or if you forgot to change the address. Nobody becomes the owner
 by signing up: that rule was removed on purpose and must not come back.
 
-## 6. Open the app
+## 6. Put the app on the web
 
-The app is the static files in `web/` (the app in `web/app/`, the bot sign-in pages in `web/oauth/`).
+The app is the static files in `web/app/`. Your own site is built from them by `scripts/build-personal-site.mjs`, which points it at your
+project only (no demo, no one else's project address) and adds the security headers. Any static host that runs a build command and takes
+a variable works; Cloudflare Workers (free, connected to your fork) is the one tested:
 
-1. Open `web/projects.js` in your clone and put your own project address and publishable key in `QP_PROJECTS.personal`
-   (Supabase dashboard > Project Settings > API). Set `QP_SITE` to where you publish the folder. Both are
-   public by design; never put a secret key here. Leave `demo` alone, or point it at a second project of yours.
-2. Check `defaultProject` in `web/app/config.js` says `personal`.
-3. Commit and push that change to your fork's `main` branch. On your fork, open the **Actions** tab and press the green
-   button to enable workflows (forks start with them off). Then Settings > Pages > Source: **GitHub Actions**. The
-   `pages.yml` workflow publishes `web/` on every change to it (run it by hand from the Actions tab the first time if
-   nothing happened). Your app is then at `https://<you>.github.io/quorumplane/app/`.
-4. Tell your project where its sign-in pages are: run the "Set up the personal project's sign-in" workflow
-   (Actions tab, pick it from the list, Run workflow). It needs a GitHub environment named `personal`
-   (your fork's Settings > Environments > New environment) holding two secrets: `SUPABASE_PROJECT_REF` (the project
-   ref from step 1) and `SUPABASE_ACCESS_TOKEN` (Supabase dashboard > your account > Access Tokens > Generate; treat it
-   like a password). It also makes your one login the owner, so if you ran step 5 already it just says so. It sets the site address
-   from your fork's own Pages address, so nothing needs editing; to use another host, add a repository variable
-   `SITE_URL`. The rules server's links back to the app default to the original Pages address; to change
-   that, save a function secret named `APP_URL` (`npx supabase secrets set APP_URL=https://<you>.github.io/<repo>/app/`).
+- Build command: `node scripts/build-personal-site.mjs`  Output folder: `dist-personal`  (Workers: deploy command `npx wrangler deploy`;
+  `wrangler.jsonc` turns off the `workers.dev` address, so also add a custom domain in the Worker's Settings, or delete those two lines to get a
+  `workers.dev` address while you try it).
+- One variable, `PERSONAL_CONFIG`, with three values separated by spaces: `<project address> <publishable key> <site address>`, for example
+  `https://abcdefghijklmnopqrst.supabase.co sb_publishable_... https://app.example.com`. The first two are in the Supabase dashboard under
+  Project Settings > API (the **publishable** key, never the secret one); the third is where the app will live, with no path at the end.
+  A fourth value (the domain security keys are tied to) is only needed if you later turn on the second step ([SECOND_STEP.md](SECOND_STEP.md)).
+- The GitHub Pages site of your fork is only the public demo; leave it alone.
 
-Sign in with the login from step 4. A new owner sees empty screens; add a project in the app.
+Details and the checks the build makes: [PERSONAL.md](PERSONAL.md), "Your own address".
 
-## 7. Connect a bot
+## 7. Tell your project where the app is, then sign in
+
+1. On your fork, open the **Actions** tab and press the green button to enable workflows (forks start with them off).
+2. Settings > Environments > New environment, named `personal`. Add two secrets: `SUPABASE_PROJECT_REF` (the project ref from step 1) and
+   `SUPABASE_ACCESS_TOKEN` (Supabase dashboard > your account > Access Tokens > Generate; treat it like a password). Add two variables:
+   `SITE_URL` (the site address from step 6) and `CONSENT_PATH` (`/oauth/consent-personal.html`).
+3. Actions > "Set up the personal project's sign-in" > Run workflow. It turns sign-ups off, sets the site address and redirect list, turns on the
+   sign-in the bots use, and makes your one login the owner if step 5 has not already. It prints only on/off values.
+4. Actions > "Set the app address used in alerts and links" > Run workflow (target `personal`). The rules server uses it for links back to the app.
+
+Open your site address, sign in with the login from step 4. A new owner sees empty screens; open **Projects** and add a project.
+
+## 8. Connect a bot
 
 Use the in-app Connect card and [CLAUDE_PROJECTS.md](CLAUDE_PROJECTS.md) or [PLATFORMS.md](PLATFORMS.md).
 Per-bot tokens are the advanced fallback ([SETUP.md](SETUP.md), "Connect a bot").
