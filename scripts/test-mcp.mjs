@@ -252,7 +252,7 @@ const capd = await call(one, "claim_task", { task_id: "11111111-1111-4111-8111-1
 check(capd.isError && capd.text.includes("weekly allowance"), "2.11 an open project over its weekly allowance refuses a claim in plain words");
 sql("update public.projects set state = 'parked' where id = " + P);
 check((await call(one, "claim_task", { task_id: "11111111-1111-4111-8111-111111111f01" })).text.includes("parked"), "2.11 a parked project takes no claims");
-{ const idea = await call(one, "create_task", { project_id: P.replace(/'/g, ""), title: "idea for a parked project" }); check(idea.isError && idea.text.includes("None"), "2.11 a project on None takes no new tasks from a worker bot, and says why"); }
+{ const idea = await call(one, "create_task", { project_id: P.replace(/'/g, ""), title: "idea for a parked project" }); check(idea.isError && idea.text.includes("Paused"), "2.11 a Paused project takes no new tasks from a worker bot, and says why"); }
 sql("update public.projects set state = 'focus', weekly_background_cap = null where id = " + P);
 check(!(await call(one, "claim_task", { task_id: "11111111-1111-4111-8111-111111111f01" })).isError, "2.11 a focus project has no cap");
 sql("update public.tasks set status = 'next', claimed_by = null, claim_expires = null where id = '11111111-1111-4111-8111-111111111f01'");

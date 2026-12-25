@@ -1,4 +1,4 @@
--- One setting per project: None, Light or Focus; closing is separate and reversible (made-up data).
+-- One setting per project: Pause, Light or Focus; closing is separate and reversible (made-up data).
 begin;
 select plan(24);
 insert into public.owners (user_id) values ('aaaaaaaa-0000-4000-8000-0000000000f1');
@@ -8,9 +8,9 @@ insert into public.bots (id, name, platform, role, lane_projects) values ('ccccc
 insert into public.bot_wake (bot_id, secret_id, daily_cap) values ('cccccccc-0000-4000-8000-0000000000f1', gen_random_uuid(), 5);
 select is(public._wake_pace((select b from public.bots b where name = 'os-bot')), 'focus', 'its bot is started on Focus');
 set local role authenticated; select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-0000000000f1","role":"authenticated"}', true);
-select lives_ok($$select public.owner_set_project_level('dddddddd-0000-4000-8000-0000000000f1', 'none')$$, 'the owner sets None');
+select lives_ok($$select public.owner_set_project_level('dddddddd-0000-4000-8000-0000000000f1', 'pause')$$, 'the owner sets Pause');
 reset role;
-select is((select state from public.projects where name = 'os-new'), 'parked', 'None is a parked project');
+select is((select state from public.projects where name = 'os-new'), 'parked', 'Pause is a parked project');
 select is(public._wake_pace((select b from public.bots b where name = 'os-bot')), 'off', 'and its bot is never started');
 set local role authenticated; select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-0000000000f1","role":"authenticated"}', true);
 select lives_ok($$select public.owner_set_project_level('dddddddd-0000-4000-8000-0000000000f1', 'light')$$, 'Light');
@@ -25,13 +25,13 @@ select lives_ok($$select public.owner_reopen_project('dddddddd-0000-4000-8000-00
 reset role;
 select is((select state from public.projects where name = 'os-new'), 'open', 'it comes back as Light');
 select is((select closed_from from public.projects where name = 'os-new'), null, 'and forgets the old level');
--- None: no communication from worker bots; the chief of staff may still add (it waits)
+-- Paused: no communication from worker bots; the chief of staff may still add (it waits)
 update public.projects set state = 'parked' where name = 'os-new';
 insert into public.bots (id, name, platform, role) values ('cccccccc-0000-4000-8000-0000000000f2', 'os-chief', 'grok', 'chief_of_staff');
 select throws_ok($$select public.create_task('cccccccc-0000-4000-8000-0000000000f1', 'dddddddd-0000-4000-8000-0000000000f1', 'an idea')$$, 'P0001', 'project_parked', 'a worker bot cannot add a task to a None project');
 select lives_ok($$select public.create_task('cccccccc-0000-4000-8000-0000000000f2', 'dddddddd-0000-4000-8000-0000000000f1', 'chief adds for Robert')$$, 'the chief of staff can, on the owner''s behalf');
 insert into public.tasks (project_id, title, status, assigned_to) values ('dddddddd-0000-4000-8000-0000000000f1', 'waits in none', 'next', 'os-bot');
-select is(public._wake_waiting((select b from public.bots b where name = 'os-bot'), null), 0, 'work in a None project is not waiting for a bot');
+select is(public._wake_waiting((select b from public.bots b where name = 'os-bot'), null), 0, 'work in a Paused project is not waiting for a bot');
 update public.projects set state = 'closed' where name = 'os-new';
 select throws_ok($$select public.create_task('cccccccc-0000-4000-8000-0000000000f1', 'dddddddd-0000-4000-8000-0000000000f1', 'an idea')$$, 'P0001', 'project_closed', 'nor to a closed one');
 update public.projects set state = 'focus' where name = 'os-new';
@@ -39,12 +39,12 @@ select is(public._wake_waiting((select b from public.bots b where name = 'os-bot
 select lives_ok($$select public.create_task('cccccccc-0000-4000-8000-0000000000f1', 'dddddddd-0000-4000-8000-0000000000f1', 'an idea')$$, 'and the worker can add again');
 -- the general rule: an owner-edited rule gets only the one sentence changed, never replaced by the repo text
 select is((select changed_by from public._rule_current('general')), 'seed', 'the untouched general rule was reseeded');
-select is((select position('none, light or focus' in body) > 0 from public._rule_current('general')), true, 'and names the new levels');
+select is((select position('paused, light or focus' in body) > 0 from public._rule_current('general')), true, 'and names the new levels');
 -- an owner-edited rule: the same sentence swap the migration does, applied to the active text, keeps the owner's other words and the author
 set local role authenticated; select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-0000000000f1","role":"authenticated"}', true);
 select lives_ok($$select public.owner_set_rule('general', 'Mine. Projects are open, focus, parked or closed: if told project_cap_reached, stop and leave a note. End.', 'edit')$$, 'the owner edits the rule');
 reset role;
-select public._rule_put('general', replace((select body from public._rule_current('general')), 'Projects are open, focus, parked or closed:', 'Each project is set to none, light or focus, or is closed:'), (select changed_by from public._rule_current('general')), 'wording');
-select is((select body from public._rule_current('general')), 'Mine. Each project is set to none, light or focus, or is closed: if told project_cap_reached, stop and leave a note. End.', 'only the sentence changed, the owner''s other words stay');
+select public._rule_put('general', replace((select body from public._rule_current('general')), 'Projects are open, focus, parked or closed:', 'Each project is set to paused, light or focus, or is closed:'), (select changed_by from public._rule_current('general')), 'wording');
+select is((select body from public._rule_current('general')), 'Mine. Each project is set to paused, light or focus, or is closed: if told project_cap_reached, stop and leave a note. End.', 'only the sentence changed, the owner''s other words stay');
 select * from finish();
 rollback;
