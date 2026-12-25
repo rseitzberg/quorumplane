@@ -47,7 +47,7 @@ Every bot gets one tool list through the rules server; some tools are kept for o
 - **Every bot:** `my_brief` (start here), `list_tasks`, `list_projects`, `get_task`, `claim_task`, `release_task`, `heartbeat`,
   `add_note`, `set_status`, `create_task`, `flag_needs_human`, `ask_owner`, `submit_proposal`, `submit_sprint_report`, `set_plan`,
   `log_entry`, `check_entry`, `list_entries`, `read_entry`, `search_knowledge`, `read_memory`, `list_memory`, `write_memory`,
-  `propose_system_memory`, `get_rules`, `propose_rule`, `request_to_join`, `get_capability_prompt`, `file_capability_report`.
+  `propose_system_memory`, `get_rules`, `propose_rule`, `request_to_join`, `request_project_access`, `collect_project_key`, `get_capability_prompt`, `file_capability_report`.
   Three more are always available, even when a platform's tool list is out of date: `list_actions`, `read_action`, `change_action`.
 - **Chief of staff only:** `list_bots`, `update_bot`, `create_sub_bot`, `pause_bot`, `update_task`, `review_task`, `brief_facts`,
   `standup_facts`, `project_status`, `submit_daily_brief`, `propose_sprint`, `list_memory_proposals`, `review_memory_proposal`, `usage_overview`,
@@ -133,3 +133,6 @@ Change any of these from the project chat. Bot identity is OAuth sign-in (a per-
 A task is claimable only from `next`. A bot sees only tasks in its lane projects; personal tasks are invisible to bots.
 `flag_needs_human` creates a personal task linked by `source_task`; the server sets `asked_by`; a second flag on the same task
 joins the open item. Finishing the owner's item leaves an "Answer:" note on the source task.
+
+## Private projects and the access list
+A private project is closed to every bot unless the owner lists it in `project_access` (the chief only if listed; recovery projects and tasks marked private by hand never). Others see only a lock (the owner can hide even the name). A project bot on a shared connection also needs its project key (`as_key`), which only proves who it is. Asking: `request_project_access` creates an `access_requests` row. With a start address the approved request fires the project's own run with a one-time code (`qpw-`); otherwise the asker gets a ticket (`qpt-`) and a 4-character code the owner must type. `collect_project_key` hands the new key over once; only hashes are stored, wrong tries land in `access_misses` and alert the phone.

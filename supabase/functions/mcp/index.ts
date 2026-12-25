@@ -77,6 +77,11 @@ const SECURITY_PING: Record<string, string> = {
   key_removed: "A security key was removed",
   project_key_made: "A project key was made or replaced",
   project_key_removed: "A project key was removed",
+  access_requested: "A bot asked for access to a private project",
+  access_granted: "A bot was given access to a private project",
+  access_wrong_code: "A wrong access code was typed",
+  access_collect_misses: "A wrong project-access ticket or code was tried",
+  access_request_flood: "Too many access requests from one connection",
   project_key_misses: "A project bot was tried with a wrong or missing key",
   recovery_key_locked: "The emergency sign-in key was locked after wrong tries",
   second_step_required_on: "The second sign-in step is now required",
@@ -147,6 +152,24 @@ async function wakeTick(): Promise<Response> {
   let sent = 0;
   try {
     await rpc("wake_leftovers", { p_hours: 2 });   // assigned work still waiting for a bot that was not woken again
+    // approved access requests: the start message carries a one-time code for that project's own run only
+    const acc = await rpc("access_wake_claim", { p_limit: 3 });
+    if (acc.ok && Array.isArray(acc.data)) {
+      for (const w of acc.data as Json[]) {
+        let ok = false;
+        try {
+          if (!WAKE_URL_RE.test(String(w.url))) throw new Error("bad url");
+          const r = await fetch(String(w.url), {
+            method: "POST", signal: AbortSignal.timeout(15000),
+            headers: { Authorization: `Bearer ${String(w.token)}`, "anthropic-beta": "experimental-cc-routine-2026-04-01",
+                       "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
+            body: JSON.stringify({ text: `${WAKE_TEXT} The owner approved your access request. Your access code is ${String(w.code)}. Use it only if you asked for access: call collect_project_key with it, and never repeat it anywhere.` }),
+          });
+          ok = r.ok; await r.body?.cancel();
+        } catch { /* recorded below */ }
+        await rpc("access_wake_result", { p_id: w.id, p_ok: ok });   // only the result is kept, never the text or code
+      }
+    }
     const due = await rpc("wake_claim", { p_limit: 5 });
     if (due.ok && Array.isArray(due.data)) {
       for (const w of due.data as Json[]) {
@@ -502,6 +525,14 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     description: "Propose a rule change: key general, role:<role> or project:<id> (in your lane); body is the full new text (max 6000), or with rule_number (general only) just that one rule's new text (max 1500); reason 5 to 300 characters. Only the owner approves.",
     schema: { type: "object", properties: { key: { type: "string" }, body: { type: "string" }, reason: { type: "string" }, rule_number: { type: "integer" } }, required: ["key", "body", "reason"] },
     args: (a) => ({ p_key: a.key, p_body: a.body, p_reason: a.reason, p_rule_number: a.rule_number ?? null }) },
+  { name: "request_project_access", rpc: "request_project_access",
+    description: "Ask the owner for access to a private project listed as locked. Call as your own project bot (with `as`, plus as_key if you have one) with project (its name) and, only when you hold no key, name (your project bot's name). Answers: a ticket and a 4-character code (tell the owner the code in the app's chat; they type it to approve), or pending. After approval call collect_project_key with the ticket (or the start code you were sent) within 10 minutes. Never repeat a code or key anywhere else.",
+    schema: { type: "object", properties: { project: { type: "string" }, name: { type: "string" } }, required: ["project"] },
+    args: (a) => ({ p_project: a.project, p_name: a.name ?? null }) },
+  { name: "collect_project_key", rpc: "collect_project_key",
+    description: "After the owner approved your request: pass the ticket (qpt-...) or the start code (qpw-...) you were given. Returns your new key once, or nothing. Save the key only where your own project instructions say; never post it in a task or note.",
+    schema: { type: "object", properties: { secret: { type: "string" } }, required: ["secret"] },
+    args: (a) => ({ p_secret: a.secret }) },
   { name: "request_to_join", rpc: "request_to_join",
     description: "Ask the owner to let this project join. Call as the connection (no `as`) with project_name (from your project settings), purpose (one line) and, first time only, brief. Answers: pending (stop and wait), declined (tell the owner), approved (gives the name to pass as `as`). Safe to repeat.",
     schema: { type: "object", properties: { project_name: { type: "string" }, purpose: { type: "string" }, brief: { type: "string", description: "optional, first call only: a cleaned-up brief drawn from the project's own instructions (purpose, scope, project rules, links), max 4000 characters, no secrets and no private details about health, family, money, other people or recovery" } }, required: ["project_name"] },
@@ -603,7 +634,7 @@ const isChief = (role: unknown) => role === "chief_of_staff";
 const OBSERVER_TOOLS = new Set(["my_brief", "list_tasks", "get_task", "list_projects", "search_knowledge", "read_entry", "list_entries", "get_rules", "observer_overview"]);
 // Occasional actions stay out of the always-loaded menu (it must stay small); they are listed by list_actions and run through
 // read_action / change_action with the same checks.
-const ACTIONS_ONLY = new Set(["set_bot_limits", "set_project_pace", "set_limit_switch", "limits_overview", "add_list_template", "update_list_template", "my_list_templates", "list_entries", "check_entry"]);
+const ACTIONS_ONLY = new Set(["request_project_access", "collect_project_key", "set_bot_limits", "set_project_pace", "set_limit_switch", "limits_overview", "add_list_template", "update_list_template", "my_list_templates", "list_entries", "check_entry"]);
 const visibleTools = (role: unknown) => role === "observer" ? tools.filter((t) => OBSERVER_TOOLS.has(t.name))
   : tools.filter((t) => t.name !== "observer_overview" && (isChief(role) ? !NOT_CHIEF.has(t.name) : !CHIEF_ONLY.has(t.name)));
 const toolsVersions = new Map<string, string>();
