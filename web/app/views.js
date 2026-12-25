@@ -16,6 +16,8 @@ const lock = `<span class="lock" title="Private" role="img" aria-label="Private"
 const lockToggle = (on, attr, label) => `<button class="lk" role="switch" aria-checked="${!!on}" aria-label="${label}" ${attr}><span class="lk-o">${OPEN}</span><span class="lk-c">${LOCKED}</span></button>`;
 const STATUS = { inbox: "Inbox", next: "Next", doing: "Doing", review: "Review", blocked: "Blocked", waiting: "Waiting", someday: "Someday", done: "Done" };
 const NICE = { owner_task_added: "added a task", owner_task_edited: "edited a task", note: "left a note on", claim: "picked up", claimed: "picked up", release: "gave back", released: "gave back", status: "changed the status of", done: "finished", created: "added a task", create_task: "added a task", entry: "filed a record", proposal: "proposed", daily_brief: "wrote the daily brief", flag_needs_human: "asked the owner about", ask_owner: "asked the owner", heartbeat: "checked in", review: "sent for review" };
+const IC_BOT = '<svg class="who-ico" role="img" aria-label="Bot" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><title>Bot</title><path d="M5 8h14v10H5z M12 4v4 M9 13h.01 M15 13h.01"/></svg>';
+const IC_PERSON = '<svg class="who-ico" role="img" aria-label="Person" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><title>Person</title><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.9 3.1-7 7-7s7 3.1 7 7"/></svg>';
 const rn = (r) => String(r ?? "").replace(/_/g, " ");
 export const nice = (k) => NICE[k] ?? String(k ?? "").replace(/^owner_/, "").replace(/_/g, " ");
 // The owner's own calendar day (not UTC), as YYYY-MM-DD; n days from today.
@@ -163,7 +165,7 @@ async function openProject(el, id, tab0, mode) {
   const ov = await sb.rpc("owner_project_overview", { p_id: id });
   if (ov.error) { el.innerHTML = `<p class="mut"><b>Could not open this project.</b> ${esc(ov.error.message === "project_not_found" ? "It no longer exists." : ov.error.message)}</p>`; return; }
   const o = ov.data, p = o.project;
-  const TABS = [["overview", "Overview"], ["breakdown", "Breakdown"], ["board", "Board"], ["activity", "Activity"], ["bots", "Bots"], ["knowledge", "Knowledge"], ["settings", "Settings"]];
+  const TABS = [["overview", "Overview"], ["breakdown", "Breakdown"], ["board", "Board"], ["activity", "Activity"], ["bots", "Team"], ["knowledge", "Knowledge"], ["settings", "Settings"]];
   let tab = mode !== "sheet" && TABS.some(([k]) => k === tab0) ? tab0 : "overview";
   el.innerHTML = `<div class="phead">${mode === "page" ? '<button class="x" data-back aria-label="Back to projects">‹</button>' : ""}<h3>${esc(p.name)}${p.private ? lock : ""}</h3><span class="pill">${esc(levelName(p.state))}</span><span class="sp"></span>
     ${mode === "sheet" ? '<button class="x" data-expand aria-label="Open as full page" title="Open as full page">⤢</button><button class="x" data-close aria-label="Close">×</button>' : ""}</div>
@@ -265,11 +267,16 @@ function knowledge(d) {
 }
 
 // ---------- bots ----------
+// The signed-in owner, as a person on the team. The name is the account's own saved name; without one it is just "You".
+async function ownerMember() {
+  if (DEMO) return { name: "Avery Quinn" };
+  try { const { data: { session } } = await sb.auth.getSession(); const m = session?.user?.user_metadata ?? {}; return { name: String(m.full_name || m.name || "").trim() || "You" }; } catch { return { name: "You" }; }
+}
 export async function drawBots(main, route) {
   const probe = await sb.rpc("owner_bot_profile", { p_id: "00000000-0000-0000-0000-000000000000" });
   if (probe.error && missing(probe.error)) return false;
   const [br, held] = await Promise.all([sb.from("bots").select("id,name,display_name,parent_bot,platform,role,paused,last_seen,lane_projects").order("name"), sb.from("tasks").select("claimed_by").eq("status", "doing")]);
-  if (br.error) return (main.innerHTML = `<p class="mut"><b>Could not load bots.</b> ${esc(String(br.error.message ?? "").slice(0, 140))}. Reload the page; if it keeps happening, sign out and sign in again. (Signed in with the wrong login? Use the owner login.)</p>`, true);
+  if (br.error) return (main.innerHTML = `<p class="mut"><b>Could not load the team.</b> ${esc(String(br.error.message ?? "").slice(0, 140))}. Reload the page; if it keeps happening, sign out and sign in again. (Signed in with the wrong login? Use the owner login.)</p>`, true);
   const n = {}; (held.data ?? []).forEach((t) => (n[t.claimed_by] = (n[t.claimed_by] ?? 0) + 1));
   const range = pref("urange", "24h"), sort = pref("usort", "busiest");
   let U = {}; const ur = await sb.rpc("owner_bots_usage", { p_range: range });
@@ -283,13 +290,15 @@ export async function drawBots(main, route) {
   const top = Math.max(1, ...bots.map((b) => U[b.id]?.requests ?? 0));
   const mb = (x) => x == null ? "" : x >= 1048576 ? (x / 1048576).toFixed(1) + " MB" : Math.max(0, Math.round(x / 1024)) + " KB";
   const live = (b) => b.paused ? "red" : b.last_seen && Date.now() - new Date(b.last_seen) < 3600e3 ? "green" : "grey";
+  const me = await ownerMember();
+  const person = () => `<div class="pcard me"><span class="t1">${IC_PERSON}<b>${esc(me.name)}</b><span class="pill">Super admin</span></span><span class="s">Person · you · approves what the bots propose</span></div>`;
   const item = (b) => { const u = U[b.id];
-    return `<button class="pcard" data-open="${b.id}"><span class="t1"><span class="dot ${live(b)}"></span><b>${esc(b.display_name || b.name)}</b><span class="pill">${esc(rn(b.role))}</span>${b.paused ? '<span class="chip r">paused</span>' : ""}</span>
+    return `<button class="pcard" data-open="${b.id}"><span class="t1"><span class="dot ${live(b)}"></span>${IC_BOT}<b>${esc(b.display_name || b.name)}</b><span class="pill">${esc(rn(b.role))}</span>${b.paused ? '<span class="chip r">paused</span>' : ""}</span>
       <span class="s">${esc(b.platform ?? "")} · seen ${ago(b.last_seen)} · working on ${n[b.name] ?? 0} · ${b.lane_projects.length} project${b.lane_projects.length === 1 ? "" : "s"}</span>
       ${u ? `<span class="ubar"><i style="width:${Math.round((u.requests ?? 0) / top * 100)}%" class="${u.warning ? "w" : ""}"></i></span><span class="s"><b>${(u.requests ?? 0).toLocaleString()}</b> requests${u.bytes_out != null ? " · " + mb(u.bytes_out) + " written" : ""}${u.tasks_done != null ? " · " + u.tasks_done + " tasks done" : ""}</span>${u.warning ? `<span class="warn2">⚠ ${esc(u.warning.text ?? u.warning)}</span>` : ""}` : ""}</button>`; };
   const full = route?.id && (route.full || (route.tab && route.tab !== "overview"));   // the sheet is a preview of the overview; any other tab is the full profile
   main.innerHTML = full ? "" : `<div class="bar2">${hasUsage ? seg("urange", [["24h", "24 hours"], ["7d", "7 days"], ["30d", "30 days"]], range) + `<select class="cs" data-usort-sel aria-label="Sort"><option value="busiest" ${sort === "busiest" ? "selected" : ""}>Busiest first</option><option value="warn" ${sort === "warn" ? "selected" : ""}>Warnings first</option></select>` : ""}<span class="sp"></span><button class="yes" data-connect>+ Connect</button></div>
-    <div class="pgrid">${bots.map(item).join("") || '<p class="mut">No bots yet. Use + Connect: a bot appears here the first time it connects.</p>'}</div>`;
+    <div class="pgrid">${person()}${bots.map(item).join("") || '<p class="mut">No bots on the team yet. Use + Connect: a bot joins the team the first time it connects.</p>'}</div>`;
   if (!full) main.insertAdjacentHTML("beforeend", MANAGE);
   if (route?.id) {
     if (full) { main.innerHTML = `<div class="page" id="pp"></div>`; openBot(document.getElementById("pp"), route.id, route.tab, "page", hasUsage); }
@@ -431,7 +440,7 @@ async function drawWake(box, botId, botName = "") {
          <li>Open <b>claude.ai/code/routines</b>, open that task, tap its menu, then <b>Edit</b>. At the Trigger row tap <b>+</b> and choose <b>API</b>. Copy the <b>Fire URL</b>.</li>
          <li>Come back here and paste it into <b>Fire URL</b> below.</li>
          <li>Back in the task, tap <b>Generate token</b> and copy it (it is shown once). Paste it into <b>Token</b> below and tap Save. Both are kept hidden and never shown again.</li></ol>
-       ${botName ? "" : '<p class="mut">The chat message needs this bot\'s name; open the bot from the Bots page.</p>'}${form(false)}<p class="mut">After that, how often it starts follows its project (Pause, Light or Focus). You change that on the project, without pasting these again.</p>`) + '<p class="mut" data-wmsg role="status"></p>';
+       ${botName ? "" : '<p class="mut">The chat message needs this bot\'s name; open the bot from the Team page.</p>'}${form(false)}<p class="mut">After that, how often it starts follows its project (Pause, Light or Focus). You change that on the project, without pasting these again.</p>`) + '<p class="mut" data-wmsg role="status"></p>';
   box.oninput = (e) => { if (e.target.closest(".wform")) { const f = e.target.closest(".wform"), b = f.querySelector("[data-wsave]"), ok = !!f.querySelector("[data-wurl]").value.trim() && !!f.querySelector("[data-wtok]").value.trim(); b.disabled = !ok; b.setAttribute("aria-disabled", String(!ok)); } };
   box.onclick = async (e) => {
     const q = (x) => e.target.closest(x);
@@ -460,7 +469,7 @@ async function openBot(el, id, tab0, mode, hasUsage) {
   const d = pr.data, b = d.bot;
   const TABS = [["overview", "Overview"], ["logs", "Logs"], ["knowledge", "Knowledge"], ["pad", "Scratch pad"], ["connections", "Connections"], ["tasks", "Tasks"], ...(hasUsage ? [["usage", "Usage"]] : []), ["settings", "Settings"]];
   let tab = mode !== "sheet" && TABS.some(([k]) => k === tab0) ? tab0 : "overview";
-  el.innerHTML = `<div class="phead">${mode === "page" ? '<button class="x" data-back aria-label="Back to bots">‹</button>' : ""}<h3>${esc(b.display_name || b.name)}</h3><span class="pill">${esc(rn(b.role))}</span>${b.paused ? '<span class="chip r">paused</span>' : ""}<span class="sp"></span>
+  el.innerHTML = `<div class="phead">${mode === "page" ? '<button class="x" data-back aria-label="Back to the team">‹</button>' : ""}${IC_BOT}<h3>${esc(b.display_name || b.name)}</h3><span class="pill">${esc(rn(b.role))}</span>${b.paused ? '<span class="chip r">paused</span>' : ""}<span class="sp"></span>
     ${mode === "sheet" ? '<button class="x" data-expand aria-label="Open as full page" title="Open as full page">⤢</button><button class="x" data-close aria-label="Close">×</button>' : ""}</div>
     ${mode === "sheet" ? `<div class="acts"><button class="yes" data-expand>Open full profile ›</button></div>` : `<div class="ptabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="false">${l}</button>`).join("")}</div>`}<div class="pbody"></div>`;
   const body = el.querySelector(".pbody");

@@ -21,7 +21,7 @@ const COLS = ["inbox", "next", "doing", "review", "done"];
 let view = DEMO ? "about" : "today", editing = null, lastDone = null;
 
 const ICO = { inbox: "M4 13l2-8h12l2 8 M4 13v6h16v-6 M4 13h5l1 2h4l1-2h5", today: "M5 5h14v15H5z M5 10h14 M9 3v4 M15 3v4", tasks: "M12 3a9 9 0 100 18 9 9 0 000-18z M8 12l3 3 5-6", lists: "M9 6h11 M9 12h11 M9 18h11 M4 6h.01 M4 12h.01 M4 18h.01", approvals: "M5 13l4 4L19 7",
-  projects: "M3 7h18v12H3z M3 7l2-3h5l2 3", bots: "M5 8h14v10H5z M12 4v4 M9 13h.01 M15 13h.01", dashboards: "M4 20V10 M10 20V4 M16 20v-7 M22 20H2", activity: "M3 12h4l3-8 4 16 3-8h4",
+  projects: "M3 7h18v12H3z M3 7l2-3h5l2 3", bots: "M9 11a3 3 0 100-6 3 3 0 000 6z M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6 M16.5 11a2.5 2.5 0 100-5 M17 14c2.4.2 4 2.2 4 5", dashboards: "M4 20V10 M10 20V4 M16 20v-7 M22 20H2", activity: "M3 12h4l3-8 4 16 3-8h4",
   about: "M12 3a9 9 0 100 18 9 9 0 000-18z M12 11v6 M12 7.5h.01", knowledge: "M5 4h10a3 3 0 013 3v13H8a3 3 0 01-3-3z M8 8h6 M8 12h6",
   rules: "M6 3h12v18H6z M9 8h6 M9 12h6 M9 16h4", settings: "M12 8a4 4 0 100 8 4 4 0 000-8z M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M4.9 19.1L7 17 M17 7l2.1-2.1" };
 const ICO_EXTRA = {};   // menu-only icons (not pages); the Inbox is a page now
@@ -29,7 +29,7 @@ const icon = (n) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none"
 const NAV = DEMO ? [["Start here", ["about"]], ["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["inbox", "tasks", "lists"]], ["Manage", ["projects", "approvals", "bots", "rules", "knowledge", "settings"]]]
   : [["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["inbox", "tasks", "lists"]], ["Manage", ["projects", "approvals", "bots", "rules", "knowledge", "settings"]]];
 let LISTS_OK = true;   // false when the connected database has no list functions yet (the app can be newer than the database)
-const label = (v) => v === "about" ? "About this demo" : v[0].toUpperCase() + v.slice(1);
+const label = (v) => v === "about" ? "About this demo" : v === "bots" ? "Team" : v[0].toUpperCase() + v.slice(1);
 const left = (t) => { if (!t) return ""; const m = Math.round((new Date(t) - Date.now()) / 60000);
   return m < 0 ? "expired" : m < 60 ? `${m} min left` : m < 1440 ? `${Math.round(m / 60)} h left` : `${Math.round(m / 1440)} d left`; };
 const setMenu = (open) => { const wasOpen = document.body.classList.contains("menu-open"); document.body.classList.toggle("menu-open", open); $("menuB")?.setAttribute("aria-expanded", String(open)); if (open) $("nav")?.querySelector("[data-v]")?.focus(); else if (wasOpen) $("menuB")?.focus(); };
@@ -482,7 +482,7 @@ async function drawView() {
     let firstRun = "";
     if (owner && !DEMO && !(pj.data ?? []).length && !anyWait && !mine.length) {
       const [nb, nt, nd] = await Promise.all([sb.from("bots").select("id", { count: "exact", head: true }), sb.from("tasks").select("id", { count: "exact", head: true }), sb.from("tasks").select("id", { count: "exact", head: true }).eq("status", "done")]);
-      const st = [[(nb.count ?? 0) > 0, "Connect a bot", "Tap Connect and follow the steps for the AI you use. It appears under Bots the first time it connects.", `<button class="yes" data-connect>Connect a bot</button>`],
+      const st = [[(nb.count ?? 0) > 0, "Connect a bot", "Tap Connect and follow the steps for the AI you use. It joins the Team the first time it connects.", `<button class="yes" data-connect>Connect a bot</button>`],
         [(nt.count ?? 0) > 0, "Add a task", "Open Tasks and type one in the box at the bottom. Pick a project later; it waits in your Inbox.", `<button data-go="tasks">Open Tasks</button>`],
         [(nd.count ?? 0) > 0, "Approve or finish something", "When a bot asks, or finishes work, it shows up here under Today. Tap it to answer or approve.", ""]];
       firstRun = `<div class="t" id="firstrun"><b>Getting started</b><div class="mut">Three steps. Each gets a tick when it is done, and this card goes away once you have projects.</div>${st.map(([ok, t, d, b], i) => `<div class="step"><span class="tick ${ok ? "on" : ""}" aria-hidden="true">${ok ? "✓" : i + 1}</span><div><b>${t}</b>${ok ? ' <span class="mut">done</span>' : ""}<div class="mut">${d}</div>${ok ? "" : b}</div></div>`).join("")}</div>`;
@@ -618,7 +618,7 @@ async function drawView() {
   } else if (view === "about") {
     main.innerHTML = `<h1>Quorumplane</h1><p class="big" style="font-size:1.3rem">A shared task board and rules server that bots on any platform can work from, while you stay in charge.</p>
       <div class="t"><b>What you are looking at</b><div>An invented head of marketing at a small software startup. They are not a programmer, but they work every day with engineering, design and sales. Six bots on five platforms help: one scouts competitors, one analyses prices, one writes, one reviews, and a chief of staff keeps them on track. Work passes from bot to bot, and anything that spends money, sends a message or publishes waits for the owner. Everything is made up, and the dates move with today's date so it never looks stale.</div></div>
-      <div class="t"><b>Where to look</b><div><b>Today</b> is the one-screen answer to "what needs me?". <b>Projects</b> shows work moving across a board, with the sprint and its reports. <b>Approvals</b> is where bots ask and you decide: the launch email, the blog post and a stock-footage purchase are waiting. <b>Bots</b> shows who is working, on which platform, and who is paused. <b>Dashboards</b> shows what is stuck and how busy the week was.</div></div>
+      <div class="t"><b>Where to look</b><div><b>Today</b> is the one-screen answer to "what needs me?". <b>Projects</b> shows work moving across a board, with the sprint and its reports. <b>Approvals</b> is where bots ask and you decide: the launch email, the blog post and a stock-footage purchase are waiting. <b>Team</b> shows who is working, on which platform, and who is paused. <b>Dashboards</b> shows what is stuck and how busy the week was.</div></div>
       <div class="t"><b>The few rules that matter</b><div>Bots propose and you approve. Anything that spends money, sends a message as you, or publishes needs your yes. One bot is the chief of staff and coordinates the others. Every action is written to an append-only activity log.</div></div>
       <div class="t"><b>Private items stay private</b><div>In the real app you can mark any task or project private. A private item is hidden from every bot, including the chief of staff, and from anyone who is not signed in. The check lives in the database, not in the screens. The demo has no database connection at all, so nothing here can leak; its one private item (Weekly review, under Private on the Tasks screen) is made up and only there to show the lock.</div></div>
       <div class="t"><b>View only</b><div>Buttons are switched off here. The real app is sign-in only. Colors and light or dark mode can be changed in Settings, and that works.</div></div>
@@ -733,7 +733,7 @@ async function drawView() {
     if (r.error) r = await sb.from("bots").select("id,name,display_name,parent_bot,platform,role,paused,last_seen,doing_cap,lane_projects").order("name");
     const canName = !r.error;   // an older database has no display names yet: the screen still works, without Rename
     if (!canName) r = await sb.from("bots").select("id,name,platform,role,paused,last_seen,doing_cap,lane_projects").order("name");
-    if (r.error || !r.data.length) { await stateMsg(main, r, "bots", "No bots yet. A bot appears here the first time it connects: add the Quorumplane connector in the bot's app and approve it when asked."); return drawCapabilities(main); }
+    if (r.error || !r.data.length) { await stateMsg(main, r, "bots", "No team members yet. A bot joins the team the first time it connects: add the Quorumplane connector in the bot's app and approve it when asked."); return drawCapabilities(main); }
     const [held, pj] = await Promise.all([sb.from("tasks").select("claimed_by").eq("status", "doing"), sb.from("projects").select("id,name").order("name")]);
     const n = {}; (held.data ?? []).forEach((t) => (n[t.claimed_by] = (n[t.claimed_by] ?? 0) + 1));
     const pname = Object.fromEntries((pj.data ?? []).map((p) => [p.id, p.name]));
@@ -931,7 +931,7 @@ async function connectCard() {
   await connectTexts();
   if (!CONNECT_TEXT) return "";
   return `<div class="t" id="connect"><h2>Connect a project or bot</h2>
-    <p class="mut">Two setup texts below. To ask a bot what it can do, open the bot on the Bots screen: that is a different text.</p>
+    <p class="mut">Two setup texts below. To ask a bot what it can do, open the bot on the Team page: that is a different text.</p>
     <h3>A Claude project (shares one connection)</h3>
     <ol><li>Tap <b>Copy</b> and paste the text at the top of the Claude project's instructions and keep what is already there for now (the project needs it to write its brief). The text is the same for every project and never needs updating.</li>
     <li>Open a chat in that project and say "start". It sends a short brief taken from its old instructions and asks to join.</li>
@@ -971,7 +971,7 @@ async function drawDailyLimits(main) {
     return `<div class="lim"><h3>${t}</h3><p class="u">${sub}</p><div class="meter" role="img" aria-label="${used} of ${d.shared} used today"><i class="${pct >= 75 ? "hi" : ""}" style="width:${pct}%"></i></div>
       <p class="u" style="margin:0 0 .5rem">Today: <b>${used} of ${d.shared}</b> used by all bots on this connection</p>
       <div class="two2"><label>Each bot, per day<input type="number" inputmode="numeric" min="1" max="200" data-dl="${k}_per_bot" value="${d.per_bot}"></label><label>All bots on one connection, per day<input type="number" inputmode="numeric" min="1" max="500" data-dl="${k}_shared" value="${d.shared}"></label></div></div>`; };
-  box.innerHTML = `<h2>What each bot may add in a day</h2><p class="mut">These numbers count when "Limit what bots add" is switched on. A bot that reaches its limit is told to try again tomorrow. Your chief of staff has its own higher number on the Bots page.</p>${ROWS.map(row).join("")}
+  box.innerHTML = `<h2>What each bot may add in a day</h2><p class="mut">These numbers count when "Limit what bots add" is switched on. A bot that reaches its limit is told to try again tomorrow. Your chief of staff has its own higher number on the Team page.</p>${ROWS.map(row).join("")}
 
     <div class="acts"><button class="yes" data-dlsave>Save limits</button></div><p class="mut" data-dlmsg role="status" style="font-size:.85rem">Changes apply right away. Nothing already added is removed.</p>`;
   box.onclick = async (e) => {
