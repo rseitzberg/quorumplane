@@ -700,7 +700,11 @@ async function drawView() {
       const { error } = await sb.rpc("owner_decide_proposal", { p_id: id, p_approve: e.target.dataset.a === "1" });
       if (error) alert(error.message); else draw(); };
   } else if (view === "projects") {
-    main.innerHTML = '<p class="mut">Projects need a newer database update. Open Connect on this page to connect a project.</p>';
+    // A database from before the redesign: a plain list of projects and the connect text (no boards; those are on each project's page in the new screen)
+    const pr = await sb.from("projects").select("id,name,state,goal").order("name");
+    if (pr.error) return stateMsg(main, pr, "projects", "");
+    main.innerHTML = await connectCard() + (pr.data.length ? pr.data.map((p) => `<div class="t"><b>${esc(p.name)}</b> <span class="pill">${esc(p.state)}</span><div class="mut">${esc(p.goal ?? "")}</div></div>`).join("") : '<p class="mut">No projects yet. Connect one above.</p>');
+    wireConnect();
   } else if (view === "bots") {
     let r = await sb.from("bots").select("id,name,display_name,parent_bot,platform,platform_source,connection_name,created_at,role,paused,last_seen,doing_cap,lane_projects").order("name");
     if (r.error) r = await sb.from("bots").select("id,name,display_name,parent_bot,platform,role,paused,last_seen,doing_cap,lane_projects").order("name");
