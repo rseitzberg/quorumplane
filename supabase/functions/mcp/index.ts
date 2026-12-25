@@ -147,6 +147,9 @@ async function usageTick(): Promise<Response> {
 // calling it changes nothing. The fire URL and token come from the database for one call and are never logged,
 // returned or sent anywhere except the Claude task's own fire address.
 const WAKE_URL_RE = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/[A-Za-z0-9_]{6,100}\/fire$/;
+// Local tests only: a fake start address on this one origin may also be fired. Never set in a real deployment (an environment variable is trusted).
+const WAKE_TEST_ORIGIN = Deno.env.get("WAKE_TEST_ORIGIN") ?? "";
+const wakeUrlOk = (u: string) => WAKE_URL_RE.test(u) || (!!WAKE_TEST_ORIGIN && u.startsWith(WAKE_TEST_ORIGIN + "/") && /\/fire$/.test(u));
 const WAKE_TEXT = "There is waiting work in Quorumplane.";
 async function wakeTick(): Promise<Response> {
   let sent = 0;
@@ -158,12 +161,12 @@ async function wakeTick(): Promise<Response> {
       for (const w of acc.data as Json[]) {
         let ok = false;
         try {
-          if (!WAKE_URL_RE.test(String(w.url))) throw new Error("bad url");
+          if (!wakeUrlOk(String(w.url))) throw new Error("bad url");
           const r = await fetch(String(w.url), {
             method: "POST", signal: AbortSignal.timeout(15000),
             headers: { Authorization: `Bearer ${String(w.token)}`, "anthropic-beta": "experimental-cc-routine-2026-04-01",
                        "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
-            body: JSON.stringify({ text: `${WAKE_TEXT} The owner approved your access request. Your access code is ${String(w.code)}. Use it only if you asked for access: call collect_project_key with it, and never repeat it anywhere.` }),
+            body: JSON.stringify({ text: `${WAKE_TEXT} The owner approved your access request. Your access code is ${String(w.code)}. Use it only if you asked for access: call collect_project_key with it (do not pass `as`), and never repeat it anywhere.` }),
           });
           ok = r.ok; await r.body?.cancel();
         } catch { /* recorded below */ }
@@ -175,7 +178,7 @@ async function wakeTick(): Promise<Response> {
       for (const w of due.data as Json[]) {
         let status = 0; let ok = false;
         try {
-          if (!WAKE_URL_RE.test(String(w.url))) throw new Error("bad url");
+          if (!wakeUrlOk(String(w.url))) throw new Error("bad url");
           const r = await fetch(String(w.url), {
             method: "POST", signal: AbortSignal.timeout(15000),
             headers: { Authorization: `Bearer ${String(w.token)}`, "anthropic-beta": "experimental-cc-routine-2026-04-01",
@@ -526,7 +529,7 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     schema: { type: "object", properties: { key: { type: "string" }, body: { type: "string" }, reason: { type: "string" }, rule_number: { type: "integer" } }, required: ["key", "body", "reason"] },
     args: (a) => ({ p_key: a.key, p_body: a.body, p_reason: a.reason, p_rule_number: a.rule_number ?? null }) },
   { name: "request_project_access", rpc: "request_project_access",
-    description: "Ask the owner for access to a private project listed as locked. Call as your own project bot (with `as`, plus as_key if you have one) with project (its name) and, only when you hold no key, name (your project bot's name). Answers: a ticket and a 4-character code (tell the owner the code in the app's chat; they type it to approve), or pending. After approval call collect_project_key with the ticket (or the start code you were sent) within 10 minutes. Never repeat a code or key anywhere else.",
+    description: "Ask the owner for access to a private project listed as locked. Call as the connection (no `as`) with project (its name) and name (your project bot's name); a bot with its own connection leaves name out. Answers: a ticket and a 4-character code (tell the owner the code in the app's chat; they type it to approve), or pending. After approval call collect_project_key (also without `as`) with the ticket, or with the start code you were sent, within 10 minutes. Never repeat a code or key anywhere else.",
     schema: { type: "object", properties: { project: { type: "string" }, name: { type: "string" } }, required: ["project"] },
     args: (a) => ({ p_project: a.project, p_name: a.name ?? null }) },
   { name: "collect_project_key", rpc: "collect_project_key",

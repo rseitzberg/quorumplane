@@ -42,6 +42,7 @@ jobs:
       - name: Serve the rules server
         run: |
           echo PUBLIC_URL=http://127.0.0.1:54321 > functions.env
+          echo "WAKE_TEST_ORIGIN=http://$(docker network inspect supabase_network_quorumplane --format '{{(index .IPAM.Config 0).Gateway}}'):18999" >> functions.env
           nohup supabase functions serve --no-verify-jwt --env-file functions.env > functions.log 2>&1 &
           for i in $(seq 1 60); do
             code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:54321/functions/v1/mcp || true)
@@ -78,6 +79,9 @@ jobs:
 
       - name: Run the project key checks
         run: node scripts/test-project-key.mjs
+
+      - name: Private-project access through a fake start address
+        run: node scripts/test-access-wake.mjs
 
       - name: The whole loop past the first wake, and work between two projects
         run: node scripts/test-loop.mjs
