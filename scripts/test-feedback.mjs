@@ -22,6 +22,8 @@ sql(`create table if not exists public._fb_paused as select id from public.bots 
   ('fb-chief','grok','chief_of_staff','{}',encode(extensions.digest('fb-tok-chief','sha256'),'hex')),
   ('${BOT}','claude','worker',array['${PID}'::uuid],encode(extensions.digest('fb-tok-bot','sha256'),'hex'));
  update public.deployment_settings set value = '600' where key = 'wake_group_seconds'; update public.deployment_settings set value = '100' where key = 'wake_global_daily_cap';`);
+sql(`update public.bots set display_name = 'Feedback Claude' where name = '${BOT}'`);
+await new Promise((r) => setTimeout(r, 6000));   // the rules server keeps display names for 5 seconds
 const [CH, BT] = ["fb-tok-chief", "fb-tok-bot"];
 const bid = sql(`select id from public.bots where name = '${BOT}'`);
 owner(`select public.owner_set_wake('${bid}', 'https://api.anthropic.com/v1/claude_code/routines/trig_fb1/fire', 'tok_fb_abcdefghijklmnop', 20)`);
@@ -50,5 +52,14 @@ check(ids.every((id) => brief.includes(id)), "the chief sees all three waiting f
 for (const id of ids) check(!(await call(CH, "review_task", { task_id: id, decision: "approve", note: "Looks right." })).err && status(id) === "done", "the chief signs one off");
 check(sql(`select count(*) from public.tasks where id = any ('{${ids.join(",")}}') and status = 'done'`) === "3", "all three are done");
 check(!queued(), "the bot is not woken again for finished work");
+// the chief reads bots by their display name; the real name stays for tool calls
+const mk4 = await call(CH, "create_task", { project_id: PID, title: "Which colour should the Today header be?", owner_bot: BOT, done_test: "owner answered", status: "next" });
+await call(BT, "claim_task", { task_id: mk4.data?.task });
+const q = await call(BT, "flag_needs_human", { task_id: mk4.data?.task, question: "Which colour?", kind: "information" });
+const cb = (await call(CH, "my_brief")).data;
+check(cb.questions_for_you?.some((x) => x.asked_by === BOT && x.asked_by_display === "Feedback Claude") && cb.bot_names?.[BOT] === "Feedback Claude", "the chief's brief names the bot by its display name and keeps the real name");
+check(typeof cb.questions_hint === "string" && cb.questions_hint.includes("chief_answer"), "an open question carries the hint to record a chat answer with chief_answer");
+const qid = cb.questions_for_you?.find((x) => x.asked_by === BOT)?.id;
+check(!(await call(CH, "chief_answer", { task_id: qid, answer: "Blue", basis: "The owner answered me in chat at 08:00" })).err, "the chief records the owner's chat answer with chief_answer");
 sql(`delete from public.bots where name in ('fb-chief', '${BOT}'); update public.bots set paused = false where id in (select id from public._fb_paused); drop table public._fb_paused;`);
 console.log(bad ? "FAIL" : "PASS"); process.exit(bad ? 1 : 0);
