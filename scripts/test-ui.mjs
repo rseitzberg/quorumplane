@@ -355,7 +355,8 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
     { const [sp] = await rest("sprints", "POST", { project_id: wk.id, goal: `Ship pricing ${dname}`, state: "active", proposed_by: bn, starts_at: new Date().toISOString(), ends_at: new Date(Date.now() + 6048e5).toISOString() }).catch(() => []);
       if (sp) { await p.reload(); await p.waitForTimeout(1500);
         check(pre + "the project's Overview shows the sprint goal and Close sprint", (await p.locator("body").innerText()).includes(`Ship pricing ${dname}`) && (await p.locator("[data-closesprint]").count()) === 1);
-        p.once("dialog", (d) => d.accept("Good week")); await p.locator("[data-closesprint]").tap(); await p.waitForTimeout(1200);
+        p.removeAllListeners("dialog"); p.once("dialog", (d) => d.accept("Good week")); await p.locator("[data-closesprint]").tap(); await p.waitForTimeout(1200);
+        p.on("dialog", async (d) => { p.errors.push("dialog: " + d.message()); await d.dismiss(); });   // the screen-wide guard again
         check(pre + "Close sprint closes it and saves the retro", (await db("sprints", `id=eq.${sp.id}&select=state,retro`))[0]?.state === "closed"); } }
     await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1000); }
   // ---- requests from bots ("Bots need you") ----

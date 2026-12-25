@@ -443,6 +443,8 @@ async function drawWake(box, botId, botName = "", inProject = false, noClaude = 
          <li>Come back here and paste it into <b>Fire URL</b> below.</li>
          <li>Back in the task, tap <b>Generate token</b> and copy it (it is shown once). Paste it into <b>Token</b> below and tap Save. Both are kept hidden and never shown again.</li></ol>
        ${botName ? "" : '<p class="mut">The chat message needs this bot\'s name; open the bot from the Bots page.</p>'}${form(false)}<p class="mut">After that, how often it starts follows its project (Pause, Light or Focus). You change that on the project, without pasting these again.</p>`) + '<p class="mut" data-wmsg role="status"></p>';
+  { const row = box.previousElementSibling?.querySelector?.(`[data-wake="${botId}"]`);   // inside a project: keep the row above in step
+    if (row) { row.textContent = w.configured ? "Wake settings" : "Set up wake"; const st = row.closest(".wrow")?.querySelector("span .mut"); if (st) st.textContent = wakeLine(w); } }
   if (DEMO) box.querySelectorAll("button:not([data-wcopy])").forEach((b) => { b.disabled = true; });   // the demo changes nothing
   box.oninput = (e) => { if (e.target.closest(".wform")) { const f = e.target.closest(".wform"), b = f.querySelector("[data-wsave]"), ok = !!f.querySelector("[data-wurl]").value.trim() && !!f.querySelector("[data-wtok]").value.trim(); b.disabled = !ok; b.setAttribute("aria-disabled", String(!ok)); } };
   box.onclick = async (e) => {
