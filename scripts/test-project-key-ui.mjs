@@ -13,7 +13,7 @@ const sk = { apikey: SK, Authorization: `Bearer ${SK}`, "Content-Type": "applica
 const rest = async (p, method = "GET", body) => { const r = await fetch(`${API}/rest/v1/${p}`, { method, headers: { ...sk, Prefer: "return=representation" }, body: body ? JSON.stringify(body) : undefined }); const t = await r.text(); if (!r.ok) throw new Error(`${method} ${p}: ${r.status} ${t}`); return t ? JSON.parse(t) : null; };
 const root = path.resolve("web");
 const server = http.createServer((q, s) => { if (serveProjects(q, s)) return;
-  let f = path.join(root, decodeURIComponent(q.url.split("?")[0])); if (f.endsWith("/")) f += "index.html";
+  let f = path.resolve(root, "." + decodeURIComponent(q.url.split("?")[0])); if (!f.startsWith(root + path.sep)) { s.writeHead(404); return s.end(); } if (q.url.split("?")[0].endsWith("/")) f = path.join(f, "index.html");
   fs.readFile(f, (e, d) => { if (e) { s.writeHead(404); return s.end(); } s.writeHead(200, { "Content-Type": { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".webmanifest": "application/json", ".png": "image/png" }[path.extname(f)] ?? "application/octet-stream" }); s.end(d); }); }).listen(0);
 const email = `owner${Date.now()}@example.test`, password = "test-pass-12345";
 const u = await (await fetch(`${API}/auth/v1/admin/users`, { method: "POST", headers: sk, body: JSON.stringify({ email, password, email_confirm: true }) })).json();
