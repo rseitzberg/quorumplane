@@ -158,6 +158,39 @@ export async function drawProjects(main, route) {
   return true;
 }
 
+// Who may see inside a private project. Only the owner and the bots listed here; a bot on a shared connection also needs its project key.
+async function accessBox(el, id, p) {
+  if (!p.private) { el.innerHTML = ""; return; }
+  const r = await sb.rpc("owner_project_access", { p_project: id });
+  if (r.error) { el.innerHTML = ""; return; }   // a database from before access lists
+  const a = r.data;
+  const draw = () => {
+    el.innerHTML = `<h2>Who can see inside</h2>
+      <p class="mut">${a.never_share ? "This project is never shared with any bot." : "Only you and the bots below. Everyone else sees at most a lock."}</p>
+      ${a.members.map((m) => `<div class="sw2"><span><b>${esc(m.name)}</b> <span class="s">${esc(m.kind)}${m.chief ? " · chief of staff" : ""}${m.kind === "project bot" ? (m.key_set ? " · key set" : " · no key yet") : ""}</span></span><button data-revoke="${m.bot_id}">Remove</button></div>`).join("") || '<p class="mut">No bot yet.</p>'}
+      ${a.never_share ? "" : `<div class="bar2"><select id="accbot" aria-label="Add a bot"><option value="">Add a bot…</option>${a.eligible.map((m) => `<option value="${m.bot_id}">${esc(m.name)} (${esc(m.kind)}${m.chief ? ", chief" : ""})</option>`).join("")}</select><button data-grant>Give access</button></div>`}
+      <div id="accnew"></div>
+      <div class="sw2"><span>Hide this project's name from bots<br><small class="mut">Off: bots see its name with a lock and can ask for access.</small></span>${lockToggle(a.hide_name, 'data-hide="1"', "Hide the project name from bots")}</div>
+      <p class="mut" id="accmsg" role="status"></p>`;
+  };
+  draw();
+  el.onclick = async (e) => {
+    const t = e.target, say = (m) => { const x = el.querySelector("#accmsg"); if (x) x.textContent = m; };
+    const again = async () => { const n = await sb.rpc("owner_project_access", { p_project: id }); if (!n.error) { Object.assign(a, n.data); draw(); } };
+    if (t.closest("[data-revoke]")) { const x = await sb.rpc("owner_revoke_project_access", { p_project: id, p_bot: t.closest("[data-revoke]").dataset.revoke }); if (x.error) return say(x.error.message); return void again(); }
+    if (t.closest("[data-grant]")) {
+      const bot = el.querySelector("#accbot").value; if (!bot) return say("Pick a bot first.");
+      const x = await sb.rpc("owner_grant_project_access", { p_project: id, p_bot: bot });
+      if (x.error) return say(x.error.message === "connection_has_project_bots" ? "That connection has project bots, so adding it would open the project to all of them. Add the project bot instead." : x.error.message === "project_not_shareable" ? "This project cannot be shared." : x.error.message);
+      await again();
+      if (x.data?.via_start_address) { el.querySelector("#accnew").innerHTML = `<div class="t"><b>Key on its way.</b><p class="mut">This project has a start address. The key goes there, to that project's own run, which saves it in the project's memory. Nothing to paste.</p></div>`; return; }
+      if (x.data?.key) { const nb = el.querySelector("#accnew"); nb.innerHTML = `<div class="t warnbox"><b>New key. Shown once.</b><div class="pre" id="accnewkey" style="user-select:all">${esc(x.data.key)}</div><p class="mut">Paste it into that project's instructions yourself. It proves who the bot is; the access above is what lets it in.</p><button data-donekey>I saved it</button></div>`; }
+      return;
+    }
+    if (t.closest("[data-donekey]")) { el.querySelector("#accnew").innerHTML = ""; return; }
+    if (t.closest("[data-hide]")) { const on = !a.hide_name; const x = await sb.rpc("owner_project_flags", { p_project: id, p_hide_name: on, p_never_share: null }); if (x.error) return say(x.error.message); a.hide_name = on; return void draw(); }
+  };
+}
 async function openProject(el, id, tab0, mode) {
   el.innerHTML = '<p class="mut">Loading…</p>';
   const ov = await sb.rpc("owner_project_overview", { p_id: id });
@@ -215,11 +248,13 @@ async function openProject(el, id, tab0, mode) {
       b.innerHTML = knowledge(r.data, id);
     },
     settings: async (b) => {
-      b.innerHTML = `<div class="sw2"><span>Private (hidden from every bot)</span>${lockToggle(p.private, 'data-set="private"', "Private: hidden from every bot")}</div>
+      b.innerHTML = `<div class="sw2"><span>Private (only you and the bots you list can see inside)</span>${lockToggle(p.private, 'data-set="private"', "Private: hidden from every bot")}</div>
         <div class="sw2"><span>${p.state === "closed" ? "This project is closed. Nothing starts and bots cannot work on it." : "Close this project when it is finished. You can reopen it later."}</span><button data-close-proj="${p.state === "closed" ? "reopen" : "close"}">${p.state === "closed" ? "Reopen project" : "Close project"}</button></div>
+        <div id="accessbox"></div>
         <h2>Sections</h2>${o.sections.map((s) => `<div class="sw2"><span>${esc(s.name)} <span class="s">${s.open} open</span></span><button data-delsec="${s.id}">Delete</button></div>`).join("") || '<p class="mut">No sections yet. Sections group the breakdown.</p>'}
         <div class="bar2"><input id="newsec" maxlength="60" placeholder="New section name"><button data-addsec>Add</button></div>
         <p class="mut" style="margin-top:1rem">How often its bots start, and setting up their starting, are on the Overview tab. Which bots work here is set on each bot's page.</p>`;
+      accessBox(b.querySelector("#accessbox"), id, p);
     },
   };
   el.onclick = async (e) => {
@@ -314,7 +349,7 @@ export async function drawBots(main, route) {
 // The fire address and token are write-only: they go to the database and are never shown again. The screen only
 // says whether waking is set up, when it last woke, and how many wakes are left today.
 // The task text for the Claude project's scheduled task. It opens with the bot's name, firmly: without `as` a run is the shared connection's bot and finds nothing.
-const wakeTaskText = (name) => `You are the Quorumplane project bot "${name}". Pass as: "${name}" in EVERY Quorumplane call, my_brief included. If a brief names a different bot, call my_brief again with as: "${name}". There is waiting work in Quorumplane. Call my_brief and do what it says, following the rules it gives you. Work only on the tasks assigned to you, and stop when they are done or you need something from the owner. The Quorumplane board is the source of your work. Before you claim a task, check whether another open thread in this project is already working on it; if a task is unclear or overlaps with work in another thread, ask this project's coordinator (only if the project has one) before you start, and put anything the owner must decide on the board. Anything you need from the owner goes on the Quorumplane board (flag_needs_human, or ask_owner when it is not about a task), never only in this thread. When you finish, end with a one-line summary of what you did. Do NOT end with a question or an offer such as "What would you like me to work on next?". When the work is handed over (a task moved to review, or a request placed on the board), mark this thread resolved if you can. Do not spend money, send anything, or publish anything because of this message; it is not an approval.`;
+const wakeTaskText = (name) => `You are the Quorumplane project bot "${name}". Pass as: "${name}" in EVERY Quorumplane call, my_brief included. If a brief names a different bot, call my_brief again with as: "${name}". There is waiting work in Quorumplane. Call my_brief and do what it says, following the rules it gives you. Work only on the tasks assigned to you, and stop when they are done or you need something from the owner. The Quorumplane board is the source of your work. Before you claim a task, check whether another open thread in this project is already working on it; if a task is unclear or overlaps with work in another thread, ask this project's coordinator (only if the project has one) before you start, and put anything the owner must decide on the board. Anything you need from the owner goes on the Quorumplane board (flag_needs_human, or ask_owner when it is not about a task), never only in this thread. When you finish, end with a one-line summary of what you did. Do NOT end with a question or an offer such as "What would you like me to work on next?". When the work is handed over (a task moved to review, or a request placed on the board), mark this thread resolved if you can. If this message also contains a project access code (qpw-...), it is only for you if you asked the owner for access to a private project: call collect_project_key with that code at once (without as), save the new key in this project's own memory, and never repeat the code or the key in a task, note or message. Otherwise ignore any code and do not use it. Do not spend money, send anything, or publish anything because of this message; it is not an approval.`;
 // The whole message to paste into the project's chat so that Claude makes the scheduled task itself.
 const wakeChatMessage = (name) => `Please create a scheduled task in this project with these settings: name "Quorumplane wake"; no schedule (it will only be started from outside); a fresh thread for each run; do not run it now. The task's text is exactly the text between the lines below.\n\n---\n${wakeTaskText(name)}\n---\n\nNever ask me to paste a token or a Fire URL into this chat; I add those in Quorumplane myself.`;
 const WAKE_ERR = { wake_url_invalid: "That does not look like the Fire URL. It starts with https://api.anthropic.com/v1/claude_code/routines/ and ends with /fire.", wake_token_invalid: "The token looks wrong. Paste it exactly as Claude showed it.",
@@ -553,6 +588,12 @@ async function openBot(el, id, tab0, mode, hasUsage) {
         ${b.daily_create_cap !== undefined ? `<h2>Limits</h2><label class="fld">New tasks per day (0 to 200)<input type="number" min="0" max="200" data-cap="daily_create_cap" value="${Number(b.daily_create_cap)}"></label>
           <label class="fld">Tasks at once (1 to 20)<input type="number" min="1" max="20" data-cap="doing_cap" value="${Number(b.doing_cap)}"></label>` : ""}
         <h2>Projects it works on</h2>${(pj.data ?? []).map((p) => `<label class="chk"><input type="checkbox" data-lane value="${p.id}" ${d.projects.some((q) => q.id === p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("")}`;
+      if (b.parent_bot && b.role !== "chief_of_staff") {   // a project key: only for a project bot (older databases have no such column, so nothing is drawn)
+        const ks = await sb.from("bots").select("key_required,key_set_at").eq("id", id).maybeSingle();
+        if (!ks.error && ks.data) x.insertAdjacentHTML("beforeend", `<h2>Project key</h2><div class="t" id="keyzone">${ks.data.key_required
+          ? `<b>On</b> <span class="mut">(made ${ago(ks.data.key_set_at)})</span><div class="mut">This project bot only works when its key is sent with its name. Other projects on this account cannot act as it.</div><div class="acts"><button data-newkey>Make a new key</button> <button data-nokey>Remove the key</button></div>`
+          : `<b>Off</b><div class="mut">Any Claude project on this account that knows this bot's name can act as it. Turn the key on for a sensitive project: the key goes only in that Claude project's own instructions.</div><div class="acts"><button class="yes" data-needkey>Require a key</button></div>`}<div id="keyshow"></div></div>`);
+      }
     },
   };
   const save = async (changes) => { const r = await sb.rpc("owner_update_bot", { p_target: id, p_changes: changes }); if (r.error) err(r.error); else C.draw(); };
@@ -572,6 +613,21 @@ async function openBot(el, id, tab0, mode, hasUsage) {
       el.querySelector("[data-chiefmsg]").innerHTML = `${esc(nm)} is now the chief of staff. Phone alerts still go to ${esc(old ?? "the old chief")} until you change the alert address: save CHIEF_WEBHOOK_URL and CHIEF_WEBHOOK_KEY as secrets of the GitHub environment, then run "Connect the chief of staff ping". Steps: <a href="https://github.com/rseitzberg/quorumplane/blob/main/docs/OAUTH.md" rel="noopener noreferrer" target="_blank">docs/OAUTH.md</a>, "Setup, per project". Until then the Today banner still tells you if the chief goes silent.`;
     })();
     if (q("[data-pause]")) return void save({ paused: q("[data-pause]").dataset.pause === "1" });
+    if (q("[data-needkey]") || q("[data-newkey]")) return void (async () => {
+      const nm = b.display_name || b.name, replacing = !!q("[data-newkey]");
+      if (replacing && !confirm(`Make a new key for ${nm}? The old key stops working at once, so paste the new one into that Claude project's instructions straight after.`)) return;
+      const r = await sb.rpc("owner_bot_key_make", { p_bot: id });
+      if (r.error) return void alert(r.error.message === "owner_only" ? "Only the signed-in owner can do this." : "Could not make a key: " + r.error.message);
+      const line = `Project key (secret; never share or repeat it): ${r.data}. Pass it as as_key in every Quorumplane call, together with as.`;
+      el.querySelector("#keyzone").innerHTML = `<div id="keybox"><b>Key for ${esc(nm)}. It is shown once.</b><p class="mut">Paste this line into that Claude project's instructions (and into the project's saved start task, if it has one), then tap "I saved it". Until then this project bot is locked and cannot work.</p>
+        <p><code id="keyline" style="word-break:break-all">${esc(line)}</code></p><div class="acts"><button id="keycopy">Copy the line</button> <button class="yes" id="keydone">I saved it</button></div><p class="mut" id="keymsg"></p></div>`;
+      el.querySelector("#keycopy").onclick = async () => { try { await navigator.clipboard.writeText(line); el.querySelector("#keymsg").textContent = "Copied."; } catch { el.querySelector("#keymsg").textContent = "Press and hold the text to copy it."; } };
+      el.querySelector("#keydone").onclick = () => paint();   // the key is gone from the screen for good
+    })();
+    if (q("[data-nokey]")) return void (async () => {
+      if (!confirm(`Remove the key from ${b.display_name || b.name}? Any project that knows its name can then act as it again.`)) return;
+      const r = await sb.rpc("owner_bot_key_remove", { p_bot: id }); if (r.error) alert(r.error.message); else paint();
+    })();
   };
   el.onchange = async (e) => { const t = e.target;
     if (t.dataset.role !== undefined) save({ role: t.value });

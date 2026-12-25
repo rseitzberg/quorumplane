@@ -98,7 +98,7 @@ async function refreshBadge() {
 async function attention() {
   const n = async (q) => { try { const r = await q; return r.error ? 0 : r.count ?? 0; } catch { return 0; } };
   const live = ["done", "dropped", "someday", "waiting"], today = V.ymd(0);
-  const [p, r, j, q, od, hi, ua, rp, bl, lal, uq] = await Promise.all([
+  const [p, r, j, q, od, hi, ua, rp, bl, lal, uq, aq] = await Promise.all([
     n(sb.from("proposals").select("id", { count: "exact", head: true }).eq("status", "pending")),
     n(sb.from("tasks").select("id", { count: "exact", head: true }).eq("status", "review").eq("level", "project")),
     sb.rpc("owner_join_requests"),
@@ -108,8 +108,9 @@ async function attention() {
     sb.rpc("owner_usage_alerts"),
     n(sb.from("rule_proposals").select("id", { count: "exact", head: true }).eq("status", "pending")),
     sb.from("bots").select("id,paused,parent_bot").order("name"), sb.rpc("owner_limit_alerts"),
-    n(sb.from("tasks").select("id", { count: "exact", head: true }).eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)").or(`priority.gte.3,due.lte.${today}`))]);
-  const joins = j.error ? 0 : (j.data ?? []).length, alerts = ua.error ? 0 : (ua.data ?? []).length;
+    n(sb.from("tasks").select("id", { count: "exact", head: true }).eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)").or(`priority.gte.3,due.lte.${today}`)),
+    sb.rpc("owner_access_requests")]);
+  const joins = (j.error ? 0 : (j.data ?? []).length) + (aq.error ? 0 : (aq.data ?? []).length), alerts = ua.error ? 0 : (ua.data ?? []).length;
   const limitAlerts = lal.error ? 0 : (lal.data ?? []).length;
   // A bot whose waking stopped working (a failed address, a rejected token) needs a look. Only bots with waking set up answer.
   let stopped = wakeStopped;
@@ -257,6 +258,17 @@ function joinRow(q, bl, pjs) {
     acts: `<div class="acts"><button data-act="j-no" data-id="${esc(q.id)}">Decline</button><button class="yes" data-act="j-yes" data-id="${esc(q.id)}">Approve</button></div>` };
   return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(q.project_name)}</b><small>Wants to join · ${esc(q.connection)} · ${ago(q.created_at)}</small></button>${infoBtn(key)}</div>`;
 }
+const ACCESS_WHY = { wrong_code: "That code is not right.", request_not_open: "This request is no longer open.", project_not_shareable: "That project cannot be shared." };
+// A bot asking to see one private project. The words come from the bot's side only as names; nothing it wrote is shown as text.
+function accessRow(q) {
+  const key = "a" + q.id, code = q.mode === "code";
+  INFO[key] = { title: "Access to " + q.project, html: `<p><b>${esc(q.bot)}</b> asks to see the private project <b>${esc(q.project)}</b>${q.own_connection ? "" : ` (through ${esc(q.connection)})`}. It would see its tasks and work on them, nothing else. Recovery and tasks you marked private stay hidden either way.</p>
+    <p class="mut">${q.mode === "plain" ? "It already has its key or its own connection, so approving only adds it to the list." : q.mode === "wake" ? "Approving sends the project's own start address a one-time code. Only that project's run can collect the new key." : "Ask the project's chat for the 4-character code it was given, and type it here. That proves the request is really from that project."}${q.replaces_key ? " Its current key stops working when the new one is collected." : ""}</p>
+    ${code ? '<label class="mut">Code from the project <input data-acode maxlength="4" autocapitalize="characters" autocomplete="off" inputmode="text" style="text-transform:uppercase;width:6em"></label>' : ""}
+    <p class="mut">Asked ${ago(q.asked_at)}. You can remove access later on the project's Settings tab.</p>`,
+    acts: `<div class="acts"><button data-act="a-no" data-id="${esc(q.id)}">Refuse</button><button class="yes" data-act="a-yes" data-id="${esc(q.id)}">Approve</button></div>` };
+  return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(q.bot)} → ${esc(q.project)}</b><small>Wants access · ${esc(q.mode === "code" ? "needs the code" : q.mode === "wake" ? "start address" : "its key is enough")} · ${ago(q.asked_at)}</small></button>${infoBtn(key)}</div>`;
+}
 const JOIN_WHY = { matches_private_project: "That name matches a private project. Pick a project or change the bot name.", name_taken: "That bot name is already used. Change it.", name_refused: "That project cannot be used.", already_decided: "Already decided." };
 async function joinDecide(id, decision, v) {
   const args = { p_id: id, p_decision: decision, p_bot_name: v.name || null, p_project: v.project || null, p_link_bot: v.link || null };
@@ -310,14 +322,14 @@ async function loadBoard(owner) {
   if (!owner) return B;
   ({ reqs: B.reqs, srcT: B.srcT } = await loadBotReqs(owner));
   const rvq = sb.from("tasks").select("id,title,details,done_test,claimed_by,project_id,updated_at").eq("status", "review").order("updated_at");
-  const [jrq, bls, rv, dn, rcs] = await Promise.all([
+  const [jrq, bls, rv, dn, rcs, acq] = await Promise.all([
     DEMO ? {} : sb.rpc("owner_join_requests"), DEMO ? {} : sb.from("bots").select("id,name,display_name,parent_bot"),
     DEMO ? rvq : rvq.eq("level", "project"),
     DEMO ? {} : sb.from("tasks").select("id,title,claimed_by,project_id,updated_at").eq("status", "done").eq("level", "project").not("claimed_by", "is", null).gte("updated_at", since).order("updated_at", { ascending: false }).limit(15),
-    loadRuleChanges()]);
+    loadRuleChanges(), DEMO ? {} : sb.rpc("owner_access_requests")]);
   for (const k in JOINS) delete JOINS[k];
   B.bots = bls.data ?? [];
-  B.dec = [...(jrq.error ? [] : jrq.data ?? []).map((x) => ({ k: "j", x })), ...(pp.data ?? []).map((x) => ({ k: "p", x })), ...rcs.map((x) => ({ k: "r", x }))];
+  B.dec = [...(jrq.error ? [] : jrq.data ?? []).map((x) => ({ k: "j", x })), ...(acq.error ? [] : acq.data ?? []).map((x) => ({ k: "a", x })), ...(pp.data ?? []).map((x) => ({ k: "p", x })), ...rcs.map((x) => ({ k: "r", x }))];
   B.rvs = rv.error ? [] : rv.data ?? []; B.done = dn.error ? [] : dn.data ?? [];
   B.rnotes = await loadNotes(B.rvs.map((t) => t.id));
   return B;
@@ -333,7 +345,7 @@ function boardHtml(B, { full = false } = {}) {
   const tag = (label, html) => html.includes("</b><small>") ? html.replace("</b><small>", `</b><small>${label} · `) : html.replace("</b>", `</b><small>${label}</small>`);
   const usageRow = (x) => tag("Usage", `<div class="row2"><button class="rt" data-goto="bots/${esc(x.bot_id)}/usage"><b>${esc(x.display_name || x.name)}${x.level === "block" ? " is blocked" : ""}</b><small>${esc(x.text)} · ${ago(x.since)}</small></button></div>`);
   const limitRow = (x) => `<div class="t warnbox" role="status"><b>${esc(x.text)}</b><small class="mut"> Limit</small><div class="acts"><button data-lal="${esc(x.id)}">Got it</button> <button data-go="settings">Open Settings</button></div></div>`;
-  const decRow = (it) => it.k === "r" ? ruleRow(it.x) : tag(it.k === "p" ? "Approve" : "Join request", it.k === "p" ? proposalRow(it.x, true) : joinRow(it.x, B.bots, B.pj));   // a rule change row already says what it is
+  const decRow = (it) => it.k === "r" ? ruleRow(it.x) : it.k === "a" ? tag("Access request", accessRow(it.x)) : tag(it.k === "p" ? "Approve" : "Join request", it.k === "p" ? proposalRow(it.x, true) : joinRow(it.x, B.bots, B.pj));   // a rule change row already says what it is
   const urgReq = B.reqs.filter(isUrgentReq), restReq = B.reqs.filter((t) => !isUrgentReq(t));
   const urgent = [...B.la.filter((x) => x.level === "reached").map(limitRow), ...B.ua.filter((x) => x.level === "block").map(usageRow)];
   const action = [...B.dec.map(decRow), ...B.la.filter((x) => x.level !== "reached").map(limitRow), ...B.ua.filter((x) => x.level !== "block").map(usageRow)];
@@ -415,6 +427,9 @@ function openSheet(key) {
     <div class="shead"><h3>${esc(d.title)}</h3><button class="x" data-close aria-label="Close">×</button></div>${d.html}${d.acts ?? ""}</div></div>`);
   if (DEMO) document.querySelectorAll(".sheet [data-act]:not([data-act=e-copy])").forEach((b) => { b.disabled = true; });
   document.querySelector(".sheet .x").focus();
+  // an access request by typed code: Approve stays off until all four characters are in
+  const ac = document.querySelector(".sheet [data-acode]");
+  if (ac) { const yes = document.querySelector(".sheet [data-act=a-yes]"), sync = () => { yes.disabled = ac.value.trim().length < 4; }; ac.addEventListener("input", sync); sync(); }
 }
 // After a join is approved the next step is making the bot start by itself: point to it, on the project's own page.
 async function joinNext(projectName, botName) {
@@ -428,6 +443,13 @@ async function joinNext(projectName, botName) {
 async function sheetAct(btn) {
   const kind = btn.dataset.act, id = btn.dataset.id; let r, c = null;
   if (kind === "e-copy") { try { await navigator.clipboard.writeText(COPY[id] ?? ""); btn.textContent = "Copied"; } catch { btn.textContent = "Could not copy"; } return; }
+  if (kind.startsWith("a-")) {
+    const code = btn.closest(".sheet").querySelector("[data-acode]")?.value ?? null;
+    const r1 = await sb.rpc("owner_decide_access_request", { p_id: id, p_approve: kind === "a-yes", p_code: code });
+    if (r1.error) return void alert(ACCESS_WHY[r1.error.message] ?? r1.error.message);
+    if (r1.data?.status === "wrong_code") return void alert(r1.data.tries_left > 0 ? `That code is not right. ${r1.data.tries_left} ${r1.data.tries_left === 1 ? "try" : "tries"} left.` : "Too many wrong codes. The request was refused.");
+    closeSheet(); return void draw();
+  }
   if (kind.startsWith("j-")) {
     const sh = btn.closest(".sheet"), g = (s) => sh.querySelector(s)?.value || null;
     const err = await joinDecide(id, kind === "j-yes" ? "approve" : "decline", { name: g("[data-jn]"), project: g("[data-jp]"), link: g("[data-jb]"), brief: g("[data-jbr]") });

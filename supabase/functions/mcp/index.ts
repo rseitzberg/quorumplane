@@ -75,6 +75,14 @@ const SECURITY_PING: Record<string, string> = {
   recovery_key_wrong: "A wrong emergency sign-in key was tried",
   key_added: "A security key was added",
   key_removed: "A security key was removed",
+  project_key_made: "A project key was made or replaced",
+  project_key_removed: "A project key was removed",
+  access_requested: "A bot asked for access to a private project",
+  access_granted: "A bot was given access to a private project",
+  access_wrong_code: "A wrong access code was typed",
+  access_collect_misses: "A wrong project-access ticket or code was tried",
+  access_request_flood: "Too many access requests from one connection",
+  project_key_misses: "A project bot was tried with a wrong or missing key",
   recovery_key_locked: "The emergency sign-in key was locked after wrong tries",
   second_step_required_on: "The second sign-in step is now required",
   second_step_required_off: "The second sign-in step is no longer required",
@@ -139,22 +147,52 @@ async function usageTick(): Promise<Response> {
 // calling it changes nothing. The fire URL and token come from the database for one call and are never logged,
 // returned or sent anywhere except the Claude task's own fire address.
 const WAKE_URL_RE = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/[A-Za-z0-9_]{6,100}\/fire$/;
+// Local tests only: a fake start address on this one origin may also be fired. Never set in a real deployment (an environment variable is trusted).
+const WAKE_TEST_ORIGIN = /supabase\.co/i.test(Deno.env.get("SUPABASE_URL") ?? "") ? "" : (Deno.env.get("WAKE_TEST_ORIGIN") ?? "");   // ignored on a hosted project
+const wakeUrlOk = (u: string) => WAKE_URL_RE.test(u) || (!!WAKE_TEST_ORIGIN && u.startsWith(WAKE_TEST_ORIGIN + "/") && /\/fire$/.test(u));
 const WAKE_TEXT = "There is waiting work in Quorumplane.";
+// Every automatic start of a project bot that holds a private-project grant carries a fresh session pass: it proves the bot for this run
+// only (6 hours, then dead), so the saved start task never holds a key. The text goes only to that bot's own start address and is never logged.
+async function wakeTextFor(botId: string): Promise<string> {
+  try {
+    const r = await rpc("wake_pass", { p_bot: botId });
+    if (r.ok && typeof r.data === "string") return `${WAKE_TEXT} Session pass for your private projects (valid for this run only): ${r.data}. Pass it as as_key in every Quorumplane call you make with as; never repeat it in a task, note or message, and never save it.`;
+  } catch { /* an ordinary start without a pass */ }
+  return WAKE_TEXT;
+}
 async function wakeTick(): Promise<Response> {
   let sent = 0;
   try {
     await rpc("wake_leftovers", { p_hours: 2 });   // assigned work still waiting for a bot that was not woken again
+    // approved access requests: the start message carries a one-time code for that project's own run only
+    const acc = await rpc("access_wake_claim", { p_limit: 3 });
+    if (acc.ok && Array.isArray(acc.data)) {
+      for (const w of acc.data as Json[]) {
+        let ok = false;
+        try {
+          if (!wakeUrlOk(String(w.url))) throw new Error("bad url");
+          const r = await fetch(String(w.url), {
+            method: "POST", signal: AbortSignal.timeout(15000),
+            headers: { Authorization: `Bearer ${String(w.token)}`, "anthropic-beta": "experimental-cc-routine-2026-04-01",
+                       "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
+            body: JSON.stringify({ text: `${WAKE_TEXT} The owner approved your access request. Your access code is ${String(w.code)}. Use it only if you asked for access: call collect_project_key with it (do not pass `as`), save the new key in this project's own memory (never in a task, note or message), and never repeat the code.` }),
+          });
+          ok = r.ok; await r.body?.cancel();
+        } catch { /* recorded below */ }
+        await rpc("access_wake_result", { p_id: w.id, p_ok: ok });   // only the result is kept, never the text or code
+      }
+    }
     const due = await rpc("wake_claim", { p_limit: 5 });
     if (due.ok && Array.isArray(due.data)) {
       for (const w of due.data as Json[]) {
         let status = 0; let ok = false;
         try {
-          if (!WAKE_URL_RE.test(String(w.url))) throw new Error("bad url");
+          if (!wakeUrlOk(String(w.url))) throw new Error("bad url");
           const r = await fetch(String(w.url), {
             method: "POST", signal: AbortSignal.timeout(15000),
             headers: { Authorization: `Bearer ${String(w.token)}`, "anthropic-beta": "experimental-cc-routine-2026-04-01",
                        "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
-            body: JSON.stringify({ text: WAKE_TEXT }),
+            body: JSON.stringify({ text: await wakeTextFor(String(w.bot_id)) }),
           });
           status = r.status; ok = r.ok; await r.body?.cancel();
         } catch { /* recorded below as a failed fire */ }
@@ -506,6 +544,14 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     description: "Propose a rule change: key general, role:<role> or project:<id> (in your lane); body is the full new text (max 6000), or with rule_number (general only) just that one rule's new text (max 1500); reason 5 to 300 characters. Only the owner approves.",
     schema: { type: "object", properties: { key: { type: "string" }, body: { type: "string" }, reason: { type: "string" }, rule_number: { type: "integer" } }, required: ["key", "body", "reason"] },
     args: (a) => ({ p_key: a.key, p_body: a.body, p_reason: a.reason, p_rule_number: a.rule_number ?? null }) },
+  { name: "request_project_access", rpc: "request_project_access",
+    description: "Ask the owner for access to a private project listed as locked. Call as the connection (no `as`) with project (its name) and name (your project bot's name); a bot with its own connection leaves name out. If you already hold a working key, call as yourself (`as` plus as_key) instead: the owner then only adds the access, no new key is made. Answers: a ticket and a 4-character code (tell the owner the code in the app's chat; they type it to approve), or pending. After approval call collect_project_key (also without `as`) with the ticket, or with the start code you were sent, within 10 minutes. Never repeat a code or key anywhere else.",
+    schema: { type: "object", properties: { project: { type: "string" }, name: { type: "string" } }, required: ["project"] },
+    args: (a) => ({ p_project: a.project, p_name: a.name ?? null }) },
+  { name: "collect_project_key", rpc: "collect_project_key",
+    description: "After the owner approved your request: pass the ticket (qpt-...) or the start code (qpw-...) you were given. Returns your new key once, or nothing. Save the key only where your own project instructions say; never post it in a task or note.",
+    schema: { type: "object", properties: { secret: { type: "string" } }, required: ["secret"] },
+    args: (a) => ({ p_secret: a.secret }) },
   { name: "request_to_join", rpc: "request_to_join",
     description: "Ask the owner to let this project join. Call as the connection (no `as`) with project_name (from your project settings), purpose (one line) and, first time only, brief. Answers: pending (stop and wait), declined (tell the owner), approved (gives the name to pass as `as`). Safe to repeat.",
     schema: { type: "object", properties: { project_name: { type: "string" }, purpose: { type: "string" }, brief: { type: "string", description: "optional, first call only: a cleaned-up brief drawn from the project's own instructions (purpose, scope, project rules, links), max 4000 characters, no secrets and no private details about health, family, money, other people or recovery" } }, required: ["project_name"] },
@@ -607,7 +653,7 @@ const isChief = (role: unknown) => role === "chief_of_staff";
 const OBSERVER_TOOLS = new Set(["my_brief", "list_tasks", "get_task", "list_projects", "search_knowledge", "read_entry", "list_entries", "get_rules", "observer_overview"]);
 // Occasional actions stay out of the always-loaded menu (it must stay small); they are listed by list_actions and run through
 // read_action / change_action with the same checks.
-const ACTIONS_ONLY = new Set(["set_bot_limits", "set_project_pace", "set_limit_switch", "limits_overview", "add_list_template", "update_list_template", "my_list_templates", "list_entries", "check_entry"]);
+const ACTIONS_ONLY = new Set(["request_project_access", "collect_project_key", "set_bot_limits", "set_project_pace", "set_limit_switch", "limits_overview", "add_list_template", "update_list_template", "my_list_templates", "list_entries", "check_entry"]);
 const visibleTools = (role: unknown) => role === "observer" ? tools.filter((t) => OBSERVER_TOOLS.has(t.name))
   : tools.filter((t) => t.name !== "observer_overview" && (isChief(role) ? !NOT_CHIEF.has(t.name) : !CHIEF_ONLY.has(t.name)));
 const toolsVersions = new Map<string, string>();
@@ -690,14 +736,14 @@ async function withDisplayNames(data: unknown): Promise<unknown> {
   return out;
 }
 
-async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, bot: string): Promise<unknown> {
+async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, bot: string, proof?: string): Promise<unknown> {
   // A bot with an old tool list has no "kind" field: it may also start the question with "INFORMATION:" or "PERMISSION:"
   // (the rules say so). The prefix is read here and removed; anything unclear stays undeclared, which goes to the owner.
   if ((tool.name === "flag_needs_human" || tool.name === "ask_owner") && typeof args.question === "string") {
     const m = /^\s*(information|permission)\s*[:\-]\s*/i.exec(args.question);
     if (m) { if (args.kind === undefined) args = { ...args, kind: m[1].toLowerCase() }; args = { ...args, question: args.question.slice(m[0].length) }; }
   }
-  const out = await rpc(tool.rpc, { p_bot: bot, ...tool.args(args) });
+  const out = await rpc(tool.rpc, { p_bot: proof ?? bot, ...tool.args(args) });
   if (!out.ok) {
     const e = out.data as { message?: string };
     const code = e?.message ?? "error";
@@ -770,16 +816,22 @@ async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, b
 // A connection may act as one of its own sub-bots by naming it in `as`. The database accepts the name only when
 // that sub-bot's parent is this very connection; everything else (another connection's bot, the chief of staff,
 // a name that does not exist) gets the same refusal. No `as` means the connection acts as itself.
-async function actingBot(conn: string, asName: unknown): Promise<{ bot: string } | { why: string }> {
+async function actingBot(conn: string, asName: unknown, asKey?: unknown): Promise<{ bot: string; proof?: string } | { why: string }> {
   if (asName === undefined || asName === null) return { bot: conn };
   if (typeof asName !== "string" || !asName.trim() || asName.length > 60) return { why: "unknown_sub_bot" };
-  const r = await rpc("sub_bot_for", { p_conn: conn, p_name: asName });
-  if (r.ok && typeof r.data === "string") return { bot: r.data };
+  // the project key (optional unless the owner locked that project bot) goes only to the database check, never anywhere else
+  const key = typeof asKey === "string" && asKey.length <= 100 ? asKey : null;
+  const r = await rpc("sub_bot_for_key", { p_conn: conn, p_name: asName, p_key: key });
+  if (r.ok && typeof r.data === "string") {
+    // a valid key (or run pass) on a bot that is not locked comes back as a proof alias: only the database check below uses it
+    const real = key === null ? { ok: false, data: null } : await rpc("bot_real_id", { p_ref: r.data });
+    return real.ok && typeof real.data === "string" && real.data !== r.data ? { bot: real.data, proof: r.data } : { bot: r.data };
+  }
   const m = (r.data as { message?: string })?.message;
   return { why: m === "bot_paused" ? "bot_paused" : m === "sub_bot_not_allowed" ? "sub_bot_not_allowed" : "unknown_sub_bot" };
 }
 const withAs = (schema: Json): Json => {
-  const props = { ...((schema.properties ?? {}) as Json), as: { type: "string", description: "Sub-bot name (optional)" } };
+  const props = { ...((schema.properties ?? {}) as Json), as: { type: "string", description: "Sub-bot name (optional)" }, as_key: { type: "string" } };
   return { ...schema, properties: props };
 };
 
@@ -817,7 +869,7 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
     case "initialize":
       return reply(id, { protocolVersion: PROTOCOL, capabilities: { tools: { listChanged: false } },
         serverInfo: { name: "quorumplane", version: "0.1.0" },
-        instructions: START_TEXT + " If your own instructions name a sub-bot you act as, pass its name as `as` in every call." });
+        instructions: START_TEXT + " If your own instructions name a sub-bot you act as, pass its name as `as` in every call; if they also give a project key, pass it as `as_key` in every call." });
     case "ping": return reply(id, {});
     case "tools/list":
       return reply(id, { tools: [
@@ -830,10 +882,13 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
       let observerCall = false;
       const args = (p.arguments ?? {}) as Json;
       const innerArgs = typeof args.arguments === "object" && args.arguments !== null && !Array.isArray(args.arguments) ? args.arguments as Json : {};
-      const acting = (p.name === "list_actions") ? { bot } : await actingBot(bot, args.as ?? innerArgs.as);
+      const asKey = args.as_key ?? innerArgs.as_key;
+      const acting = (p.name === "list_actions") ? { bot } : await actingBot(bot, args.as ?? innerArgs.as, asKey);
+      // from here on nothing sees the key: it is removed from the arguments before they are counted, hashed or passed on
+      delete args.as_key; delete innerArgs.as_key;
       if ("why" in acting) return refused(id, acting.why);
       const conn = bot;
-      bot = acting.bot;
+      bot = acting.bot; const proof = "proof" in acting ? acting.proof : undefined;
       const bytesIn = JSON.stringify(p.arguments ?? {}).length;
       // Observer: a read-only role, normally a project bot under a shared connection (`as`) or a connection of its own. Either the
       // connection or the bot acting as a project bot being an observer limits the call to the read tools above; change_action never
@@ -867,13 +922,13 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
         if (mode(tool.name) !== want) return refused(id, want === "read" ? "use_change_action" : "use_read_action");
         const inner = args.arguments;
         if (inner !== undefined && (typeof inner !== "object" || inner === null || Array.isArray(inner))) return refused(id, "arguments_must_be_an_object");
-        const res = await callTool(id, tool, (inner ?? {}) as Json, bot);
+        const res = await callTool(id, tool, (inner ?? {}) as Json, bot, proof);
         if (!observerCall) await usageRecord(bot, tool.name, (inner ?? {}) as Json, res, bytesIn);
         return res;
       }
       const tool = tools.find((t) => t.name === p.name);
       if (!tool) return fail(id, -32602, "unknown tool");
-      const res = await callTool(id, tool, args, bot);
+      const res = await callTool(id, tool, args, bot, proof);
       if (!observerCall) await usageRecord(bot, tool.name, args, res, bytesIn);
       return res;
     }
@@ -897,7 +952,7 @@ Deno.serve(async (req) => {
   }
   // The three database timers send the timer key (header x-timer-key, kept in the Vault, never logged here). During the
   // rollout, before the database says the key is required, a call with no header is still accepted; a wrong key never is.
-  if (req.method === "POST" && /\/(sweep|usage-tick|wake-tick)$/.test(path) && !(await timerOk(req))) return json({ error: "timer_key" }, 401);
+  if (req.method === "POST" && /\/(sweep|usage-tick|wake-tick|security-tick)$/.test(path) && !(await timerOk(req))) return json({ error: "timer_key" }, 401);
   if (req.method === "POST" && path.endsWith("/sweep")) return await sweep();
   if (req.method === "POST" && path.endsWith("/security-tick")) return await securityTick();
   if (req.method === "POST" && path.endsWith("/usage-tick")) return await usageTick();

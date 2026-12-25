@@ -9,6 +9,7 @@ instructions say which one it is, and every call it makes passes `as: "<name>"`.
 - Only Robert (Bots screen, "Add a project bot") or the chief of staff (`create_sub_bot`) can create one. Never as the
   chief of staff.
 - The server accepts `as` only when that name is a sub-bot of the calling connection and the connection is not paused.
+- **Project key (optional lock).** On the bot's Settings tab, "Require a key" makes a key (`qpk-...`), shown once. Once it is on, the server accepts `as` for that bot only together with `as_key`. Put the line the app gives you in **that Claude project's own instructions** (and its saved start task, if it has one), never in the shared copy text or anywhere else. A wrong or missing key gets the same refusal as an unknown name; three wrong tries in 15 minutes send a phone alert. The key never reaches a log or an alert. A locked bot may also see and work on the tasks of its own PRIVATE project (nobody else can: not the chief, not other bots); recovery-named items and tasks you marked private one by one stay hidden from it, and an automatic start for a private project is not supported yet. It stops other projects on the same account from acting as this bot; it does not stop someone who can read the project's instructions or the connection itself.
   Another connection's bot, the chief of staff, or a name that does not exist all get the same refusal and nothing runs.
   Without `as`, the connection acts as itself.
 - Everything else already keys on the bot: a project bot sees only its own lane, claims under its own name, and the
