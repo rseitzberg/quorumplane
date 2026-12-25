@@ -197,6 +197,8 @@ main .acts button[data-act$="-no"]{border-color:var(--alert);color:var(--alert)}
 :is(main,.sheet) .ptabs button[aria-selected=true]{background:var(--chip);color:var(--ink);font-weight:700}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(6rem,1fr));gap:.5rem;margin:.3rem 0}
 :is(main,.sheet) .stat{display:block;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:.5rem .7rem;font-size:.8rem;color:var(--mute);font-weight:400;min-height:0}
+:is(main,.sheet) .stats{display:flex;flex-wrap:wrap;gap:.4rem;margin:.3rem 0}:is(main,.sheet) .stats .stat{display:inline-flex;gap:.3rem;align-items:baseline;width:auto;padding:.3rem .65rem;border-radius:999px;font-size:.85rem}:is(main,.sheet) .stats .stat b{font-size:.95rem;color:var(--ink)}
+[data-pmsg]:empty{display:none}
 .stat b{display:block;font-size:1.4rem;color:var(--ink)}.stat.r{border-color:var(--alert)}.stat.r b{color:var(--alert)}.stat.a{border-color:var(--warn)}.stat.a b{color:var(--warn)}
 :is(main,.sheet) .rowb{display:flex;flex-wrap:wrap;gap:.1rem .6rem;align-items:baseline;width:100%;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.55rem .8rem;margin:.3rem 0;font-weight:400;min-height:44px}
 .brow{display:flex;align-items:center;gap:.5rem;border-bottom:1px solid var(--line);padding:.2rem 0}
@@ -349,5 +351,3 @@ main button.yes,main .bar2 button{min-height:44px}
 .usage.unusual{border-left:5px solid var(--no)}
 details.adv{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.2rem .9rem;margin:.8rem 0}details.adv>summary{min-height:46px;display:flex;align-items:center;gap:.5rem;cursor:pointer}
 
-:is(main,.sheet) .stats{display:flex;flex-wrap:wrap;gap:.4rem;margin:.3rem 0}:is(main,.sheet) .stats .stat{display:inline-flex;gap:.3rem;align-items:baseline;width:auto;padding:.3rem .65rem;border-radius:999px;font-size:.85rem}:is(main,.sheet) .stats .stat b{font-size:.95rem;color:var(--ink)}
-[data-pmsg]:empty{display:none}
