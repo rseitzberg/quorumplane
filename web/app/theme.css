@@ -350,4 +350,3 @@ main button.yes,main .bar2 button{min-height:44px}
 .ubs{display:flex;flex-wrap:wrap;gap:.3rem .9rem;margin:.3rem 0}.ub b{font-size:1.05rem}.ub.hot b{color:var(--no)}
 .usage.unusual{border-left:5px solid var(--no)}
 details.adv{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.2rem .9rem;margin:.8rem 0}details.adv>summary{min-height:46px;display:flex;align-items:center;gap:.5rem;cursor:pointer}
-
