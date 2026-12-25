@@ -84,6 +84,7 @@ await shot(page, "snooze-4-tasks");
 for (const b of await page.locator("#main [data-detail]").all()) { const t = await b.evaluate((e) => e.closest(".tk").innerText); if (/temp agencies/.test(t)) { await b.click(); break; } }
 await page.waitForTimeout(600);
 await shot(page, "snooze-5-task-sheet");
+await page.locator("[data-snooze], [data-unsnooze]").first().evaluate((e) => e.scrollIntoView({ block: "center" }));
 check("the task sheet has End snooze", (await page.locator("[data-unsnooze]").count()) === 1);
 await page.locator("[data-unsnooze]").click(); await page.waitForTimeout(1200);
 row = await one(agency.id);

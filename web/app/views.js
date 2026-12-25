@@ -659,11 +659,11 @@ export async function taskDetail(id, after) {
     <label class="fld">Title <input data-f="title" value="${esc(t.title)}" maxlength="200"></label>
     <div class="fld">Due <span class="seg qdue" role="group"><button data-qd="0" aria-pressed="${t.due === ymd(0)}">Today</button><button data-qd="1" aria-pressed="${t.due === ymd(1)}">Tomorrow</button><button data-qd="none" aria-pressed="${!t.due}">No date</button></span>
       <label class="fld dpick">Pick a date <input type="date" data-f="due" value="${esc(t.due ?? "")}"></label></div>
+    ${personal && t.status !== "done" && "snoozed_until" in t ? `<div class="fld" data-snz>${snoozeOn(t) ? `Snoozed until ${esc(snoozeWhen(t.snoozed_until))} <button data-unsnooze>End snooze</button>` : '<button data-snooze>Snooze…</button>'}<span class="mut"> Hides it from Today until then; the due date stays.</span></div>` : ""}
     <label class="fld">Project <select data-f="project_id"><option value="">None: stays in your Inbox</option>${projs.map((p) => `<option value="${p.id}" ${p.id === t.project_id ? "selected" : ""}>${esc(p.name)}${p.private ? " 🔒" : ""}</option>`).join("")}</select></label>
     <p class="mut pnote">A task in a project can be seen by the bots that work on that project. Without one it stays in your Inbox, which only your chief of staff can see. Private hides it from every bot.</p>
     <label class="fld">Notes <textarea data-f="details" rows="3" placeholder="Notes">${esc(t.details ?? "")}</textarea></label>
     ${docKeys.map((k) => `<button class="rowb" data-open-doc="${esc(k)}"><b>Open document: ${esc(words(k))}</b></button>`).join("")}
-    ${personal && t.status !== "done" && "snoozed_until" in t ? `<div class="fld" data-snz>${snoozeOn(t) ? `Snoozed until ${esc(snoozeWhen(t.snoozed_until))} <button data-unsnooze>End snooze</button>` : '<button data-snooze>Snooze…</button>'}<span class="mut"> Hides it from Today until then; the due date stays.</span></div>` : ""}
     <div class="two"><label class="fld">Priority <select data-f="priority">${PRI.map((p, i) => `<option value="${i}" ${i === t.priority ? "selected" : ""}>${p}</option>`).join("")}</select></label></div>
     <div class="fld">Who does it ${seg("who", [["me", "Just me"], ["bot", "A bot"]], t.assigned_to ? "bot" : "me")}
       <select data-assign ${t.assigned_to ? "" : "hidden"}>${bots.map((b) => `<option value="${b.id}" ${b.name === t.assigned_to ? "selected" : ""}>${esc(b.display_name || b.name)}</option>`).join("") || "<option value=''>No bot works on this project</option>"}</select></div>
