@@ -1,6 +1,6 @@
 -- Waking pace per project, the two limit switches (off after a release), the fixed ceilings, the chief's controls and the alerts (made-up data).
 begin;
-select plan(36);
+select plan(37);
 insert into public.owners (user_id) values ('aaaaaaaa-0000-4000-8000-000000000001');
 insert into public.projects (id, name, state) values
   ('dddddddd-0000-4000-8000-0000000000a1', 'pc-focus', 'focus'), ('dddddddd-0000-4000-8000-0000000000a2', 'pc-open', 'open'), ('dddddddd-0000-4000-8000-0000000000a3', 'pc-parked', 'parked');
@@ -50,8 +50,9 @@ reset role;
 select is(public._wake_pace((select b from public.bots b where name = 'pc-boto')), 'off', 'and its bot is never started');
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-000000000001","role":"authenticated"}', true);
-select lives_ok($$select public.owner_set_project_wake_pace('dddddddd-0000-4000-8000-0000000000a2', 'follow')$$, 'follow the project again');
-select is((select wake_pace from public.projects where name = 'pc-open'), null, 'which clears the choice');
+select is((select state from public.projects where name = 'pc-open'), 'parked', 'off is the one setting None: the project is parked');
+select lives_ok($$select public.owner_set_project_wake_pace('dddddddd-0000-4000-8000-0000000000a2', 'follow')$$, 'follow changes nothing, there is only one setting now');
+select lives_ok($$select public.owner_set_project_level('dddddddd-0000-4000-8000-0000000000a2', 'light')$$, 'and the level can be set back to Light');
 select throws_ok($$select public.owner_set_project_wake_pace('dddddddd-0000-4000-8000-0000000000a2', 'turbo')$$, 'P0001', 'invalid_pace', 'a made-up pace is refused');
 select is((public.owner_wake_overview()->'projects')::jsonb @> '[{"name": "pc-focus", "pace": "focus"}]'::jsonb, true, 'the overview lists each project with its pace');
 select is(jsonb_array_length(public.owner_limits_overview()->'bots') >= 5, true, 'the usage overview lists the bots');

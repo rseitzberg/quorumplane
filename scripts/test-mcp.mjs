@@ -247,7 +247,7 @@ check((await call(one, "search_knowledge", { query: "x" })).text.includes("query
 
 // 2.11 project limits: an open project's weekly allowance, parked and focus projects
 sql("insert into public.tasks (id, project_id, title, status) values ('11111111-1111-4111-8111-111111111f01', " + P + ", 'e2e limit task', 'next')");
-sql("update public.projects set weekly_background_cap = 0 where id = " + P);
+sql("update public.projects set state = 'open', weekly_background_cap = 0 where id = " + P);
 const capd = await call(one, "claim_task", { task_id: "11111111-1111-4111-8111-111111111f01" });
 check(capd.isError && capd.text.includes("weekly allowance"), "2.11 an open project over its weekly allowance refuses a claim in plain words");
 sql("update public.projects set state = 'parked' where id = " + P);

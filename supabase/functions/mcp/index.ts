@@ -399,7 +399,7 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     schema: { type: "object", properties: { bot_id: { type: "string" }, tasks: { type: "integer" }, entries: { type: "integer" }, requests: { type: "integer" } }, required: ["bot_id"] },
     args: (a) => ({ p_target: a.bot_id, p_tasks: a.tasks ?? null, p_entries: a.entries ?? null, p_requests: a.requests ?? null }) },
   { name: "set_project_pace", rpc: "set_project_pace",
-    description: "Chief of staff only. How often a project's bot is started: off (never), light (a few a day), focus (no number of its own) or follow (use the project's state: focus is focus, open is light, parked is off). Logged.",
+    description: "Chief of staff only. Sets a project's one setting, how often its bot is started: off (None: never), light (a few a day) or focus (no number of its own); follow changes nothing. A closed project must be reopened by the owner first. Logged.",
     schema: { type: "object", properties: { project_id: { type: "string" }, pace: { type: "string", enum: ["off", "light", "focus", "follow"] } }, required: ["project_id", "pace"] },
     args: (a) => ({ p_project: a.project_id, p_pace: a.pace }) },
   { name: "set_limit_switch", rpc: "set_limit_switch",
