@@ -118,9 +118,9 @@ async function attention() {
     if (!wp.error) stopped = wakeStopped = (wp.data ?? []).filter((x) => x.stopped).length;
     else { const ws = await Promise.all((bl.data ?? []).filter((b) => !b.paused).slice(0, 40).map((b) => sb.rpc("owner_wake_status", { p_bot: b.id }))); stopped = wakeStopped = ws.filter((w) => !w.error && w.data?.configured && w.data?.stopped).length; }
   }
-  const waiting = p + r + q + joins + rp, urgent = od + hi + limitAlerts;   // a rule change waiting is counted here too, so Today and Approvals light up as well as Rules
+  const waiting = p + r + q + joins + rp + limitAlerts + alerts, urgent = od + hi;   // exactly what Approvals lists (Urgent, Action needed, In review)   // a rule change waiting is counted here too, so Today and Approvals light up as well as Rules
   const next = {
-    today: waiting || urgent ? [waiting ? "Something is waiting for your answer" : "", urgent - limitAlerts > 0 ? "tasks overdue or urgent" : "", limitAlerts ? "a bot is near a limit" : ""].filter(Boolean).join(", ") : "",
+    today: waiting || urgent ? [waiting ? "Something is waiting for your answer" : "", urgent > 0 ? "tasks overdue or urgent" : ""].filter(Boolean).join(", ") : "",
     approvals: waiting ? "Something is waiting for your approval or answer" : "",
     tasks: od ? "Tasks of yours are overdue" : "",
     bots: alerts || stopped || joins ? [alerts ? "a bot has a usage warning" : "", stopped ? "waking has stopped working for a bot" : "", joins ? "a project asked to join" : ""].filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase()) : "",
@@ -286,16 +286,68 @@ function reviewRow(t, pjn, compact = true) {
 // What bots have asked of the owner (needs-you tasks) and the tasks they hold up. Today and Approvals both read it, so they agree.
 async function loadBotReqs(owner) {
   if (!owner) return { reqs: [], srcT: {} };
-  let rq = await sb.from("tasks").select("id,title,details,asked_by,source_task,project_id,created_at").eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)").order("created_at");
-  if (rq.error) rq = await sb.from("tasks").select("id,title,details,source_task,project_id,created_at").eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)").order("created_at");
+  let rq = await sb.from("tasks").select("id,title,details,asked_by,source_task,project_id,created_at,priority,due").eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)").order("created_at");
+  if (rq.error) rq = await sb.from("tasks").select("id,title,details,source_task,project_id,created_at,priority,due").eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)").order("created_at");
   const reqs = rq.error ? [] : rq.data ?? [];
   const srcIds = [...new Set(reqs.map((x) => x.source_task).filter(Boolean))];
   const srcT = srcIds.length ? Object.fromEntries(((await sb.from("tasks").select("id,title,project_id").in("id", srcIds)).data ?? []).map((x) => [x.id, x])) : {};
   return { reqs, srcT };
 }
+// One board for Today and Approvals, from one source: Urgent (red), Action needed (orange), In review, Completed.
+// It does not matter who or what asked: a bot's question, a proposal, a join request, a rule change or a limit all wait here.
+// Urgent is decided by data that already exists: a limit reached, a bot blocked, or a request marked priority 3 or higher or due today.
+async function loadBoard(owner) {
+  const since = new Date(Date.now() - 14 * 864e5).toISOString();
+  const [pp, pj, ua, la] = await Promise.all([
+    sb.from("proposals").select("id,bot,title,body,kind,preview_url,status,created_at").eq("status", "pending").order("created_at", { ascending: false }),
+    sb.from("projects").select("id,name,private"), sb.rpc("owner_usage_alerts"), sb.rpc("owner_limit_alerts")]);
+  const B = { pj: pj.data ?? [], ua: ua.error ? [] : ua.data ?? [], la: la.error ? [] : la.data ?? [], rvs: [], rnotes: {}, done: [], dec: [], reqs: [], srcT: {}, bots: [], failed: !!pp.error };
+  B.pjn = Object.fromEntries(B.pj.map((x) => [x.id, x.name]));
+  if (!owner) return B;
+  ({ reqs: B.reqs, srcT: B.srcT } = await loadBotReqs(owner));
+  const rvq = sb.from("tasks").select("id,title,details,done_test,claimed_by,project_id,updated_at").eq("status", "review").order("updated_at");
+  const [jrq, bls, rv, dn, rcs] = await Promise.all([
+    DEMO ? {} : sb.rpc("owner_join_requests"), DEMO ? {} : sb.from("bots").select("id,name,display_name,parent_bot"),
+    DEMO ? rvq : rvq.eq("level", "project"),
+    DEMO ? {} : sb.from("tasks").select("id,title,claimed_by,project_id,updated_at").eq("status", "done").eq("level", "project").not("claimed_by", "is", null).gte("updated_at", since).order("updated_at", { ascending: false }).limit(15),
+    loadRuleChanges()]);
+  for (const k in JOINS) delete JOINS[k];
+  B.bots = bls.data ?? [];
+  B.dec = [...(jrq.error ? [] : jrq.data ?? []).map((x) => ({ k: "j", x })), ...(pp.data ?? []).map((x) => ({ k: "p", x })), ...rcs.map((x) => ({ k: "r", x }))];
+  B.rvs = rv.error ? [] : rv.data ?? []; B.done = dn.error ? [] : dn.data ?? [];
+  B.rnotes = await loadNotes(B.rvs.map((t) => t.id));
+  return B;
+}
+const isUrgentReq = (t) => (t.priority ?? 0) >= 3 || (!!t.due && t.due <= V.ymd(0));
+// How many things wait on the owner: the same numbers the headers show, so the menu dot can never disagree with the page.
+function boardCounts(B) {
+  const ur = B.reqs.filter(isUrgentReq).length, ul = B.la.filter((x) => x.level === "reached").length, uu = B.ua.filter((x) => x.level === "block").length;
+  const urgent = ur + ul + uu, action = B.dec.length + (B.reqs.length - ur) + (B.la.length - ul) + (B.ua.length - uu);
+  return { urgent, action, review: B.rvs.length, done: B.done.length };
+}
+function boardHtml(B, { full = false } = {}) {
+  const tag = (label, html) => html.replace("<b>", `<small class="kind">${label}</small><b>`);
+  const usageRow = (x) => tag("Usage", `<div class="row2"><button class="rt" data-goto="bots/${esc(x.bot_id)}/usage"><b>${esc(x.display_name || x.name)}${x.level === "block" ? " is blocked" : ""}</b><small>${esc(x.text)} · ${ago(x.since)}</small></button></div>`);
+  const limitRow = (x) => `<div class="t warnbox" role="status"><small class="kind">Limit</small><b>${esc(x.text)}</b><div class="acts"><button data-lal="${esc(x.id)}">Got it</button> <button data-go="settings">Open Settings</button></div></div>`;
+  const decRow = (it) => tag(it.k === "p" ? "Approve" : it.k === "j" ? "Join request" : "Rule change", it.k === "p" ? proposalRow(it.x, true) : it.k === "j" ? joinRow(it.x, B.bots, B.pj) : ruleRow(it.x));
+  const urgReq = B.reqs.filter(isUrgentReq), restReq = B.reqs.filter((t) => !isUrgentReq(t));
+  const urgent = [...B.la.filter((x) => x.level === "reached").map(limitRow), ...B.ua.filter((x) => x.level === "block").map(usageRow)];
+  const action = [...B.dec.map(decRow), ...B.la.filter((x) => x.level !== "reached").map(limitRow), ...B.ua.filter((x) => x.level !== "block").map(usageRow)];
+  const nU = urgent.length + urgReq.length, nA = action.length + restReq.length, c = boardCounts(B);
+  const joins = B.dec.filter((i) => i.k === "j").length;
+  const bulk = full && joins > 1 ? '<p class="mut">Open a join row to read or edit its brief first. This approves every request as it was sent.</p><p><button data-ja="all">Approve all</button></p>' : "";
+  const revRows = B.rvs.map((t) => reviewRow({ ...t, notes: B.rnotes[t.id] }, B.pjn)), cap = full ? 5 : 3;
+  const rev = `${revRows.slice(0, cap).join("")}${revRows.length > cap ? (full ? `<details><summary class="mut">Show ${revRows.length - cap} more</summary>${revRows.slice(cap).join("")}</details>` : `<button class="more" data-go="approvals">See all ${revRows.length} ›</button>`) : ""}`;
+  let done = "";
+  if (full && B.done.length) done = `<details class="t"><summary><b>Recently finished by bots (${B.done.length})</b></summary><p class="mut">Closed too early? Reopen it and the task goes back to Next for a bot to pick up.</p>${B.done.map((t) => `<div>${esc(t.title)} <small class="mut">${esc(B.pjn[t.project_id] ?? "")} · ${who(t.claimed_by)} · ${ago(t.updated_at)}</small> <button class="mut" data-rv="${t.id}" data-a="reopen">Reopen</button></div>`).join("")}</details>`;
+  return `${nU ? heading("r", "⚠", "Urgent", nU, "approvals") + urgent.join("") + (urgReq.length ? botReqs(urgReq, B.srcT, B.pjn) : "") : ""}
+    ${heading("a", FLAG, "Action needed", nA, "approvals")}${action.join("")}${restReq.length ? botReqs(restReq, B.srcT, B.pjn) : ""}${bulk}
+    ${heading("y", "▣", "In review", B.rvs.length, "approvals")}${rev}
+    ${heading("g", "✓", "Completed", c.done, "approvals")}${full ? done : ""}`;
+}
 const FLAG = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>';
 // "Bots need you": what bots have asked of the owner. One request from a bot is a plain row; two or more fold under the bot's name.
-function botReqs(reqs, srcT, pjn, plainTitle = "") {
+function botReqs(reqs, srcT, pjn) {
   if (!reqs.length) return "";
   // The title the bot stored ("Needs you: Two decisions: ..."), without the prefix; the full text goes under it in the sheet, once.
   const first = (t) => String(t.title ?? "").replace(/^Needs you:\s*/i, "").trim() || String(t.details ?? "").split("\n")[0].trim() || "A bot needs you";
@@ -305,11 +357,11 @@ function botReqs(reqs, srcT, pjn, plainTitle = "") {
     INFO[key] = { title: asker + " asks", html: `<p><b>${esc(first(t))}</b></p><p class="mut">${asker} · ${ago(t.created_at)}</p>${String(t.details ?? "").trim() && String(t.details).trim() !== first(t) ? `<div class="pre">${esc(t.details)}</div>` : ""}<div class="hold"><b>Holds up</b>${s ? `${esc(s.title)}${pjn?.[s.project_id] ? " · " + esc(pjn[s.project_id]) : ""} <span class="mut">(open task)</span>` : "Not tied to a task"}</div>
       <label class="mut">Your answer, in plain words<textarea id="sh_a" rows="3" maxlength="2000"></textarea></label>`,
       acts: `<div class="acts"><button data-act="t-done0" data-id="${esc(t.id)}">Done, nothing to add</button><button class="yes" data-act="t-done" data-id="${esc(t.id)}" data-needs="sh_a" disabled aria-disabled="true">Send answer</button></div><p class="mut" style="font-size:.8rem">Sending marks this done and lets the bot carry on. Nothing is approved by it.</p>` };
-    return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(first(t))}</b><small>${t.asked_by ? who(t.asked_by) + " · " : ""}${holds}</small></button>${infoBtn(key)}</div>`;
+    return `<div class="row2"><button class="rt" data-info="${key}"><small class="kind">Question</small><b>${esc(first(t))}</b><small>${t.asked_by ? who(t.asked_by) + " · " : ""}${holds}</small></button>${infoBtn(key)}</div>`;
   };
   const groups = {}; for (const t of reqs) (groups[t.asked_by ?? ""] ??= []).push(t);
   const body = Object.entries(groups).map(([bot, ts]) => ts.length === 1 ? row(ts[0]) : `<div class="grp2"><button class="bar" data-qfold aria-expanded="false"><span style="flex:1"><b>${bot ? who(bot) : "A bot"}</b><small class="ask">needs ${ts.length} things from you</small></span><span class="chev" aria-hidden="true">▸</span></button><div class="sub" hidden>${ts.map(row).join("")}</div></div>`).join("");
-  return (plainTitle ? `<h2>${esc(plainTitle)} (${reqs.length})</h2>` : heading("r", FLAG, "Bots need you", reqs.length, "approvals")) + body;
+  return body;
 }
 // What the chief of staff answered or passed on for you in the last week. Its answers are marked as its own, never yours; Correct tells the bot.
 function chiefAnswers(list) {
@@ -388,13 +440,11 @@ async function drawView() {
   if (NEWV[view] && sub[view] !== "manage" && await NEWV[view](main, route)) return;
   if (view === "lists") return void (main.innerHTML = `<p class="mut">Lists are not available in this database yet.</p>`);
   if (view === "today") {
-    const [pp, rv, me, io, br, pj, ua, cs, la] = await Promise.all([
-      sb.from("proposals").select("id,bot,title,body,kind,preview_url,status,created_at").eq("status", "pending").order("created_at", { ascending: false }),
-      sb.from("tasks").select("id,title,details,done_test,claimed_by,project_id,updated_at").eq("status", "review").order("updated_at"),
+    const [me, io, br, cs] = await Promise.all([
       sb.from("tasks").select("id,title,details,status,place,minutes,energy,needs_human,source_task,due,project_id").eq("level", "personal").not("status", "in", "(done,dropped,someday)").or(`due.lte.${V.ymd(0)},needs_human.eq.true`).order("due").limit(30),
-      sb.rpc("is_owner"), sb.from("daily_briefs").select("day,bot,body").order("day", { ascending: false }).limit(1),
-      sb.from("projects").select("id,name,private"), sb.rpc("owner_usage_alerts"), sb.rpc("owner_chief_status"), sb.rpc("owner_limit_alerts")]);
-    const owner = DEMO || (!pp.error && io.data === true);
+      sb.rpc("is_owner"), sb.from("daily_briefs").select("day,bot,body").order("day", { ascending: false }).limit(1), sb.rpc("owner_chief_status")]);
+    const owner = DEMO || io.data === true;
+    const B = await loadBoard(owner);
     const vapid = (CONF.vapid ?? {})[which];
     const standalone = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
     const why = DEMO ? "this is the read-only demo. In the real app you can turn them on from your phone's Home Screen icon." : !owner ? "You are not signed in as the owner of this project, so notifications are not offered."
@@ -406,23 +456,16 @@ async function drawView() {
       : "";
     const pushOk = why === "";
     // Requests from bots (needs-you items) have their own section, so Your tasks leaves them out.
-    const { reqs, srcT } = await loadBotReqs(owner);
+    const { reqs } = B;
     const needN = (t) => (t.needs_human ? 0 : 1);
     const mine = (me.data ?? []).filter((t) => !t.needs_human).slice().sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : 0) || needN(a) - needN(b));
-    // Everything waiting on Robert goes under Decide: proposals, projects asking to join, records to confirm.
-    const [jrq, bls] = owner && !DEMO ? await Promise.all([sb.rpc("owner_join_requests"), sb.from("bots").select("id,name,display_name,parent_bot")]) : [{}, {}];
-    const rcs = owner ? await loadRuleChanges() : [];
-    for (const k in JOINS) delete JOINS[k];
-    const dec = owner ? [...(jrq.error ? [] : jrq.data ?? []).map((x) => ({ k: "j", x })), ...(pp.data ?? []).map((x) => ({ k: "p", x })), ...rcs.map((x) => ({ k: "r", x }))] : [], rvs = rv.data ?? [];
-    const decRow = (it) => it.k === "p" ? proposalRow(it.x, true) : it.k === "j" ? joinRow(it.x, bls.data, pj.data) : it.k === "r" ? ruleRow(it.x) : "";
-    const pjn = Object.fromEntries((pj.data ?? []).map((x) => [x.id, x.name]));
+    const { dec, rvs, pjn } = B, pj = { data: B.pj }, bc = boardCounts(B), anyWait = bc.urgent + bc.action + bc.review > 0;
     const section = (cls, ic, title, items, go, rowFn) => `${heading(cls, ic, title, items.length, go)}${items.slice(0, 3).map(rowFn).join("")}${items.length > 3 ? `<button class="more" data-go="${go}">See all ${items.length} ›</button>` : ""}`;
-    const rnotes = await loadNotes(rvs.map((t) => t.id));
     let caList = []; if (owner && !DEMO) { try { const ca = await sb.rpc("owner_chief_answers", { p_days: 7 }); if (!ca.error && Array.isArray(ca.data)) caList = ca.data; } catch { /* older database: no card */ } }
     const brief = (br.data ?? [])[0];
     // First run: an empty project gets three steps with ticks instead of a bare "nothing here".
     let firstRun = "";
-    if (owner && !DEMO && !(pj.data ?? []).length && !dec.length && !rvs.length && !mine.length && !reqs.length) {
+    if (owner && !DEMO && !(pj.data ?? []).length && !anyWait && !mine.length) {
       const [nb, nt, nd] = await Promise.all([sb.from("bots").select("id", { count: "exact", head: true }), sb.from("tasks").select("id", { count: "exact", head: true }), sb.from("tasks").select("id", { count: "exact", head: true }).eq("status", "done")]);
       const st = [[(nb.count ?? 0) > 0, "Connect a bot", "Tap Connect and follow the steps for the AI you use. It appears under Bots the first time it connects.", `<button class="yes" data-connect>Connect a bot</button>`],
         [(nt.count ?? 0) > 0, "Add a task", "Open Tasks and type one in the box at the bottom. Pick a project later; it waits in your Inbox.", `<button data-go="tasks">Open Tasks</button>`],
@@ -430,17 +473,13 @@ async function drawView() {
       firstRun = `<div class="t" id="firstrun"><b>Getting started</b><div class="mut">Three steps. Each gets a tick when it is done, and this card goes away once you have projects.</div>${st.map(([ok, t, d, b], i) => `<div class="step"><span class="tick ${ok ? "on" : ""}" aria-hidden="true">${ok ? "✓" : i + 1}</span><div><b>${t}</b>${ok ? ' <span class="mut">done</span>' : ""}<div class="mut">${d}</div>${ok ? "" : b}</div></div>`).join("")}</div>`;
     }
     main.innerHTML = `${brief ? `<button class="t brief" data-brief aria-expanded="false"><span class="mut">DAILY BRIEF · ${esc(dshort(brief.day))} · ${who(brief.bot)}</span><span class="bt">${esc(brief.body)}</span><span class="more2">Read more ▾</span></button>` : ""}
-      ${owner ? (!(pj.data ?? []).length && !dec.length && !rvs.length && !mine.length && !reqs.length ? firstRun : !dec.length && !rvs.length && !reqs.length ? '<p class="mut">Nothing needs you right now.</p>' : "") : io.data === false ? '<p class="mut">Sign in as the owner to see proposals.</p>' : '<p class="mut"><b>Could not load your approvals.</b> Reload the page; if it keeps happening, sign out and sign in again.</p>'}
-      ${(() => { const c = cs.error ? null : cs.data; if (!c?.exists || !(c.silent || c.stopped)) return ""; const w = { proposals: dec.filter((x) => x.k === "p" || x.k === "r").length, review: rvs.length, joins: dec.filter((x) => x.k === "j").length }, n = w.review + w.proposals + w.joins;   // the same lists as the sections below, so the numbers always agree
+      ${owner ? (!(pj.data ?? []).length && !anyWait && !mine.length ? firstRun : !anyWait ? '<p class="mut">Nothing needs you right now.</p>' : "") : io.data === false ? '<p class="mut">Sign in as the owner to see proposals.</p>' : '<p class="mut"><b>Could not load your approvals.</b> Reload the page; if it keeps happening, sign out and sign in again.</p>'}
+      ${(() => { const c = cs.error ? null : cs.data; if (!c?.exists || !(c.silent || c.stopped)) return ""; const n = bc.urgent + bc.action + bc.review;   // the same numbers as the headers below
         const why = c.stopped ? (c.paused ? "is paused" : "was stopped by the usage limit") : c.silent_hours == null ? "has not connected yet" : `has been silent for ${Math.round(c.silent_hours)} hours`;
-        return `<div class="t warnbox" role="status"><b>⚠ Your chief of staff ${why}.</b><div class="mut">${n ? `${n} thing${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} for you (${w.proposals ?? 0} to decide, ${w.review ?? 0} in review, ${w.joins ?? 0} asking to join). Alerts that come through it may not reach you, so check here.` : "Alerts that come through it may not reach you."}</div></div>`; })()}
-      ${(() => { const al = ua.error ? [] : (ua.data ?? []).slice().sort((a, b) => (b.level === "block") - (a.level === "block")); return al.length ? `${heading("r", "⛔", "Bots needing attention", al.length, "bots")}${al.map((x) => `<div class="row2"><button class="rt" data-goto="bots/${esc(x.bot_id)}/usage"><b>${esc(x.display_name || x.name)}${x.level === "block" ? " is blocked" : ""}</b><small>${esc(x.text)} · ${ago(x.since)}</small></button></div>`).join("")}` : ""; })()}
-      ${(() => { const al = la.error ? [] : la.data ?? []; return al.length ? `${heading("r", "⚠", "Bots near a limit", al.length, "settings")}${al.map((x) => `<div class="t warnbox" role="status"><b>${esc(x.text)}</b><div class="acts"><button data-lal="${esc(x.id)}">Got it</button> <button data-go="settings">Open Settings</button></div></div>`).join("")}` : ""; })()}
-      ${section("r", "⚑", "Decide", dec, "approvals", decRow)}
-      ${botReqs(reqs, srcT, pjn)}
+        return `<div class="t warnbox" role="status"><b>⚠ Your chief of staff ${why}.</b><div class="mut">${n ? `${n} thing${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} for you (${bc.urgent + bc.action} need action, ${bc.review} in review). Alerts that come through it may not reach you, so check here.` : "Alerts that come through it may not reach you."}</div></div>`; })()}
+      ${owner ? boardHtml(B) : ""}
       ${owner && !DEMO ? chiefAnswers(caList) : ""}
-      ${section("a", "▣", "In review", rvs, "approvals", (t) => reviewRow({ ...t, notes: rnotes[t.id] }, pjn))}
-      ${section("b", "✓", "Your tasks", mine, "tasks", (t) => taskRow(t, pjn))}${mine.length ? "" : '<p class="mut quiet">Nothing is due today.</p>'}
+      ${section("b", "☐", "Your tasks", mine, "tasks", (t) => taskRow(t, pjn))}${mine.length ? "" : '<p class="mut quiet">Nothing is due today.</p>'}
       ${pushOk ? `<p><button id="push">Turn on phone notifications</button> <span class="mut" id="pushmsg"></span></p>` : ""}`;
     main.querySelectorAll("[data-lal]").forEach((b) => { b.onclick = async () => { await sb.rpc("owner_ack_limit_alert", { p_id: b.dataset.lal }); draw(); refreshBadge(); }; });
     if (owner && !DEMO) drawQuiet(main);
@@ -610,34 +649,11 @@ async function drawView() {
   } else if (view === "approvals") {
     const r = await sb.from("proposals").select("id,bot,title,body,kind,preview_url,status,created_at,decided_at").order("created_at", { ascending: false }).limit(40);
     if (r.error || (!r.data.length && !(await isOwner()))) return stateMsg(main, r, "approvals", "");
-    const pend = r.data.filter((x) => x.status === "pending"), done = r.data.filter((x) => x.status !== "pending"); let pj3x = null;
+    const done = r.data.filter((x) => x.status !== "pending");
     const card = (x) => proposalRow(x, true);
-    // Projects asking to join: one tap creates the project and its project bot, or links to ones that exist.
-    let fin = "", fwork = "", fdone = "";
-    if (!DEMO) {
-      const [jr, bl, pj3] = await Promise.all([sb.rpc("owner_join_requests"), sb.from("bots").select("id,name,display_name,parent_bot"), sb.from("projects").select("id,name,private").order("name")]);
-      const reqs = jr.error ? [] : (jr.data ?? []); pj3x = pj3.data; for (const k in JOINS) delete JOINS[k];
-      if (reqs.length) {
-        const jcard = (q) => joinRow(q, bl.data, pj3.data);
-        fin += `<h2>Projects asking to join (${reqs.length})</h2>${reqs.map(jcard).join("")}${reqs.length > 1 ? '<p class="mut">Open a row to read or edit its brief first. This approves every request as it was sent.</p><p><button data-ja="all">Approve all as sent</button></p>' : ""}`;
-      }
-    }
-    if (!DEMO) {
-      const since = new Date(Date.now() - 14 * 864e5).toISOString();
-      const [rv, dn, pj2] = await Promise.all([
-        sb.from("tasks").select("id,title,details,done_test,claimed_by,project_id,updated_at").eq("status", "review").eq("level", "project").order("updated_at"),
-        sb.from("tasks").select("id,title,claimed_by,project_id,updated_at").eq("status", "done").eq("level", "project").not("claimed_by", "is", null).gte("updated_at", since).order("updated_at", { ascending: false }).limit(15),
-        sb.from("projects").select("id,name")]);
-      const pn2 = Object.fromEntries((pj2.data ?? []).map((p) => [p.id, p.name]));
-      const ids = (rv.data ?? []).map((t) => t.id);
-      const nts = await loadNotes(ids);
-      const rcard = (t) => reviewRow({ ...t, notes: nts[t.id] }, pn2, true);
-      if (!rv.error && (rv.data ?? []).length) fwork = `<h2>Finished work to check (${rv.data.length})</h2>${rv.data.slice(0, 5).map(rcard).join("")}${rv.data.length > 5 ? `<details><summary class="mut">Show ${rv.data.length - 5} more</summary>${rv.data.slice(5).map(rcard).join("")}</details>` : ""}`;
-      if (!dn.error && (dn.data ?? []).length) fdone = `<details class="t"><summary><b>Recently finished by bots (${dn.data.length})</b></summary><p class="mut">Closed too early? Reopen it and the task goes back to Next for a bot to pick up.</p>${dn.data.map((t) => `<div>${esc(t.title)} <small class="mut">${esc(pn2[t.project_id] ?? "")} · ${who(t.claimed_by)} · ${ago(t.updated_at)}</small> <button class="mut" data-rv="${t.id}" data-a="reopen">Reopen</button></div>`).join("")}</details>`;
-    }
-    const rcs = await loadRuleChanges();
-    let qs = ""; if (!DEMO) { const { reqs, srcT } = await loadBotReqs(await isOwner()); qs = botReqs(reqs, srcT, Object.fromEntries((pj3x ?? []).map((x) => [x.id, x.name])), "Questions from bots"); }
-    main.innerHTML = `${qs}${fin}<h2>To approve (${pend.length + rcs.length})</h2>${rcs.map(ruleRow).join("")}${pend.map(card).join("") || (rcs.length ? "" : '<p class="mut">Nothing to approve.</p>')}${fwork}${fdone}${done.length ? `<h2>Decided</h2>${done.map(card).join("")}` : ""}`;
+    const B = await loadBoard(DEMO || (await isOwner()));
+    main.innerHTML = `${boardHtml(B, { full: true })}${done.length ? `<h2>Decided</h2>${done.map(card).join("")}` : ""}`;
+    main.querySelectorAll("[data-lal]").forEach((bt) => { bt.onclick = async () => { await sb.rpc("owner_ack_limit_alert", { p_id: bt.dataset.lal }); draw(); refreshBadge(); }; });
     main.onclick = async (e) => {
       const ja = e.target.dataset?.ja;
       if (ja) {

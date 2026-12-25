@@ -12,7 +12,7 @@
 :root[data-palette=sage]{--ink:#1b1b1b;--paper:#fafaf7;--card:#fff;--line:#e4e4de;--mute:#5f5f5a;--chip:#efefea;--go:#1a7f37;--goink:#fff;--alert:#b00020;--warn:#b45309}
 :root[data-palette=sage][data-theme=dark]{--ink:#ecece8;--paper:#151615;--card:#1e201f;--line:#313431;--mute:#a6a9a4;--chip:#272a28;--go:#8cc6a0;--goink:#0e1a12;--alert:#e2a097;--warn:#ddaa6a}
 /* palette: Teal on sand (warm paper and teal) */
-:root[data-palette=teal]{--ink:#231f1a;--paper:#faf6f0;--card:#fffdf9;--line:#e8e0d4;--mute:#675f54;--chip:#f0e9dd;--go:#0f766e;--goink:#fff;--alert:#b4472a;--warn:#a8620a}
+:root[data-palette=teal]{--ink:#231f1a;--paper:#faf6f0;--card:#fffdf9;--line:#e8e0d4;--mute:#675f54;--chip:#f0e9dd;--go:#0f766e;--goink:#fff;--alert:#b4472a;--warn:#a05c08}
 :root[data-palette=teal][data-theme=dark]{--ink:#efe9df;--paper:#171512;--card:#201d19;--line:#35302a;--mute:#aaa195;--chip:#2a2621;--go:#6fc1b5;--goink:#0c1a18;--alert:#e6a184;--warn:#ddb06a}
 :root{--bg:var(--paper);--mut:var(--mute);--ok:var(--go);--bad:var(--alert);color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
@@ -348,3 +348,9 @@ main button.yes,main .bar2 button{min-height:44px}
 .ubs{display:flex;flex-wrap:wrap;gap:.3rem .9rem;margin:.3rem 0}.ub b{font-size:1.05rem}.ub.hot b{color:var(--no)}
 .usage.unusual{border-left:5px solid var(--no)}
 details.adv{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.2rem .9rem;margin:.8rem 0}details.adv>summary{min-height:46px;display:flex;align-items:center;gap:.5rem;cursor:pointer}
+/* One board on Today and Approvals: Urgent (red), Action needed (orange), In review (blue), Completed (gray). The word, the icon and the count
+   always carry the meaning; the color only adds to it. */
+main .hd.y{--c:var(--go)} main .hd.g{--c:var(--mute)}
+main .hd.g.q,main .hd.y.q,main .hd.a.q,main .hd.r.q{--c:var(--line)}
+small.kind{display:inline-block;margin:0 0 .15rem;padding:0 .45rem;border:1px solid var(--line);border-radius:99px;font-size:.68rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);background:var(--chip)}
+.rt small.kind,.warnbox small.kind{display:table}
