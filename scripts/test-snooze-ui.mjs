@@ -18,11 +18,16 @@ const rest = async (p, method = "GET", body) => {
   const r = await fetch(`${API}/rest/v1/${p}`, { method, headers: { ...sk, Prefer: "return=representation" }, body: body ? JSON.stringify(body) : undefined });
   const t = await r.text(); if (!r.ok) throw new Error(`${method} ${p}: ${r.status} ${t}`); return t ? JSON.parse(t) : null;
 };
-const root = path.resolve("web");
+// Static files: a fixed table built once from the web folder (request paths are only looked up in it, never turned into file paths).
+const root = path.resolve("web"), FILES = new Map();
+(function walk(dir, rel) { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const r = rel + "/" + e.name; if (e.isDirectory()) walk(path.join(dir, e.name), r); else FILES.set(r, path.join(dir, e.name)); } })(root, "");
+const TYPES = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html" };
 const server = http.createServer((q, s) => {
   if (serveProjects(q, s)) return;
-  let f = path.join(root, decodeURIComponent(q.url.split("?")[0])); if (f.endsWith("/")) f += "index.html";
-  fs.readFile(f, (e, d) => { if (e) { s.writeHead(404); return s.end(); } s.writeHead(200, { "Content-Type": { ".js": "text/javascript", ".css": "text/css", ".html": "text/html" }[path.extname(f)] ?? "application/octet-stream" }); s.end(d); });
+  let u = q.url.split("?")[0]; if (u.endsWith("/")) u += "index.html";
+  const f = FILES.get(u);
+  if (!f) { s.writeHead(404); return s.end(); }
+  s.writeHead(200, { "Content-Type": TYPES[path.extname(f)] ?? "application/octet-stream" }); s.end(fs.readFileSync(f));
 }).listen(0);
 const BASE = `http://127.0.0.1:${server.address().port}/app/index.html`;
 const email = `owner${Date.now()}@example.test`, password = "test-pass-12345";
