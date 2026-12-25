@@ -1,7 +1,9 @@
 # Second sign-in step
 
 For the owner login of a private project. Security keys (for example YubiKeys) are the main second step; an authenticator app is optional; one emergency key is the way back if every key is lost.
-Everything here is tested against a local Supabase with virtual keys (`scripts/test-second-step.mjs`, run in CI). It has **not** been run against a hosted project yet.
+Status (v0.15.0): both modes are tested against a local Supabase with virtual keys (`scripts/test-second-step.mjs`, `scripts/test-key-check.mjs`, `scripts/test-key-ui.mjs`, all in CI). A real YubiKey passed the stand-alone key page on an iPhone (2026-12-24, `web/keytest/`). The full sign-in with keys has **not** been switched on for the owner's hosted project yet; the demo project accepted the authenticator-app and passkey settings but refused security-key MFA (HTTP 422).
+
+**On a hosted Supabase project use "Our own key check" (the last section).** Settings opens it by itself there. The older mode described first (Supabase's own security-key MFA) is for a local or self-hosted stack that accepts it, and its Require switch cannot be turned on on hosted Supabase, because it needs two tested Supabase keys.
 
 ## What it does
 - Add keys in the app: Settings, Second step. Supabase Auth keeps them. Once a key is registered, Supabase Auth itself refuses to add or remove any factor from a password-only session (checked locally: "AAL2 required").
@@ -23,12 +25,18 @@ delete from auth.mfa_factors where user_id = '<your user id: Authentication, Use
 ```
 Then sign in with the password and add keys again.
 
-## Turning it on for a hosted project (decision for the owner; nothing is applied by this repository)
-1. Run the workflow "Turn on the second sign-in step (security keys)" for the project. It sets `mfa_web_authn_enroll_enabled`, `mfa_web_authn_verify_enabled`, the authenticator app switches, and the relying party (`webauthn_rp_id`, `webauthn_rp_origins`). The field names are from Supabase's official management API reference; whether a free hosted project accepts WebAuthn is not stated there (a community post says the server has no plan check; unconfirmed). The workflow fails with a clear message if the project does not keep the setting.
-2. **The relying party id is the domain the keys are tied to.** Keys registered for `rseitzberg.github.io` do not work on another domain. Choose the final address first: a parent domain such as `example.com` as the id lets the app live on `app.example.com` and later move to another subdomain without re-registering keys.
-3. In the app: Settings, Second step: add key A, add key B (touch each when asked), tap Test on each, make the emergency key and test it, then "Require the second step".
-- The app reads the relying party from `window.QP.rpId` (default: the page's host name). Set it in `web/app/config.js` when the id is a parent domain.
-- Security keys use no attestation and do not force a PIN (Supabase Auth setting); any registered key passes. Whether the iPhone Home Screen app can use NFC keys is not confirmed: test in Safari first.
+## Turning it on for a hosted project (the owner's steps; nothing is applied by this repository)
+Older mode (Supabase's own keys), only if your project accepts them: run the workflow "Turn on the second sign-in step (security keys)", then add and test two keys, make and test the emergency key, and tap "Require the second step". Hosted Supabase refused this on the demo, so on a hosted project use the steps below instead.
+
+**Our own key check, on your own address.**
+1. Use the final address first (for example `https://app.example.com`). Keys are tied to the domain and do not work on another one; a parent domain such as `example.com` as the key domain lets the app move between its subdomains later.
+2. Optional first test of a key and your phone, with no login and nothing stored: open `https://rseitzberg.github.io/quorumplane/keytest/` (a key made there works only there).
+3. Sign in at your own address. Settings, Second step (security keys). Under "Address the keys are tied to", save the key domain (`example.com`) and the full address (`https://app.example.com`). Do this before adding keys: the default is `localhost`.
+4. Add key A and key B (Add a security key, touch the key, enter its PIN). Tap Test on each. Make the emergency key, save it somewhere offline, reload, and test it.
+5. Tick every key as yours and tap "Require password and key". It stays disabled until two keys have each been used, the emergency key is tested, and this session has signed in with a key.
+6. A phone alert comes for every key added or removed and for emergency key use. If one arrives that you did not cause, the password is no longer private.
+- The app reads the key domain from the database setting above; `window.QP.rpId` only matters for the older mode.
+- The key check requires the key's PIN. The iPhone Home Screen app with NFC keys is not confirmed: test in Safari first.
 
 
 ## Our own key check (for a project whose Supabase refuses security-key MFA)
