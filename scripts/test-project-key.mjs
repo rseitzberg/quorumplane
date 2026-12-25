@@ -98,6 +98,6 @@ check(!priv.text.includes("pk task private"), "a bot of a PRIVATE project does n
 const pa = await call(CONN, "list_tasks", { as: A });
 check(pa.text.includes("pk task A"), "a bot of an ordinary project sees its own tasks");
 
-sql(`update public.bots set paused = false where id in (select id from public._pk_paused); drop table public._pk_paused;`);
+sql(`update public.bots set paused = true where name like 'pk-chief-%'; update public.bots set paused = false where id in (select id from public._pk_paused); drop table public._pk_paused;`);
 console.log(bad ? `\n${bad} failed` : "\nall passed");
 process.exit(bad ? 1 : 0);
