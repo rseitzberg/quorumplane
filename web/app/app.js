@@ -36,12 +36,12 @@ const setMenu = (open) => { const wasOpen = document.body.classList.contains("me
 
 // A dot on a menu item means something on that page needs Robert. It goes away when the thing is dealt with.
 // Value: the plain words VoiceOver reads for it. No numbers in the menu; the page itself shows what caused it.
-let ATTN = {};
+let ATTN = {}, ATTN_U = {};   // ATTN: why a menu item has a dot; ATTN_U: whether that is urgent (red dot) or not (orange)
 function nav() {
   $("nav").innerHTML = NAV.map(([sec, vs]) => `<div class="sec">${sec}</div>` + vs.filter((v) => v !== "lists" || LISTS_OK).map((v) =>
-    `<button class="nav" data-v="${v}" ${v === view && !(v === "lists" && route?.id) ? 'aria-current="page"' : ""}>${icon(v)}<span>${label(v)}</span>${ATTN[v] ? `<span class="adot" role="img" aria-label="${esc(ATTN[v])}"></span>` : ""}</button>`).join("")).join("");
+    `<button class="nav" data-v="${v}" ${v === view && !(v === "lists" && route?.id) ? 'aria-current="page"' : ""}>${icon(v)}<span>${label(v)}</span>${ATTN[v] ? `<span class="adot${ATTN_U[v] ? " u" : ""}" role="img" aria-label="${esc(ATTN[v])}"></span>` : ""}</button>`).join("")).join("");
   const any = Object.values(ATTN).filter(Boolean); const mb = $("menuB");
-  if (mb) { mb.querySelector(".adot")?.remove(); mb.setAttribute("aria-label", any.length ? "Open menu. Something needs you." : "Open menu"); if (any.length) mb.insertAdjacentHTML("beforeend", '<span class="adot" aria-hidden="true"></span>'); }
+  if (mb) { mb.querySelector(".adot")?.remove(); mb.setAttribute("aria-label", any.length ? "Open menu. Something needs you." : "Open menu"); if (any.length) mb.insertAdjacentHTML("beforeend", `<span class="adot${Object.values(ATTN_U).some(Boolean) ? " u" : ""}" aria-hidden="true"></span>`); }
   $("topT").textContent = label(view); $("pageH").textContent = label(view);
   $("nav").onclick = (e) => { const b = e.target.closest("[data-v]"), v = b?.dataset.v; if (v) { setMenu(false); go(v); } };
 }
@@ -98,7 +98,7 @@ async function refreshBadge() {
 async function attention() {
   const n = async (q) => { try { const r = await q; return r.error ? 0 : r.count ?? 0; } catch { return 0; } };
   const live = ["done", "dropped", "someday", "waiting"], today = V.ymd(0);
-  const [p, r, j, q, od, hi, ua, rp, bl, lal] = await Promise.all([
+  const [p, r, j, q, od, hi, ua, rp, bl, lal, uq] = await Promise.all([
     n(sb.from("proposals").select("id", { count: "exact", head: true }).eq("status", "pending")),
     n(sb.from("tasks").select("id", { count: "exact", head: true }).eq("status", "review").eq("level", "project")),
     sb.rpc("owner_join_requests"),
@@ -107,7 +107,8 @@ async function attention() {
     n(sb.from("tasks").select("id", { count: "exact", head: true }).eq("level", "personal").eq("needs_human", false).eq("due", today).gte("priority", 3).not("status", "in", `(${live.join(",")})`)),
     sb.rpc("owner_usage_alerts"),
     n(sb.from("rule_proposals").select("id", { count: "exact", head: true }).eq("status", "pending")),
-    sb.from("bots").select("id,paused,parent_bot").order("name"), sb.rpc("owner_limit_alerts")]);
+    sb.from("bots").select("id,paused,parent_bot").order("name"), sb.rpc("owner_limit_alerts"),
+    n(sb.from("tasks").select("id", { count: "exact", head: true }).eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)").or(`priority.gte.3,due.lte.${today}`))]);
   const joins = j.error ? 0 : (j.data ?? []).length, alerts = ua.error ? 0 : (ua.data ?? []).length;
   const limitAlerts = lal.error ? 0 : (lal.data ?? []).length;
   // A bot whose waking stopped working (a failed address, a rejected token) needs a look. Only bots with waking set up answer.
@@ -127,7 +128,10 @@ async function attention() {
     projects: r ? "Work in a project is waiting for your review" : "",
     settings: limitAlerts ? "A bot is near a limit" : "",
     rules: rp ? "A bot proposed a change to the rules" : ""};
-  if (JSON.stringify(next) !== JSON.stringify(ATTN)) { ATTN = next; nav(); }
+  // Red only when something is urgent (the same test as the Urgent group on Today and Approvals); otherwise the dot is orange.
+  const limReached = lal.error ? 0 : (lal.data ?? []).filter((x) => x.level === "reached").length, blocked = ua.error ? 0 : (ua.data ?? []).filter((x) => x.level === "block").length;
+  const nextU = { today: !!(uq + limReached + blocked + od + hi), approvals: !!(uq + limReached + blocked), bots: !!blocked, settings: !!limReached };
+  if (JSON.stringify([next, nextU]) !== JSON.stringify([ATTN, ATTN_U])) { ATTN = next; ATTN_U = nextU; nav(); }
 }
 let drawSeq = 0;
 async function draw() {
@@ -237,7 +241,7 @@ function ruleRow(q) {
     <p><b>Why:</b> ${esc(q.reason || "(no reason given)")}</p><h3 class="mut">What changes</h3>${ruleDiffHtml(q)}
     <label class="mut">Proposed text (you can edit it before approving)<textarea id="sh_rb" rows="10" style="width:100%">${esc(q.body)}</textarea></label>`,
     acts: `<div class="acts"><button data-act="rc-no" data-id="${esc(q.id)}">Reject</button><button class="yes" data-act="rc-yes" data-id="${esc(q.id)}">Approve</button></div>` };
-  return `<div class="row2 rc"><button class="rt" data-info="${key}"><b>Rule change: ${esc(name)}</b><small><span class="rtag">Rule change</span> ${who(q.bot)} · ${ago(q.created_at)}${q.part == null && q.current_version !== q.base_version ? " · the rule changed since" : ""}</small></button>${infoBtn(key)}</div>`;
+  return `<div class="row2 rc"><button class="rt" data-info="${key}"><b>Rule change: ${esc(name)}</b><small>Rule change · ${who(q.bot)} · ${ago(q.created_at)}${q.part == null && q.current_version !== q.base_version ? " · the rule changed since" : ""}</small></button>${infoBtn(key)}</div>`;
 }
 const JOINS = {};
 function joinRow(q, bl, pjs) {
@@ -479,7 +483,7 @@ async function drawView() {
         return `<div class="t warnbox" role="status"><b>⚠ Your chief of staff ${why}.</b><div class="mut">${n ? `${n} thing${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} for you (${bc.urgent + bc.action} need action, ${bc.review} in review). Alerts that come through it may not reach you, so check here.` : "Alerts that come through it may not reach you."}</div></div>`; })()}
       ${owner ? boardHtml(B) : ""}
       ${owner && !DEMO ? chiefAnswers(caList) : ""}
-      ${section("b", "☐", "Your tasks", mine, "tasks", (t) => taskRow(t, pjn))}${mine.length ? "" : '<p class="mut quiet">Nothing is due today.</p>'}
+      ${section("m", "☐", "Your tasks", mine, "tasks", (t) => taskRow(t, pjn))}${mine.length ? "" : '<p class="mut quiet">Nothing is due today.</p>'}
       ${pushOk ? `<p><button id="push">Turn on phone notifications</button> <span class="mut" id="pushmsg"></span></p>` : ""}`;
     main.querySelectorAll("[data-lal]").forEach((b) => { b.onclick = async () => { await sb.rpc("owner_ack_limit_alert", { p_id: b.dataset.lal }); draw(); refreshBadge(); }; });
     if (owner && !DEMO) drawQuiet(main);
