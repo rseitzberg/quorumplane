@@ -293,7 +293,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   // ---- today and approvals ----
   await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1000);
   const today = await p.locator("main").innerText();
-  check(pre + "Today shows Action needed and In review", today.includes("Action needed") && today.includes("In review"));
+  check(pre + "Today shows Action needed and never a Completed group", today.includes("Action needed") && !today.includes("Completed"));
   await shot(p, `${dname}-today`);
   // ---- the way into Connections and settings, by tapping (the form to add a project bot by hand lives there) ----
   for (const v of ["bots", "projects", "tasks"]) {

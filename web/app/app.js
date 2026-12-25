@@ -342,8 +342,8 @@ function boardHtml(B, { full = false } = {}) {
   if (full && B.done.length) done = `<details class="t"><summary><b>Recently finished by bots (${B.done.length})</b></summary><p class="mut">Closed too early? Reopen it and the task goes back to Next for a bot to pick up.</p>${B.done.map((t) => `<div>${esc(t.title)} <small class="mut">${esc(B.pjn[t.project_id] ?? "")} · ${who(t.claimed_by)} · ${ago(t.updated_at)}</small> <button class="mut" data-rv="${t.id}" data-a="reopen">Reopen</button></div>`).join("")}</details>`;
   return `${nU ? heading("u", "⚠", "Urgent", nU, "approvals") + urgent.join("") + (urgReq.length ? botReqs(urgReq, B.srcT, B.pjn) : "") : ""}
     ${heading("o", FLAG, "Action needed", nA, "approvals")}${action.join("")}${restReq.length ? botReqs(restReq, B.srcT, B.pjn) : ""}${bulk}
-    ${heading("y", "▣", "In review", B.rvs.length, "approvals")}${rev}
-    ${heading("g", "✓", "Completed", c.done, "approvals")}${full ? done : ""}`;
+    ${full || B.rvs.length ? heading("y", "▣", "In review", B.rvs.length, "approvals") + rev : ""}
+    ${full ? heading("g", "✓", "Completed", c.done, "approvals") + done : ""}`;   // Today holds only what needs the owner: no Completed, and In review only when there is something to check
 }
 const FLAG = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>';
 // "Bots need you": what bots have asked of the owner. One request from a bot is a plain row; two or more fold under the bot's name.
