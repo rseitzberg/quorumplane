@@ -21,7 +21,7 @@ sql(`create table if not exists public._fb_paused as select id from public.bots 
  insert into public.bots (name, platform, role, lane_projects, token_hash) values
   ('fb-chief','grok','chief_of_staff','{}',encode(extensions.digest('fb-tok-chief','sha256'),'hex')),
   ('${BOT}','claude','worker',array['${PID}'::uuid],encode(extensions.digest('fb-tok-bot','sha256'),'hex'));
- update public.deployment_settings set value = '600' where key = 'wake_group_seconds'; update public.deployment_settings set value = '100' where key = 'wake_global_daily_cap';`);
+ update public.deployment_settings set value = '600' where key in ('wake_delay_seconds', 'wake_gap_seconds', 'wake_floor_seconds'); update public.deployment_settings set value = '100' where key = 'wake_global_daily_cap';`);
 sql(`update public.bots set display_name = 'Feedback Claude' where name = '${BOT}'`);
 await new Promise((r) => setTimeout(r, 6000));   // the rules server keeps display names for 5 seconds
 const [CH, BT] = ["fb-tok-chief", "fb-tok-bot"];

@@ -137,7 +137,7 @@ async function usageTick(): Promise<Response> {
   return json({ sent });
 }
 
-// Waking Claude projects: a scheduled database job calls POST .../mcp/wake-tick every 2 minutes. It needs no login
+// Waking Claude projects: a scheduled database job calls POST .../mcp/wake-tick every minute. It needs no login
 // because it can only send wakes the database says are due (grouped, capped, only for waiting work), so a stranger
 // calling it changes nothing. The fire URL and token come from the database for one call and are never logged,
 // returned or sent anywhere except the Claude task's own fire address.
