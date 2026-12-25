@@ -148,7 +148,7 @@ async function usageTick(): Promise<Response> {
 // returned or sent anywhere except the Claude task's own fire address.
 const WAKE_URL_RE = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/[A-Za-z0-9_]{6,100}\/fire$/;
 // Local tests only: a fake start address on this one origin may also be fired. Never set in a real deployment (an environment variable is trusted).
-const WAKE_TEST_ORIGIN = Deno.env.get("WAKE_TEST_ORIGIN") ?? "";
+const WAKE_TEST_ORIGIN = /supabase\.co/i.test(Deno.env.get("SUPABASE_URL") ?? "") ? "" : (Deno.env.get("WAKE_TEST_ORIGIN") ?? "");   // ignored on a hosted project
 const wakeUrlOk = (u: string) => WAKE_URL_RE.test(u) || (!!WAKE_TEST_ORIGIN && u.startsWith(WAKE_TEST_ORIGIN + "/") && /\/fire$/.test(u));
 const WAKE_TEXT = "There is waiting work in Quorumplane.";
 // Every automatic start of a project bot that holds a private-project grant carries a fresh session pass: it proves the bot for this run

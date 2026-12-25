@@ -49,7 +49,7 @@ revoke all on public.access_misses from public, anon, authenticated;
 -- may this bot see inside this private project? (granted, not paused, recovery never; a project bot also needs its key on)
 create function public._has_access(b public.bots, p_project uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
-  select p_project is not null and not b.paused and (b.parent_bot is null or coalesce(b.key_required, false))
+  select p_project is not null and not b.paused and b.role <> 'observer' and (b.parent_bot is null or coalesce(b.key_required, false))
     and exists (select 1 from public.project_access a join public.projects pr on pr.id = a.project_id
                  where a.project_id = p_project and a.bot_id = b.id and pr.private and not pr.never_share and pr.name !~* 'recover')
 $$;

@@ -6,7 +6,7 @@ import http from "node:http";
 const R = Date.now().toString(36), BASE = "http://127.0.0.1:54321/functions/v1/mcp";
 const sql = (q) => execFileSync("docker", ["exec", "-i", "supabase_db_quorumplane", "psql", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-tA"], { encoding: "utf8", input: q }).trim();
 let bad = 0; const check = (ok, l) => { console.log(`${ok ? "ok" : "NOT OK"} - ${l}`); if (!ok) bad++; };
-const OWNER = "eeeeeeee-0000-4000-8000-0000000000e1";
+const OWNER = "eeeeeeee-0000-4000-8000-0000000000a1";
 const gw = process.env.FAKE_HOST ?? execFileSync("docker", ["network", "inspect", "supabase_network_quorumplane", "--format", "{{(index .IPAM.Config 0).Gateway}}"], { encoding: "utf8" }).trim();
 const hits = []; let mode = "ok";
 const fake = http.createServer((q, s) => { let b = ""; q.on("data", (d) => (b += d)); q.on("end", () => { hits.push({ url: q.url, auth: q.headers.authorization, body: b }); s.writeHead(mode === "fail" ? 500 : 200); s.end("{}"); }); }).listen(18999, "0.0.0.0");
@@ -18,7 +18,7 @@ sql(`
  insert into auth.users (id, instance_id, aud, role, email) values ('${OWNER}','00000000-0000-0000-0000-000000000000','authenticated','authenticated','aw-owner@example.test') on conflict do nothing;
  insert into public.owners (user_id) values ('${OWNER}') on conflict do nothing;
  update public.deployment_settings set value = '1' where key in ('usage_brake_on', 'writes_limit_on', 'starts_limit_on');
- insert into public.projects (id, name, state, private) values ('dddddddd-0000-4000-8000-0000000000e1','aw-private-1-${R}','open',true), ('dddddddd-0000-4000-8000-0000000000e2','aw-private-2-${R}','open',true), ('dddddddd-0000-4000-8000-0000000000e3','aw-private-3-${R}','open',true);
+ insert into public.projects (id, name, state, private) values ('dddddddd-0000-4000-8000-0000000000a1','aw-private-1-${R}','open',true), ('dddddddd-0000-4000-8000-0000000000a2','aw-private-2-${R}','open',true), ('dddddddd-0000-4000-8000-0000000000a3','aw-private-3-${R}','open',true);
  insert into public.bots (name, platform, role, lane_projects, token_hash) values ('aw-conn-${R}','claude','worker','{}',encode(extensions.digest('aw-tok','sha256'),'hex'));
  select public._add_sub_bot('test', (select id from public.bots where name = 'aw-conn-${R}'), 'aw-1-${R}', 'worker', '{}');
  select public._add_sub_bot('test', (select id from public.bots where name = 'aw-conn-${R}'), 'aw-2-${R}', 'worker', '{}');
@@ -83,7 +83,7 @@ check(collect(codeOf(hits[hits.length - 1])).ok === false, "the code from a star
 mode = "ok";
 
 // 5. an ordinary automatic start of a bot with access carries a fresh pass; the pass proves the run, nothing is saved anywhere
-sql(`insert into public.tasks (project_id, title, kind, level, status, assigned_to) values ('dddddddd-0000-4000-8000-0000000000e3', 'aw private task ${R}', 'task', 'project', 'next', 'aw-3-${R}');
+sql(`insert into public.tasks (project_id, title, kind, level, status, assigned_to) values ('dddddddd-0000-4000-8000-0000000000a3', 'aw private task ${R}', 'task', 'project', 'next', 'aw-3-${R}');
      update public.bot_wake set pending_since = now() - interval '20 minutes', last_wake_at = null, empty_streak = 0 where bot_id = '${idOf(`aw-3-${R}`)}'`);
 const n5 = hits.length; await tick();
 const w5 = hits.slice(n5).find((h) => h.url.includes(`fire-3-${R}`)), pass = (w5?.body.match(/qps-[0-9a-f]{32}/) ?? [])[0];
@@ -96,5 +96,7 @@ check((await mcp("list_tasks", { as: `aw-3-${R}`, as_key: "qps-00000000000000000
 check(sql(`select count(*) from public.wake_log where to_json(wake_log)::text like '%qps-%'`) === "0", "the pass is not in the start log");
 sql(`update public.bot_passes set expires_at = now() - interval '1 minute'`);
 check((await mcp("list_tasks", { as: `aw-3-${R}`, as_key: pass })).err, "after its time the pass is dead");
+// leave nothing behind that later suites on the same database would pick up (start addresses, waiting tasks)
+sql(`delete from public.bot_wake where bot_id in (select id from public.bots where name like 'aw-%-${R}'); delete from public.tasks where assigned_to like 'aw-%-${R}'; update public.bots set paused = true where name like 'aw-%-${R}'`);
 fake.close();
 console.log(bad ? `\n${bad} failed` : "\nall passed"); process.exit(bad ? 1 : 0);
