@@ -3,6 +3,7 @@
 // A database without them answers "function not found": each screen then returns false and app.js draws the
 // classic screen instead, so this file can ship before the database release.
 let C, sb, esc, who, ago, DEMO, noteHtml;
+import { renderMarkdown } from "./markdown.js";
 export function init(ctx) { C = ctx; ({ sb, esc, who, ago, DEMO, noteHtml } = ctx); }
 
 const missing = (e) => !!e && (e.code === "PGRST202" || e.code === "42703" || e.code === "PGRST204" || /could not find the function|does not exist|schema cache/i.test(e.message ?? ""));
@@ -213,7 +214,7 @@ async function openProject(el, id, tab0, mode) {
       const cnt = o.counts ?? {}, n = (k) => cnt[k] ?? 0;
       b.innerHTML = `${o.active_sprint ? `<div class="t"><span class="mut">SPRINT GOAL</span><div>${esc(o.active_sprint.goal)}</div><div id="sprep"></div><div class="acts"><button data-closesprint="${o.active_sprint.id}">Close sprint</button></div></div>` : ""}
         <div id="pacebox"></div>
-        <div class="stats">${["inbox", "next", "doing", "review", "blocked", "later", "done"].map((k) => { const c = k === "later" ? n("waiting") + n("someday") : n(k); return c ? `<button class="stat ${k === "blocked" ? "r" : k === "review" ? "a" : ""}" data-tab="board"><b>${c}</b> ${k === "later" ? "Later" : STATUS[k]}</button>` : ""; }).join("") || '<span class="mut">Nothing open yet.</span>'}</div>
+        <div class="stats">${["inbox", "next", "doing", "review", "blocked", "waiting", "someday", "done"].map((k) => { const c = n(k); return c ? `<button class="stat ${k === "blocked" ? "r" : k === "review" ? "a" : ""}" data-tab="board"><b>${c}</b> ${STATUS[k]}</button>` : ""; }).join("") || '<span class="mut">Nothing open yet.</span>'}</div>
         <h2>Working on it</h2>${o.bots.length ? o.bots.map((x) => `<button class="rowb" data-bot="${x.id}"><b>${esc(x.display_name || x.name)}</b><span class="s">${esc(x.platform ?? "")} · ${esc(rn(x.role))}${x.paused ? " · paused" : ""} · seen ${ago(x.last_seen)}</span></button>`).join("") : '<p class="mut">Just you. No bot works on this project.</p>'}
         ${o.sections.length ? `<h2>Sections</h2>${o.sections.map((s) => `<button class="rowb" data-tab="breakdown"><b>${esc(s.name)}</b><span class="s">${s.open} open</span></button>`).join("")}` : ""}
         <h2>Knowledge</h2><button class="rowb" data-tab="knowledge"><b>${o.knowledge.entries} records, ${o.knowledge.notes} notes</b><span class="s">Last activity ${ago(o.last_event_at)}</span></button>
@@ -232,8 +233,8 @@ async function openProject(el, id, tab0, mode) {
     },
     board: async (b) => {
       const ts = await taskRows("all"); if (!ts) return;
-      const COL = [["inbox", "Inbox"], ["next", "Next"], ["doing", "Doing"], ["review", "Review"], ["blocked", "Blocked"], ["later", "Later"], ["done", "Done"]];
-      const colOf = (t) => ["waiting", "someday"].includes(t.status) ? "later" : t.status;
+      const COL = [["inbox", "Inbox"], ["next", "Next"], ["doing", "Doing"], ["review", "Review"], ["blocked", "Blocked"], ["waiting", "Waiting"], ["someday", "Someday"], ["done", "Done"]];
+      const colOf = (t) => t.status;
       const wk = Date.now() - 14 * 864e5;
       b.innerHTML = `<div class="kb">${COL.map(([k, l]) => { const items = ts.filter((t) => colOf(t) === k && !(k === "done" && (!t.completed_at || new Date(t.completed_at) < wk)));
         if (!items.length && !["next", "doing", "review"].includes(k)) return "";
@@ -244,7 +245,7 @@ async function openProject(el, id, tab0, mode) {
     knowledge: async (b) => {
       const r = await sb.rpc("owner_project_knowledge", { p_id: id, p_limit: 30 });
       if (r.error) return void (b.innerHTML = `<p class="mut">${esc(r.error.message)}</p>`);
-      b.innerHTML = knowledge(r.data);
+      b.innerHTML = knowledge(r.data, id);
     },
     settings: async (b) => {
       b.innerHTML = `<div class="sw2"><span>Private (only you and the bots you list can see inside)</span>${lockToggle(p.private, 'data-set="private"', "Private: hidden from every bot")}</div>
@@ -272,6 +273,7 @@ async function openProject(el, id, tab0, mode) {
       if (r?.error) return err(r.error);
       return void C.draw();
     }
+    if (q("[data-doc]")) return void openDoc(id, q("[data-doc]").dataset.doc);
     if (q("[data-addsec]")) { const v = el.querySelector("#newsec").value.trim(); if (!v) return; const r = await sb.rpc("owner_add_section", { p_project: id, p_name: v }); if (r.error) return err(r.error); return void C.draw(); }
     if (q("[data-delsec]")) { if (!confirm("Delete this section? Its tasks stay in the project.")) return; const r = await sb.rpc("owner_delete_section", { p_id: q("[data-delsec]").dataset.delsec }); if (r.error) return err(r.error); return void C.draw(); }
     if (q("[data-close-proj]")) { const closing = q("[data-close-proj]").dataset.closeProj === "close"; const r = await setClosed(id, closing); if (r.error) return err(r.error); return void C.draw(); }
@@ -294,10 +296,19 @@ async function feed(b, fetch) {
   };
   await load();
 }
-function knowledge(d) {
+// A project note shown as a formatted page. The text comes from bots, so it goes through the safe reader (no HTML, safe links, no images).
+export async function openDoc(projectId, key) {
+  const el = layer({ cls: "tall" });
+  el.innerHTML = `<div class="phead"><h3>${esc(words(key))}</h3><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div><div data-doc-body><p class="mut">Loading…</p></div>`;
+  const r = await sb.rpc("owner_read_note", { p_project: projectId, p_key: key });
+  const box = el.querySelector("[data-doc-body]");
+  if (r.error) return void (box.innerHTML = missing(r.error) ? '<p class="mut">Documents open on this database after the next release.</p>' : `<p class="mut">Could not open this document. ${esc(String(r.error.message ?? "").slice(0, 140))}</p>`);
+  box.innerHTML = `<p class="mut">Version ${esc(r.data.version)} · ${who(r.data.updated_by)} · ${ago(r.data.updated_at)}</p><div class="md">${(() => { try { return renderMarkdown(r.data.content); } catch { return '<p class="mut">This document is too complex to display.</p>'; } })()}</div>`;
+}
+function knowledge(d, pid) {
   const en = d.entries ?? [], notes = d.notes ?? [];
   return `<h2>Records (${en.length}${d.next ? "+" : ""})</h2>${en.map((x) => `<div class="ev"><b>${esc(x.title)}</b> <span class="pill">${esc(kindWord(x.kind))}</span><small>${who(x.bot)} · ${esc(TRUSTW[x.trust] ?? "")} · ${ago(x.created_at)}</small></div>`).join("") || '<p class="mut">None.</p>'}
-    <h2>Notes (${notes.length})</h2>${notes.map((x) => `<div class="ev"><b>${esc(words(x.key))}</b> <span class="pill">v${x.version}</span><small>${who(x.updated_by)} · ${ago(x.updated_at)}</small></div>`).join("") || '<p class="mut">None.</p>'}`;
+    <h2>Notes and documents (${notes.length})</h2>${notes.map((x) => { const inner = `<b>${esc(words(x.key))}</b> <span class="pill">v${x.version}</span><small>${who(x.updated_by)} · ${ago(x.updated_at)}</small>`; return pid && x.key ? `<button class="ev rowb" data-doc="${esc(x.key)}">${inner}</button>` : `<div class="ev">${inner}</div>`; }).join("") || '<p class="mut">None.</p>'}`;
 }
 
 // ---------- bots ----------
@@ -636,6 +647,15 @@ export async function taskDetail(id, after) {
   const projs = pj.data ?? [];
   const nrows = DEMO || t.status !== "review" ? [] : ((await sb.from("events").select("actor,payload,at").eq("kind", "note").eq("task_id", id).order("id", { ascending: false }).limit(3)).data ?? []);
   let bots = []; if (t.project_id) { const b = await sb.from("bots").select("id,name,display_name,lane_projects,paused"); bots = (b.data ?? []).filter((x) => (x.lane_projects ?? []).includes(t.project_id)); }
+  // A task points at a document with doc:<note-key>, or by naming one of its own project's notes whose key has a dash, underscore or dot (so ordinary words never match).
+  let docKeys = [];
+  if (t.project_id) {
+    const text = `${t.title}\n${t.details ?? ""}`, found = new Set((text.match(/\bdoc:[A-Za-z0-9_.-]{1,100}/g) ?? []).map((k) => k.slice(4)));
+    const kr = await sb.rpc("owner_project_knowledge", { p_id: t.project_id, p_limit: 1 });
+    const low = ` ${text.toLowerCase()} `;
+    for (const n of kr.data?.notes ?? []) if (/[-_.]/.test(n.key) && n.key.length >= 5 && !/recover/i.test(n.key) && new RegExp(`[^a-z0-9_.-]${n.key.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9_-])`).test(low)) found.add(n.key);
+    docKeys = [...found].slice(0, 5);
+  }
   const personal = t.level === "personal", sub = kids.data ?? [], PRI = ["none", "low", "medium", "high"];
   el.innerHTML = `<div class="phead"><h3>Task</h3><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>
     ${t.status === "review" ? `<div class="rvbox"><p class="mut">Waiting for your review</p>${t.done_test ? `<p><span class="mut">Done when:</span> ${esc(t.done_test)}</p>` : ""}${noteHtml(nrows)}<label class="fld">If sending back, what should the bot change? (optional)<textarea data-rvc rows="2"></textarea></label><div class="acts"><button data-rv="send_back">Send back</button><button class="yes" data-rv="approve">Approve</button></div></div>` : ""}
@@ -645,6 +665,7 @@ export async function taskDetail(id, after) {
     <label class="fld">Project <select data-f="project_id"><option value="">None: stays in your Inbox</option>${projs.map((p) => `<option value="${p.id}" ${p.id === t.project_id ? "selected" : ""}>${esc(p.name)}${p.private ? " 🔒" : ""}</option>`).join("")}</select></label>
     <p class="mut pnote">A task in a project can be seen by the bots that work on that project. Without one it stays in your Inbox, which only your chief of staff can see. Private hides it from every bot.</p>
     <label class="fld">Notes <textarea data-f="details" rows="3" placeholder="Notes">${esc(t.details ?? "")}</textarea></label>
+    ${docKeys.map((k) => `<button class="rowb" data-open-doc="${esc(k)}"><b>Open document: ${esc(words(k))}</b></button>`).join("")}
     <div class="two"><label class="fld">Priority <select data-f="priority">${PRI.map((p, i) => `<option value="${i}" ${i === t.priority ? "selected" : ""}>${p}</option>`).join("")}</select></label></div>
     <div class="fld">Who does it ${seg("who", [["me", "Just me"], ["bot", "A bot"]], t.assigned_to ? "bot" : "me")}
       <select data-assign ${t.assigned_to ? "" : "hidden"}>${bots.map((b) => `<option value="${b.id}" ${b.name === t.assigned_to ? "selected" : ""}>${esc(b.display_name || b.name)}</option>`).join("") || "<option value=''>No bot works on this project</option>"}</select></div>
@@ -666,6 +687,7 @@ export async function taskDetail(id, after) {
   };
   el.onclick = async (e) => {
     const q = (s) => e.target.closest(s);
+    if (q("[data-open-doc]")) return void openDoc(t.project_id, q("[data-open-doc]").dataset.openDoc);
     if (q("[data-rv]")) { const r = await sb.rpc("owner_review_task", { p_id: id, p_decision: q("[data-rv]").dataset.rv, p_comment: el.querySelector("[data-rvc]").value.trim() || null }); if (r.error) err(r.error); else closeMe(); }
     else if (q("[data-qd]")) { const k = q("[data-qd]").dataset.qd, d = k === "none" ? "" : ymd(Number(k)); if (await upd({ due: d })) { el.querySelector("[data-f=due]").value = d; el.querySelectorAll("[data-qd]").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.qd === "none" ? "" : ymd(Number(b.dataset.qd))) === d))); } }
     else if (q("[data-f=private]")) { const on = q("[data-f=private]").getAttribute("aria-checked") !== "true"; if (await upd({ private: on })) q("[data-f=private]").setAttribute("aria-checked", String(on)); }
