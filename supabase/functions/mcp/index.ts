@@ -143,6 +143,7 @@ const WAKE_TEXT = "There is waiting work in Quorumplane.";
 async function wakeTick(): Promise<Response> {
   let sent = 0;
   try {
+    await rpc("wake_leftovers", { p_hours: 2 });   // assigned work still waiting for a bot that was not woken again
     const due = await rpc("wake_claim", { p_limit: 5 });
     if (due.ok && Array.isArray(due.data)) {
       for (const w of due.data as Json[]) {
