@@ -143,8 +143,8 @@ async function draw() {
   await drawView();
   if (my !== drawSeq) return;
   if (!DEMO && (await isOwner())) refreshBadge();
-  if (sub[view] === "manage" && ["projects", "bots", "tasks"].includes(view)) $("main").insertAdjacentHTML("afterbegin", V.subSwitch(view, "manage"));
-  if (DEMO && view !== "settings") $("main").querySelectorAll("button:not([data-actmore],[data-back],[data-tab],[data-bot],[data-task],.rowb,.kcard,[data-info],[data-go],[data-brief],[data-open],[data-sub],[data-pv],[data-urange],[data-usort],[data-fold],[data-qfold],[data-donefold],[data-inboxmore],[data-select],[data-detail],[data-goto],[data-connect],.gh,.rt,.pcard,.prow,[data-lgo],[data-lhidden],[data-lt],[data-lon],[data-lq],[data-lcopy]),input,select,textarea").forEach((el) => { el.disabled = true; });
+  if (sub[view] === "manage" && ["bots", "tasks"].includes(view)) $("main").insertAdjacentHTML("afterbegin", V.subSwitch(view, "manage"));
+  if (DEMO && view !== "settings") $("main").querySelectorAll("button:not([data-actmore],[data-back],[data-tab],[data-bot],[data-task],.rowb,.kcard,[data-info],[data-go],[data-brief],[data-open],[data-sub],[data-wake],[data-pv],[data-urange],[data-usort],[data-fold],[data-qfold],[data-donefold],[data-inboxmore],[data-select],[data-detail],[data-goto],[data-connect],.gh,.rt,.pcard,.prow,[data-lgo],[data-lhidden],[data-lt],[data-lon],[data-lq],[data-lcopy]),input,select,textarea").forEach((el) => { el.disabled = true; });
 }
 // Three different situations used to share one line: a failed read, a signed-in account that is not the owner
 // (row security hides everything from it), and an owner whose screen is simply empty. Say which one it is.
@@ -431,6 +431,15 @@ function openSheet(key) {
   const ac = document.querySelector(".sheet [data-acode]");
   if (ac) { const yes = document.querySelector(".sheet [data-act=a-yes]"), sync = () => { yes.disabled = ac.value.trim().length < 4; }; ac.addEventListener("input", sync); sync(); }
 }
+// After a join is approved the next step is making the bot start by itself: point to it, on the project's own page.
+async function joinNext(projectName, botName) {
+  let pid = null;
+  if (projectName) { const r = await sb.from("projects").select("id").eq("name", projectName).limit(1); pid = r.data?.[0]?.id ?? null; }
+  document.body.insertAdjacentHTML("beforeend", `<div class="dim"></div><div class="sheet short" role="dialog" aria-modal="true"><div class="grab"></div><div class="in"><div class="phead"><h3>Approved</h3><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>
+    <p>${esc(botName || "The bot")} now works on ${esc(projectName || "the project")}. Next, set up its wake, so it starts by itself when you give it work. It takes about 3 minutes, once.</p>
+    <div class="acts"><button data-close>Later</button>${pid ? `<button class="yes" data-go-wake="${esc(pid)}">Set up wake</button>` : ""}</div></div></div>`);
+  document.querySelector("[data-go-wake]")?.addEventListener("click", (e) => { const id = e.currentTarget.dataset.goWake; closeSheet(); go(`projects/${id}`); });
+}
 async function sheetAct(btn) {
   const kind = btn.dataset.act, id = btn.dataset.id; let r, c = null;
   if (kind === "e-copy") { try { await navigator.clipboard.writeText(COPY[id] ?? ""); btn.textContent = "Copied"; } catch { btn.textContent = "Could not copy"; } return; }
@@ -445,7 +454,10 @@ async function sheetAct(btn) {
     const sh = btn.closest(".sheet"), g = (s) => sh.querySelector(s)?.value || null;
     const err = await joinDecide(id, kind === "j-yes" ? "approve" : "decline", { name: g("[data-jn]"), project: g("[data-jp]"), link: g("[data-jb]"), brief: g("[data-jbr]") });
     if (err) return void alert(err);
-    closeSheet(); return void draw();
+    const pn = g("[data-jp]") ? null : JOINS[id]?.project_name, bn = g("[data-jn]") || JOINS[id]?.bot_name;
+    closeSheet(); draw();
+    if (kind === "j-yes") return void joinNext(pn, bn);
+    return;
   }
   if (kind.startsWith("rc-")) {
     const ap = kind === "rc-yes", body = document.getElementById("sh_rb")?.value;
@@ -475,7 +487,7 @@ async function drawView() {
   try { const nm = await Promise.race([sb.from("bots").select("name,display_name").not("display_name", "is", null), new Promise((_, no) => setTimeout(no, 3000))]); NAMES = Object.fromEntries((nm.data ?? []).map((b) => [b.name, b.display_name])); } catch { NAMES = {}; }
   main.innerHTML = `<p class="mut" data-loading>Loading…</p>`; setTimeout(() => { const l = main.querySelector("[data-loading]"); if (l) l.textContent = "Still loading. Check your connection; this page will fill in when it answers."; }, 8000); main.onclick = null; main.onchange = null; main.oninput = null;
   const NEWV = { projects: V.drawProjects, bots: V.drawBots, tasks: V.drawTasks, lists: L.drawLists, inbox: V.drawInbox };
-  if (NEWV[view] && sub[view] !== "manage" && await NEWV[view](main, route)) return;
+  if (NEWV[view] && (sub[view] !== "manage" || view === "projects") && await NEWV[view](main, route)) return;
   if (view === "lists") return void (main.innerHTML = `<p class="mut">Lists are not available in this database yet.</p>`);
   if (view === "today") {
     const [me, io, br, cs] = await Promise.all([
@@ -710,46 +722,11 @@ async function drawView() {
       const { error } = await sb.rpc("owner_decide_proposal", { p_id: id, p_approve: e.target.dataset.a === "1" });
       if (error) alert(error.message); else draw(); };
   } else if (view === "projects") {
-    const lim = DEMO ? { error: true } : await sb.rpc("owner_get_limits");   // owner on a database with limits: show the controls
-    const canState = !lim.error;
-    let pq = sb.from("projects").select(canState ? "id,name,state,goal,weekly_background_cap" : "id,name,state,goal").order("name");
-    const tq = sb.from("tasks").select("id,project_id,title,status,claimed_by,claim_expires,owner,level,sprint_id").neq("status", "dropped").order("updated_at", { ascending: false }).limit(300);
-    const [pr, tr, sp, rp] = await Promise.all([pq, tq, sb.from("sprints").select("id,project_id,goal,ends_at,state").eq("state", "active"),
-      sb.from("sprint_reports").select("sprint_id,bot,done,not_done,blocked,learned,proposed_next")]);
-    const conn = await connectCard();
-    if (pr.error || tr.error) return stateMsg(main, pr.error ? pr : tr, "projects", "");
-    if (!pr.data.length) { await stateMsg(main, pr, "projects", "No projects yet. Connect one below, add one on the Tasks screen (Add project), or ask your chief of staff to start one; its tasks show here as a board."); main.insertAdjacentHTML("afterbegin", conn); wireConnect(); return; }
-    main.innerHTML = conn + pr.data.map((p) => {
-      const ts = tr.data.filter((t) => t.project_id === p.id);
-      const done = ts.filter((t) => t.status === "done").length;
-      const blocked = ts.filter((t) => t.status === "blocked");
-      const sprint = (sp.data ?? []).find((x) => x.project_id === p.id);
-      const sts = sprint ? ts.filter((t) => t.sprint_id === sprint.id) : [];
-      const reps = sprint ? (rp.data ?? []).filter((r) => r.sprint_id === sprint.id) : [];
-      const sprintHtml = sprint ? `<div class="t"><b>Sprint:</b> ${esc(sprint.goal)}<small>${sts.filter((t) => t.status === "done").length}/${sts.length} done · ends ${dshort(sprint.ends_at)} · ${reps.length} report(s)</small>
-        ${reps.map((r) => `<div class="mut"><b>${who(r.bot)}</b> finished ${(r.done ?? []).length}. ${r.not_done ? `Not done: ${esc(r.not_done)} ` : ""}${r.blocked ? `Blocked: ${esc(r.blocked)}. ` : ""}${r.learned ? `Learned: ${esc(r.learned)} ` : ""}${r.proposed_next ? `Next: ${esc(r.proposed_next)}` : ""}</div>`).join("")}
-        ${rp.error ? "" : `<button data-close="${sprint.id}">Close sprint</button>`}</div>` : "";
-      const stateCtl = canState ? ` <select data-pstate="${p.id}" aria-label="State of ${esc(p.name)}">${["focus", "open", "parked", "closed"].map((x) => `<option value="${x}" ${x === p.state ? "selected" : ""}>${V.levelName(x)}</option>`).join("")}</select>${p.state === "open" ? ` <label class="mut">cap per week <input data-pcap="${p.id}" type="number" min="0" max="100" style="width:4em" placeholder="${lim.data.open_cap}" value="${p.weekly_background_cap ?? ""}"></label>` : ""}` : ` <span class="pill">${esc(p.state)}</span>`;
-      const cnt = (st) => ts.filter((t) => t.status === st).length;
-      const body = `${sprintHtml}
-        <div class="cols">${COLS.map((c) => `<div class="col"><h3>${c} ${ts.filter((t) => t.status === c).length || ""}</h3>${
-          ts.filter((t) => t.status === c).map((t) => `<div class="t"><b>${esc(t.title)}</b>${t.claimed_by ? `<small>${esc(t.claimed_by)}${t.claim_expires ? ` · lease ${left(t.claim_expires)}` : ""}</small>` : ""}</div>`).join("")}</div>`).join("")}
-        </div>${blocked.length ? `<div class="cols">${blocked.map((t) => `<div class="t blocked"><b>${esc(t.title)}</b><small>blocked</small></div>`).join("")}</div>` : ""}`;
-      const many = pr.data.length > 6;   // with many projects the boards fold; focus projects, sprints and blocked work stay open
-      return `<h2>${esc(p.name)}${stateCtl}</h2>
-        <div class="mut">${esc(p.goal)} · ${done}/${ts.length} done${blocked.length ? ` · <b style="color:var(--bad)">${blocked.length} blocked</b>` : ""}</div>
-        ${many ? `<details ${p.state === "focus" || sprint || blocked.length ? "open" : ""}><summary class="mut">Board: ${cnt("next")} next · ${cnt("doing")} doing · ${cnt("review")} in review</summary>${body}</details>` : body}`;
-    }).join("");
+    // A database from before the redesign: a plain list of projects and the connect text (no boards; those are on each project's page in the new screen)
+    const pr = await sb.from("projects").select("id,name,state,goal").order("name");
+    if (pr.error) return stateMsg(main, pr, "projects", "");
+    main.innerHTML = await connectCard() + (pr.data.length ? pr.data.map((p) => `<div class="t"><b>${esc(p.name)}</b> <span class="pill">${esc(p.state)}</span><div class="mut">${esc(p.goal ?? "")}</div></div>`).join("") : '<p class="mut">No projects yet. Connect one above.</p>');
     wireConnect();
-    main.onclick = async (e) => { const id = e.target.dataset?.close; if (!id) return;
-      const retro = prompt("One sentence: what should change next sprint?"); if (retro === null) return;
-      const { error } = await sb.rpc("owner_close_sprint", { p_sprint: id, p_retro: retro });
-      if (error) alert(error.message); else draw(); };
-    main.onchange = async (e) => { const d = e.target.dataset ?? {}; const id = d.pstate ?? d.pcap; if (!id) return;
-      const sel = main.querySelector(`[data-pstate="${id}"]`), cap = main.querySelector(`[data-pcap="${id}"]`);
-      const state = sel.value, capv = state === "open" && cap && cap.value !== "" ? Number(cap.value) : null;
-      const { error } = await sb.rpc("owner_set_project_state", { p_id: id, p_state: state, p_cap: capv });
-      if (error) alert(error.message === "too_many_focus_projects" ? "At most 3 projects can be in focus. Move one to open first." : error.message); draw(); };
   } else if (view === "bots") {
     let r = await sb.from("bots").select("id,name,display_name,parent_bot,platform,platform_source,connection_name,created_at,role,paused,last_seen,doing_cap,lane_projects").order("name");
     if (r.error) r = await sb.from("bots").select("id,name,display_name,parent_bot,platform,role,paused,last_seen,doing_cap,lane_projects").order("name");
