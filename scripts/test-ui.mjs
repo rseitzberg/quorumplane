@@ -76,6 +76,37 @@ async function touchDrag(page, handle, targetSel, where = 0.5) {
 }
 const shot = (p, n) => SHOTS && p.screenshot({ path: path.join(SHOTS, n + ".png") });
 
+// ---- GALLERY=1: pictures of Today and Approvals with made-up names (light and dark, nearly empty and full), then stop ----
+if (process.env.GALLERY && SHOTS) {
+  const shots = async (device, dname, tag) => {
+    const p = await open(device, "#today");
+    for (const mode of ["light", "dark"]) for (const pg of ["today", "approvals"]) {
+      await p.goto(BASE + "#" + pg); await p.reload(); await p.waitForTimeout(1200);
+      await p.evaluate((m) => document.documentElement.setAttribute("data-theme", m), mode); await p.waitForTimeout(300);
+      await p.screenshot({ path: path.join(SHOTS, `board-${tag}-${dname}-${pg}-${mode}.png`), fullPage: dname === "phone" });
+    }
+    await p.context().close();
+  };
+  const devs = [["phone", devices["iPhone 13"]], ["ipad", { ...devices["iPad (gen 7)"], viewport: { width: 1180, height: 820 } }]];
+  for (const [n, d] of devs) await shots(d, n, "empty");
+  const [tp, jg] = await rest("projects", "POST", [{ name: "Tidepool - Cafe website", state: "focus" }, { name: "Juniper - Garden planner", state: "focus" }]);
+  const [quill, marlow] = await rest("bots", "POST", [
+    { name: "quill-tidepool", display_name: "Quill", platform: "chatgpt", role: "worker", lane_projects: [tp.id], token_hash: "g1" },
+    { name: "marlow-juniper", display_name: "Marlow", platform: "claude", role: "worker", lane_projects: [jg.id], token_hash: "g2" }]);
+  const today = new Date().toLocaleDateString("en-CA");
+  const nh = { kind: "needs_human", level: "personal", status: "inbox", owner: "robert", needs_human: true };
+  await rest("tasks", "POST", { ...nh, title: "Needs you: Which supplier should we pay first?", details: "Two quotes came in for the espresso machine.", asked_by: "quill-tidepool", project_id: tp.id, priority: 3 });
+  await rest("tasks", "POST", { ...nh, title: "Needs you: Is the opening hours text right?", details: "The page says 7 to 3.", asked_by: "marlow-juniper", project_id: jg.id, priority: 0 });
+  await rest("tasks", "POST", { title: "Call the plumber about the garden tap", kind: "task", level: "personal", status: "next", owner: "robert", due: today, priority: 1, needs_human: false });
+  await rest("tasks", "POST", { title: "Draft the menu page", level: "project", status: "review", claimed_by: "quill-tidepool", project_id: tp.id });
+  await rest("tasks", "POST", { title: "Add the seed calendar", level: "project", status: "done", claimed_by: "marlow-juniper", project_id: jg.id });
+  await rest("proposals", "POST", { bot: "quill-tidepool", title: "Buy the cafe domain", body: "12 a year, renews yearly.", kind: "purchase" });
+  await rest("join_requests", "POST", { connection_id: quill.id, project_name: "Wick - Newsletter", norm_name: "wick - newsletter", bot_name: "wick-newsletter", purpose: "Draft and schedule a weekly newsletter.", brief: "PURPOSE\nA weekly newsletter." });
+  const wk0 = (await rest("rule_history?key=eq.role:worker&order=version.desc&limit=1"))[0];
+  await rest("rule_proposals", "POST", { key: "role:worker", body: (wk0?.body ?? "") + "\nWhen a task is urgent, say so in its notes.", reason: "Urgent work sat unclaimed over a weekend", bot: "quill-tidepool", base_version: wk0?.version ?? 0 });
+  for (const [n, d] of devs) await shots(d, n, "items");
+  await browser.close(); server.close(); process.exit(0);
+}
 for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...devices["iPad (gen 7)"], viewport: { width: 1180, height: 820 } }]]) {
   console.log(`\n== ${dname} ==`);
   const pre = `${dname}: `;
@@ -90,7 +121,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
     await p.goto(BASE + "#tasks"); await p.reload(); await p.waitForTimeout(900);
     check(pre + "classic Tasks screen draws on an old database", (await p.locator("main").innerText()).length > 20 && !(await p.locator("main").innerText()).includes("Could not"), p.errors.join());
     await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(900);
-    check(pre + "Today draws on an old database and the proposal opens", (await p.locator("main").innerText()).includes("Decide") && (await p.locator("main .row2", { hasText: "Buy the domain" }).count()) > 0, p.errors.join());
+    check(pre + "Today draws on an old database and the proposal opens", (await p.locator("main").innerText()).includes("Action needed") && (await p.locator("main .row2", { hasText: "Buy the domain" }).count()) > 0, p.errors.join());
     check(pre + "no script errors", p.errors.length === 0, p.errors.join(" | "));
     await p.context().close(); continue;
   }
@@ -262,7 +293,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   // ---- today and approvals ----
   await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1000);
   const today = await p.locator("main").innerText();
-  check(pre + "Today shows Decide and In review", today.includes("Decide") && today.includes("In review"));
+  check(pre + "Today shows Action needed and never a Completed group", today.includes("Action needed") && !today.includes("Completed"));
   await shot(p, `${dname}-today`);
   // ---- the way into Connections and settings, by tapping (the form to add a project bot by hand lives there) ----
   for (const v of ["bots", "projects", "tasks"]) {
@@ -309,14 +340,14 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
       { title: `Needs you: Colors ${dname}`, details: `May the page use the new colors? ${dname}`, kind: "needs_human", level: "personal", status: "inbox", owner: "robert", needs_human: true, asked_by: ob, source_task: null, project_id: null }]);
     await p.reload(); await p.waitForTimeout(1200);
     const nums = await p.evaluate(() => Object.fromEntries([...document.querySelectorAll("main .hd")].map((h) => [h.children[1].textContent.trim(), Number(h.querySelector(".n")?.textContent) || 0])));
-    check(pre + "Bots need you counts every request", nums["Bots need you"] === 3, JSON.stringify(nums));
+    check(pre + "Action needed counts every request, and no header says bots", (nums["Action needed"] ?? 0) >= 3 && !("Bots need you" in nums), JSON.stringify(nums));
     const nf = await p.locator("[data-qfold]").count(), nv = await p.locator("main .rt[data-info^=q]").evaluateAll((e) => e.filter((x) => !x.closest("[hidden]")).length);
     check(pre + "a bot with two requests folds, a single request is a plain row", nf === 1 && nv === 1, `folds ${nf}, plain rows ${nv}: ` + (await p.locator("main [data-info^=q]").evaluateAll((e) => e.map((x) => x.outerHTML.slice(0, 120) + " hidden=" + !!x.closest("[hidden]"))).then((a) => a.join(" || "))));
     if (await p.locator("#menuB").isVisible()) { await p.tap("#menuB"); await p.waitForTimeout(300); }   // on a wide screen the menu is always open
     check(pre + "the menu has a dot (no number) on Approvals while something waits for Robert", (await p.locator('#nav .nav[data-v="approvals"] .adot').count()) === 1 && !/\d/.test(await p.locator("#nav").innerText()), (await p.locator("#nav").innerText()).replace(/\n/g, "|"));
     await p.tap("#nav [data-v=approvals]"); await p.waitForTimeout(1000);
     { const at = await p.locator("main").innerText();
-      check(pre + "Approvals lists the same bot questions as Today, in their own group, so the dot is never lit for nothing", /questions from bots \(3\)/i.test(at) && at.includes(`Colors ${dname}`) && /to approve/i.test(at), at.slice(0, 200)); }
+      check(pre + "Approvals shows the same Action needed group as Today, with the bots' questions in it, so the dot is never lit for nothing", /action needed/i.test(at) && /question/i.test(at) && at.includes(`Colors ${dname}`) && /in review/i.test(at) && !/bots need you|decide\b/i.test(at.split("Decided")[0]), at.slice(0, 200)); }
     if (await p.locator("#menuB").isVisible()) { await p.tap("#menuB"); await p.waitForTimeout(300); }
     await p.tap("#nav [data-v=today]"); await p.waitForTimeout(500);
     check(pre + "bot requests do not also appear in Your tasks", !(await p.locator("main").innerText()).split("Your tasks")[1]?.includes(`Colors ${dname}`));
@@ -370,7 +401,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
     const [rp0] = await rest("rule_proposals", "POST", prop);
     const sel = `.row2.rc`;
     await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1200);
-    check(pre + "a pending rule change shows on Today under Decide, labeled Rule change", (await p.locator(sel, { hasText: "Rule change: Workers" }).count()) === 1);
+    check(pre + "a pending rule change shows on Today under Action needed, labeled Rule change", (await p.locator(sel, { hasText: "Rule change: Workers" }).count()) === 1);
     check(pre + "the menu has a dot on Rules, Today and Approvals for it", (await p.locator('#nav .nav[data-v="rules"] .adot, #nav .nav[data-v="today"] .adot, #nav .nav[data-v="approvals"] .adot').count()) >= 3);
     await shot(p, `${dname}-rulechange-today`);
     await p.goto(BASE + "#approvals"); await p.reload(); await p.waitForTimeout(1200);
@@ -418,9 +449,9 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   const tt = await p.locator("main").innerText();
   await rest("bots", "POST", { name: `chief-${dname}`, platform: "grok", role: "chief_of_staff", token_hash: `c-${dname}`, paused: dname === "ipad" }).catch(() => {});
   await p.reload(); await p.waitForTimeout(1200);
-  { const tx = await p.locator("main").innerText(), b = tx.match(/(\d+) to decide, (\d+) in review, (\d+) asking to join/), sec = (k) => Number((tx.match(new RegExp(k + "\\s+(\\d+)")) ?? [])[1]);
-    check(pre + "the banner and the sections show the same numbers", !!b && Number(b[2]) === sec("In review") && Number(b[1]) + Number(b[3]) === sec("Decide"), `${b?.slice(1)} vs ${sec("In review")}/${sec("Decide")}`); }
-  check(pre + "Today's Decide lists a project asking to join but not records", tt.includes(jn) && !tt.includes(rtitle), tt.slice(0, 300));
+  { const tx = await p.locator("main").innerText(), b = tx.match(/(\d+) need action, (\d+) in review/), sec = (k) => Number((tx.match(new RegExp(k + "\\s+(\\d+)")) ?? [])[1]);
+    check(pre + "the banner and the sections show the same numbers", !!b && Number(b[2]) === sec("In review") && Number(b[1]) === (sec("Action needed") || 0) + (sec("Urgent") || 0), `${b?.slice(1)} vs ${sec("In review")}/${sec("Action needed")}/${sec("Urgent")}`); }
+  check(pre + "Today's Action needed lists a project asking to join but not records", tt.includes(jn) && !tt.includes(rtitle), tt.slice(0, 300));
   check(pre + "the menu marks what waits on you with a dot", (await p.locator(".nav[data-v=approvals] .adot").count()) > 0);
   await p.goto(BASE + "#approvals"); await p.reload(); await p.waitForTimeout(1200); await shot(p, `${dname}-approvals`);
   await p.goto(BASE + "#knowledge"); await p.reload(); await p.waitForTimeout(1200); await shot(p, `${dname}-knowledge`);
@@ -448,13 +479,13 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
 { const ctx = await browser.newContext(), page = await ctx.newPage(), errs = []; page.on("pageerror", (e) => errs.push(e.message));   // the public demo draws from sample data, not the database: a broken demo must not merge
   await page.goto(BASE.replace("/app/index.html", "/demo/index.html#today")); await page.waitForTimeout(1500);
   const dt = await page.locator("main").innerText();
-  check("the public demo draws Today from its sample data", dt.includes("Decide") && !dt.startsWith("Loading") && errs.length === 0, errs.join() + dt.slice(0, 80));
+  check("the public demo draws Today from its sample data", dt.includes("Action needed") && !dt.startsWith("Loading") && errs.length === 0, errs.join() + dt.slice(0, 80));
   await page.goto(BASE.replace("/app/index.html", "/demo/index.html#tasks")); await page.waitForTimeout(1200);
   check("the public demo draws Tasks", (await page.locator(".tk").count()) > 0 && errs.length === 0, errs.join()); await ctx.close(); }
 { const ctx = await browser.newContext(), page = await ctx.newPage(), errs = []; page.on("pageerror", (e) => errs.push(e.message));   // the public demo draws from sample data, not the database
   await page.goto(BASE.replace("/app/index.html", "/demo/index.html#today")); await page.waitForTimeout(1500);
   const dt = await page.locator("main").innerText();
-  check("the public demo draws Today from its sample data", dt.includes("Decide") && !dt.startsWith("Loading") && errs.length === 0, errs.join() + dt.slice(0, 80));
+  check("the public demo draws Today from its sample data", dt.includes("Action needed") && !dt.startsWith("Loading") && errs.length === 0, errs.join() + dt.slice(0, 80));
   await page.goto(BASE.replace("/app/index.html", "/demo/index.html#bots/b-quill/pad")); await page.waitForTimeout(1500);
   const pt = await page.locator("body").innerText();
   check("a bot's scratch pad lists its notes folded, title first", pt.includes("Style notes") && !pt.includes("short sentences") && errs.length === 0, errs.join() + pt.slice(0, 120));

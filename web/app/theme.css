@@ -12,7 +12,7 @@
 :root[data-palette=sage]{--ink:#1b1b1b;--paper:#fafaf7;--card:#fff;--line:#e4e4de;--mute:#5f5f5a;--chip:#efefea;--go:#1a7f37;--goink:#fff;--alert:#b00020;--warn:#b45309}
 :root[data-palette=sage][data-theme=dark]{--ink:#ecece8;--paper:#151615;--card:#1e201f;--line:#313431;--mute:#a6a9a4;--chip:#272a28;--go:#8cc6a0;--goink:#0e1a12;--alert:#e2a097;--warn:#ddaa6a}
 /* palette: Teal on sand (warm paper and teal) */
-:root[data-palette=teal]{--ink:#231f1a;--paper:#faf6f0;--card:#fffdf9;--line:#e8e0d4;--mute:#675f54;--chip:#f0e9dd;--go:#0f766e;--goink:#fff;--alert:#b4472a;--warn:#a8620a}
+:root[data-palette=teal]{--ink:#231f1a;--paper:#faf6f0;--card:#fffdf9;--line:#e8e0d4;--mute:#675f54;--chip:#f0e9dd;--go:#0f766e;--goink:#fff;--alert:#b4472a;--warn:#a05c08}
 :root[data-palette=teal][data-theme=dark]{--ink:#efe9df;--paper:#171512;--card:#201d19;--line:#35302a;--mute:#aaa195;--chip:#2a2621;--go:#6fc1b5;--goink:#0c1a18;--alert:#e6a184;--warn:#ddb06a}
 :root{--bg:var(--paper);--mut:var(--mute);--ok:var(--go);--bad:var(--alert);color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
@@ -332,12 +332,12 @@ main button.yes,main .bar2 button{min-height:44px}
 .l-grip{flex:none;width:32px;min-height:44px;display:grid;place-items:center;color:var(--mute);font-size:1.3rem;letter-spacing:-.2em;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
 .l-ghost{opacity:.4;background:var(--chip)}.l-run{margin:0}.l-srn{flex:1;min-width:0;min-height:44px;font-weight:700;text-transform:uppercase;font-size:.8rem!important}
 .l-sec .l-srn{border:0;background:none}.l-items{min-height:8px}
-.adot{margin-left:auto;flex:none;width:10px;height:10px;border-radius:50%;background:var(--alert,#b3261e)}#menuB{position:relative}#menuB .adot{position:absolute;top:6px;right:5px;width:9px;height:9px;border:2px solid var(--bg,#fff);box-sizing:content-box;margin:0}
+.adot{margin-left:auto;flex:none;width:10px;height:10px;border-radius:50%;background:var(--act,#f28c00)}.adot.u{background:var(--urg,#d7261e)}#menuB{position:relative}#menuB .adot{position:absolute;top:6px;right:5px;width:9px;height:9px;border:2px solid var(--bg,#fff);box-sizing:content-box;margin:0}
 
 .iadd input{font-size:16px;min-height:44px}.iadd .quick button{min-height:44px}.iadd{margin-bottom:.6rem}ol.steps{padding-left:1.2rem}ol.steps li{margin:.5rem 0}
 
 .rtag{display:inline-block;background:var(--chip);color:var(--ink);border-radius:99px;padding:.05rem .55rem;font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.03em;margin-right:.3rem}
-.row2.rc{border-left:5px solid var(--alert,#b3261e);padding-left:.4rem}.rc-card{border-left:5px solid var(--alert,#b3261e)}.rc-h{color:var(--ink)}
+.row2.rc{}.rc-card{border-left:5px solid var(--alert,#b3261e)}.rc-h{color:var(--ink)}
 .rdiff{border:1px solid var(--line);border-radius:10px;padding:.35rem;margin:.3rem 0 .8rem;font-size:.88rem;overflow-wrap:anywhere}.df{padding:.12rem .45rem;border-radius:5px;white-space:pre-wrap}
 .df.add{background:rgba(46,125,50,.16)}.df.del{background:rgba(179,38,30,.14)}.df.del del{text-decoration:line-through}.df ins{text-decoration:none}.df.ctx{opacity:.8}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
@@ -348,3 +348,14 @@ main button.yes,main .bar2 button{min-height:44px}
 .ubs{display:flex;flex-wrap:wrap;gap:.3rem .9rem;margin:.3rem 0}.ub b{font-size:1.05rem}.ub.hot b{color:var(--no)}
 .usage.unusual{border-left:5px solid var(--no)}
 details.adv{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.2rem .9rem;margin:.8rem 0}details.adv>summary{min-height:46px;display:flex;align-items:center;gap:.5rem;cursor:pointer}
+/* One board on Today and Approvals: Urgent (red), Action needed (orange), In review (blue), Completed (gray). The word, the icon and the
+   count always carry the meaning; the color only adds to it. Pills use dark or white text chosen for contrast (checked in every theme). */
+:root{--urg:#d7261e;--urgink:#fff;--act:#f28c00;--actink:#1c1100}
+:root[data-theme=dark]{--urg:#ff6a5c;--urgink:#1c0604;--act:#ffa530;--actink:#1c1100}
+main .hd .n{color:var(--pillink,var(--paper))}
+main .hd.u{--c:var(--urg);--pillink:var(--urgink)} main .hd.o{--c:var(--act);--pillink:var(--actink)}
+main .hd.y{--c:var(--go)} main .hd.g{--c:var(--mute)}
+main .hd.u:not(.q),main .hd.o:not(.q),main .hd.y:not(.q){background:color-mix(in srgb,var(--c) 11%,var(--card))}
+main .hd.g.q,main .hd.y.q,main .hd.o.q,main .hd.u.q{--c:var(--line);--pillink:var(--mute)}
+main .hd.m{--c:var(--mine);--pillink:var(--mineink)}
+:root{--mine:#3f6f76;--mineink:#fff}:root[data-theme=dark]{--mine:#86b9c0;--mineink:#0d1a1c}
