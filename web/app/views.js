@@ -181,7 +181,7 @@ async function openProject(el, id, tab0, mode) {
       const cnt = o.counts ?? {}, n = (k) => cnt[k] ?? 0;
       b.innerHTML = `${o.active_sprint ? `<div class="t"><span class="mut">SPRINT GOAL</span><div>${esc(o.active_sprint.goal)}</div><div id="sprep"></div><div class="acts"><button data-closesprint="${o.active_sprint.id}">Close sprint</button></div></div>` : ""}
         <div id="pacebox"></div>
-        <div class="stats">${["inbox", "next", "doing", "review", "blocked", "later", "done"].map((k) => { const c = k === "later" ? n("waiting") + n("someday") : n(k); return c ? `<button class="stat ${k === "blocked" ? "r" : k === "review" ? "a" : ""}" data-tab="board"><b>${c}</b> ${k === "later" ? "Later" : STATUS[k]}</button>` : ""; }).join("") || '<span class="mut">Nothing open yet.</span>'}</div>
+        <div class="stats">${["inbox", "next", "doing", "review", "blocked", "waiting", "someday", "done"].map((k) => { const c = n(k); return c ? `<button class="stat ${k === "blocked" ? "r" : k === "review" ? "a" : ""}" data-tab="board"><b>${c}</b> ${STATUS[k]}</button>` : ""; }).join("") || '<span class="mut">Nothing open yet.</span>'}</div>
         <h2>Working on it</h2>${o.bots.length ? o.bots.map((x) => `<button class="rowb" data-bot="${x.id}"><b>${esc(x.display_name || x.name)}</b><span class="s">${esc(x.platform ?? "")} · ${esc(rn(x.role))}${x.paused ? " · paused" : ""} · seen ${ago(x.last_seen)}</span></button>`).join("") : '<p class="mut">Just you. No bot works on this project.</p>'}
         ${o.sections.length ? `<h2>Sections</h2>${o.sections.map((s) => `<button class="rowb" data-tab="breakdown"><b>${esc(s.name)}</b><span class="s">${s.open} open</span></button>`).join("")}` : ""}
         <h2>Knowledge</h2><button class="rowb" data-tab="knowledge"><b>${o.knowledge.entries} records, ${o.knowledge.notes} notes</b><span class="s">Last activity ${ago(o.last_event_at)}</span></button>
@@ -200,8 +200,8 @@ async function openProject(el, id, tab0, mode) {
     },
     board: async (b) => {
       const ts = await taskRows("all"); if (!ts) return;
-      const COL = [["inbox", "Inbox"], ["next", "Next"], ["doing", "Doing"], ["review", "Review"], ["blocked", "Blocked"], ["later", "Later"], ["done", "Done"]];
-      const colOf = (t) => ["waiting", "someday"].includes(t.status) ? "later" : t.status;
+      const COL = [["inbox", "Inbox"], ["next", "Next"], ["doing", "Doing"], ["review", "Review"], ["blocked", "Blocked"], ["waiting", "Waiting"], ["someday", "Someday"], ["done", "Done"]];
+      const colOf = (t) => t.status;
       const wk = Date.now() - 14 * 864e5;
       b.innerHTML = `<div class="kb">${COL.map(([k, l]) => { const items = ts.filter((t) => colOf(t) === k && !(k === "done" && (!t.completed_at || new Date(t.completed_at) < wk)));
         if (!items.length && !["next", "doing", "review"].includes(k)) return "";
