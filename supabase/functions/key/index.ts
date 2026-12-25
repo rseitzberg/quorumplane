@@ -77,7 +77,7 @@ Deno.serve(async (req) => {
       const site = await rpc("key_begin_site", {});
       const ch = await rpc("key_take_challenge", { p_id: String(body.challenge_id), p_user: who.user, p_session: who.session, p_kind: kind });
       if (!ch.ok) return fail(req, "bad_challenge", 403);
-      const s = site.data as Json, origins = String(s.origins).split(",").map((x) => x.trim()).filter(Boolean), rpID = String(s.rp_id);
+      const s = site.data as Json, origins = String(s.origins).split(",").map((x) => x.trim()).filter(Boolean).map((x) => { try { return new URL(x).origin; } catch { return x; } }), rpID = String(s.rp_id);
       const response = body.response as never;
       if (kind === "register") {
         const v = await verifyRegistrationResponse({ response, expectedChallenge: String(ch.data), expectedOrigin: origins, expectedRPID: rpID, requireUserVerification: true });

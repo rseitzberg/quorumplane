@@ -73,7 +73,7 @@ A record of kind `template` is a reusable layout (a report, a message, a checkli
 When a proposal is filed, a sprint is proposed, or work becomes blocked, the server sends one
 short ping (type, project, a capped title and a link to the app; recovery items are never pinged at all) to a Grok Bot webhook routine, which
 notifies the owner's phone. Work that has sat in review over a day gets one ping per item,
-from an hourly database job (`POST /functions/v1/mcp/sweep`, no login needed because it can only
+from an hourly database job (`POST /functions/v1/mcp/sweep`, needs the secret timer key (kept in the Vault); it can only
 send pings that are due). Bursts become one ping per five minutes; failures
 retry twice and the outcome is logged as a `ping` event. Only that short description is sent, never notes or details; the chief of staff reads the rest through its own connection.
 

@@ -137,7 +137,7 @@ async function usageTick(): Promise<Response> {
   return json({ sent });
 }
 
-// Waking Claude projects: a scheduled database job calls POST .../mcp/wake-tick every 2 minutes. It needs no login
+// Waking Claude projects: a scheduled database job calls POST .../mcp/wake-tick every minute. It needs no login
 // because it can only send wakes the database says are due (grouped, capped, only for waiting work), so a stranger
 // calling it changes nothing. The fire URL and token come from the database for one call and are never logged,
 // returned or sent anywhere except the Claude task's own fire address.
@@ -185,6 +185,12 @@ async function sweep(): Promise<Response> {
   }
   return json({ sent });
 }
+// Same rule as the database (owner_save_push): https and a known push service only, never an internal or look-alike host.
+const PUSH_HOST_RE = /^(web\.push\.apple\.com|fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|[a-z0-9-]+\.notify\.windows\.com)$/;
+function pushAddressOk(endpoint: string): boolean {
+  try { const u = new URL(endpoint); return u.protocol === "https:" && !u.username && !u.password && (u.port === "" || u.port === "443") && PUSH_HOST_RE.test(u.hostname); }
+  catch { return false; }
+}
 // Tell the owner that something needs him: phone push (if set up) and the chief of staff ping.
 // Never throws, never blocks a tool for long.
 async function notifyOwner(info?: PingInfo, key = "grok", seconds = 300): Promise<boolean> {
@@ -194,7 +200,7 @@ async function notifyOwner(info?: PingInfo, key = "grok", seconds = 300): Promis
   try {
     const list = await rpc("push_list", {});
     if (!list.ok || !Array.isArray(list.data)) return sent;
-    await Promise.all((list.data as string[]).map(async (endpoint) => {
+    await Promise.all((list.data as string[]).filter(pushAddressOk).map(async (endpoint) => {
       const r = await fetch(endpoint, { method: "POST", signal: AbortSignal.timeout(4000),
         headers: { Authorization: await vapidAuth(VAPID_JWK, VAPID_PUBLIC, VAPID_SUBJECT, new URL(endpoint).origin), TTL: "86400", Urgency: "normal" } });
       if (r.status === 404 || r.status === 410) await rpc("push_drop", { p_endpoint: endpoint });
@@ -884,12 +890,21 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
   }
 }
 
+async function timerOk(req: Request): Promise<boolean> {
+  const r = await rpc("timer_key_ok", { p_key: req.headers.get("x-timer-key") });
+  if (r.ok) return r.data === true;
+  return (r.data as Json | null)?.code === "PGRST202";   // the database has not got the timer key yet (older release): behave as before
+}
+
 Deno.serve(async (req) => {
   const path = new URL(req.url).pathname;
   if (req.method === "GET" && path.endsWith("/.well-known/oauth-protected-resource")) {
     return json({ resource: RESOURCE, authorization_servers: [ISSUER],
       bearer_methods_supported: ["header"] });
   }
+  // The three database timers send the timer key (header x-timer-key, kept in the Vault, never logged here). During the
+  // rollout, before the database says the key is required, a call with no header is still accepted; a wrong key never is.
+  if (req.method === "POST" && /\/(sweep|usage-tick|wake-tick)$/.test(path) && !(await timerOk(req))) return json({ error: "timer_key" }, 401);
   if (req.method === "POST" && path.endsWith("/sweep")) return await sweep();
   if (req.method === "POST" && path.endsWith("/security-tick")) return await securityTick();
   if (req.method === "POST" && path.endsWith("/usage-tick")) return await usageTick();

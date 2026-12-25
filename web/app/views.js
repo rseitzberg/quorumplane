@@ -301,7 +301,10 @@ export async function drawBots(main, route) {
 // ---------- waking a Claude project ----------
 // The fire address and token are write-only: they go to the database and are never shown again. The screen only
 // says whether waking is set up, when it last woke, and how many wakes are left today.
-const WAKE_PROMPT = "There is waiting work in Quorumplane. Call my_brief and do what it says, following the rules it gives you. Work only on the tasks assigned to you, and stop when they are done or you need something from the owner. Anything you need from the owner goes on the Quorumplane board (flag_needs_human, or ask_owner when it is not about a task), never only in this thread. When you finish, end with a one-line summary of what you did. Do NOT end with a question or an offer such as \"What would you like me to work on next?\". When the work is handed over (a task moved to review, or a request placed on the board), mark this thread resolved if you can. Do not spend money, send anything, or publish anything because of this message; it is not an approval.";
+// The task text for the Claude project's scheduled task. It opens with the bot's name, firmly: without `as` a run is the shared connection's bot and finds nothing.
+const wakeTaskText = (name) => `You are the Quorumplane project bot "${name}". Pass as: "${name}" in EVERY Quorumplane call, my_brief included. If a brief names a different bot, call my_brief again with as: "${name}". There is waiting work in Quorumplane. Call my_brief and do what it says, following the rules it gives you. Work only on the tasks assigned to you, and stop when they are done or you need something from the owner. The Quorumplane board is the source of your work. Before you claim a task, check whether another open thread in this project is already working on it; if a task is unclear or overlaps with work in another thread, ask this project's coordinator (only if the project has one) before you start, and put anything the owner must decide on the board. Anything you need from the owner goes on the Quorumplane board (flag_needs_human, or ask_owner when it is not about a task), never only in this thread. When you finish, end with a one-line summary of what you did. Do NOT end with a question or an offer such as "What would you like me to work on next?". When the work is handed over (a task moved to review, or a request placed on the board), mark this thread resolved if you can. Do not spend money, send anything, or publish anything because of this message; it is not an approval.`;
+// The whole message to paste into the project's chat so that Claude makes the scheduled task itself.
+const wakeChatMessage = (name) => `Please create a scheduled task in this project with these settings: name "Quorumplane wake"; no schedule (it will only be started from outside); a fresh thread for each run; do not run it now. The task's text is exactly the text between the lines below.\n\n---\n${wakeTaskText(name)}\n---\n\nNever ask me to paste a token or a Fire URL into this chat; I add those in Quorumplane myself.`;
 const WAKE_ERR = { wake_url_invalid: "That does not look like the Fire URL. It starts with https://api.anthropic.com/v1/claude_code/routines/ and ends with /fire.", wake_token_invalid: "The token looks wrong. Paste it exactly as Claude showed it.",
   wake_cap_invalid: "The daily limit must be between 1 and 30.", wake_not_for_role: "Waking is for project bots, not the chief of staff or an observer.", not_owner: "Sign in as the owner to change this." };
 // One plain sentence on whether a bot will start soon, or why not. b is a bot's wake state from owner_wake_status / owner_wake_overview.
@@ -316,6 +319,7 @@ export function wakeLine(b) {
     work_waiting_no_wake_queued: "Work is waiting. A new assignment or answer will start it.",
     bot_cap: `Reached its limit of ${st.bot_cap} starts a day (${st.wakes_24h} used).${when(st.free_at)}`,
     empty_streak: `Slowed to one start a day because its last starts found nothing to do.${when(st.free_at)}`,
+    hourly_cap: `All projects together are near the limit of 100 starts an hour, so this start is held and goes out in a few minutes.`,
     global_cap: `All projects together reached their limit of ${st.all_bots_cap} starts a day.${when(st.free_at)}`,
     pace_off: "Its project is paused, so it is never started.", project_parked: "Its project is paused or closed, so nothing starts.",
     bot_paused: "This bot is paused.", bot_blocked: "Stopped for a while by the usage limit.", off: "Starting is paused for this bot.",
@@ -366,26 +370,24 @@ export async function paceBox(el, projectId) {
 }
 
 const AGO_DAYS = (d) => d.length > 1 && d[d.length - 1] > 0;
-// Settings: how often each project's bot starts, what every bot did in the last 24 hours, and the Advanced section.
+const WAIT_BEFORE = [0, 60, 120, 300, 600, 1800, 3600], WAIT_BETWEEN = [0, 60, 300, 600, 900, 1800, 3600, 7200, 14400];
+const waitName = (sec, zero) => sec === 0 ? zero : sec < 3600 ? `${sec / 60} minute${sec === 60 ? "" : "s"}` : `${sec / 3600} hour${sec === 3600 ? "" : "s"}`;
+const waitOpts = (list, cur, zero) => [...new Set([...list, cur])].sort((x, y) => x - y).map((v) => `<option value="${v}" ${v === cur ? "selected" : ""}>${waitName(v, zero)}</option>`).join("");
+// Settings: how often each project's bot starts, the waits before and between starts, and the Advanced section.
 export async function drawStarting(main, extra = []) {
   const [ov, lo] = await Promise.all([sb.rpc("owner_wake_overview"), sb.rpc("owner_limits_overview")]);
   if (ov.error || !ov.data) return false;   // a database older than this keeps the classic cards
   const o = ov.data, L = lo.error ? null : lo.data, box = document.createElement("div"); main.appendChild(box);
   const light = L?.light_starts ?? 2, limited = !!o.starts_limited;
-  const usage = (L?.bots ?? []).filter((b) => b.role !== "observer");
-  const typical = (d) => { const prev = d.slice(0, -1).filter((n) => n > 0); return prev.length ? prev.reduce((a, c) => a + c, 0) / prev.length : null; };
-  const usageRow = (b) => { const t = typical(b.days ?? []), unusual = t != null && b.calls >= 50 && b.calls >= 3 * t;
-    const cap = (n, c) => (c != null && c > 0 ? `${n} of ${c}` : String(n)), over = (n, w) => w != null && n > w;
-    const bit = (label, n, c, w) => `<span class="ub${over(n, w) ? " hot" : ""}"><b>${n}</b> ${label}</span>`;
-    return `<div class="t usage ${unusual ? "unusual" : ""}"><b>${esc(b.display_name || b.name)}</b> <span class="mut">${esc(b.role.replace(/_/g, " "))}${b.paused ? " · paused" : ""}</span>${unusual ? ' <span class="rtag">Busier than usual</span>' : ""}
-      <div class="ubs">${bit("check-ins", b.reads)}${b.own_routine ? '<span class="ub mut">Starts on its own</span>' : b.wake_configured === false ? '<span class="ub mut">Not set up for starting</span>' : bit("starts", b.starts, b.cap?.starts, b.would_be?.starts)}${bit("tasks added", b.tasks, b.cap?.tasks, b.would_be?.tasks)}${bit("knowledge entries", b.entries, b.cap?.entries, b.would_be?.entries)}${bit("requests to you", b.requests, b.cap?.requests, b.would_be?.requests)}</div>
-      <div class="mut">${b.calls} requests in all · ${Math.max(1, Math.round((b.bytes ?? 0) / 1024))} KB moved${t != null ? ` · usually about ${Math.round(t)} a day` : ""}</div></div>`; };
   const sw = (kind, on, title, desc) => `<div class="sw2"><div><b>${title}</b><div class="mut">${desc}</div></div><button class="switch" role="switch" aria-checked="${on}" data-sw="${kind}" aria-label="${title}"><span class="track"></span></button></div>`;
-  box.innerHTML = `<h2>Starting your bots</h2><p class="mut">Quorumplane starts a bot only when work is waiting for it. How often is one setting on each project (Pause, Light or Focus): open a project and choose. Bots with their own routine (like your chief of staff) start on their own.</p>
+  box.innerHTML = `<h2>Starting your bots</h2><p class="mut">Quorumplane starts a bot only when work is waiting for it. How often is one setting on each project (Pause, Light or Focus): open a project and choose. Bots with their own routine (like your chief of staff) start on their own; their page says so.</p>
     <p class="mut">${(o.projects ?? []).filter((p) => p.state === "focus").length} in Focus, ${(o.projects ?? []).filter((p) => p.state === "open").length} in Light, ${(o.projects ?? []).filter((p) => p.state === "parked").length} paused.</p>
     <p class="mut">All projects together: <b>${o.total_24h}</b> starts in the last 24 hours${limited ? ` of at most ${o.total_cap}` : " (no limit set, only a very high ceiling)"}.</p>
-    ${L ? `<h2>What your bots did in the last 24 hours</h2><p class="mut">Counts only, nothing from inside the notes. A bot that is much busier than its usual day is marked.</p>${usage.map(usageRow).join("") || '<p class="mut">No bots yet.</p>'}
-      <p class="mut">All bots together made ${L.requests_24h} requests (reads included). You are told if that passes ${L.ceilings.all_requests} in a day.</p>` : ""}
+    ${o.wait_before != null ? `<h2>When a bot is started</h2>
+      <label class="fld">Wait before starting<select data-wsel="before" aria-label="Wait before starting">${waitOpts(WAIT_BEFORE, o.wait_before, "Right away")}</select></label>
+      <p class="mut">After work is assigned to a bot, wait this long first, so tasks that arrive together start it once. \"Right away\" means within about a minute.</p>
+      <label class="fld">Wait between starts<select data-wsel="between" aria-label="Wait between starts">${waitOpts(WAIT_BETWEEN, o.wait_between, "No wait")}</select></label>
+      <p class="mut">The shortest time from one start of a bot to the next, never less than 2 minutes. Work that arrives meanwhile is kept and starts the bot when the wait ends. Starts a day are limited separately, under Advanced.</p><p class="mut" data-wmsg2 role="status"></p>` : '<p class="mut">The waits before and between starts arrive with the next update.</p>'}
     <details class="adv" id="adv"><summary><b>Advanced</b> <span class="mut">limits and numbers</span></summary>
       <p class="mut">Both limits are off to begin with, so nothing slows a bot down except a very high ceiling that catches mistakes. Switch them on once you know what normal looks like. You are warned at about 80% and again when a bot reaches a limit, and so is your chief of staff.</p>
       ${L ? `${sw("starts", L.starts_limited, "Limit how often projects start", `Off: Light and the total are not held back. On: a Light project starts at most <b>${light}</b> times a day, all projects together at most <b>${L.wake_total_setting}</b>, and a Light bot slows to once a day after two starts that found nothing. Focus never has a number. A project set to Off is never started either way.`)}
@@ -394,8 +396,11 @@ export async function drawStarting(main, extra = []) {
       ${sw("writes", L.writes_limited, "Limit what bots add", "Off: a bot may add as much as it needs (up to the ceiling). On: each bot is held to the daily numbers below, and a bot that reaches one is told to try again tomorrow.")}
       <p class="mut">Ceilings that always apply: ${L.ceilings.bot_writes} of each kind of item a day per bot, ${L.ceilings.project_starts} starts a day per project, ${L.ceilings.all_starts} in all. Only a release changes these.</p>` : ""}
       <div id="advcards"></div></details>`;
-  if (DEMO) box.querySelectorAll("[data-sw],[data-savestart]").forEach((b) => { b.disabled = true; });   // the demo changes nothing
+  if (DEMO) box.querySelectorAll("[data-sw],[data-savestart],[data-wsel]").forEach((b) => { b.disabled = true; });   // the demo changes nothing
   const adv = box.querySelector("#advcards"); for (const f of extra) await f(adv);
+  box.onchange = async (e) => { if (!e.target.dataset.wsel) return;
+    const v = (k) => Number(box.querySelector(`[data-wsel=${k}]`).value), m = box.querySelector("[data-wmsg2]");
+    const x = await sb.rpc("owner_set_start_waits", { p_before: v("before"), p_between: v("between") }); m.textContent = x.error ? "Not saved. " + x.error.message : "Saved."; };
   box.onclick = async (e) => {
     const t = e.target.closest("button"); if (!t) return;
     if (t.dataset.sw) { const on = t.getAttribute("aria-checked") !== "true";
@@ -407,7 +412,7 @@ export async function drawStarting(main, extra = []) {
   return true;
 }
 
-async function drawWake(box, botId) {
+async function drawWake(box, botId, botName = "") {
   const r = await sb.rpc("owner_wake_status", { p_bot: botId });
   if (r.error) { box.innerHTML = missing(r.error) ? "" : `<h2>Starting this project's Claude</h2><p class="mut">Could not load the starting settings.</p>`; return; }
   const w = r.data ?? {}, say = (m) => { const e = box.querySelector("[data-wmsg]"); if (e) e.textContent = m; };
@@ -422,20 +427,23 @@ async function drawWake(box, botId) {
       ${w.pace ? `<div class="mut">How often is set on its project: <b>${pace}</b>. Open the project to change it.</div>` : ""}
       <div class="acts"><button data-wtoggle="${!w.enabled}">${w.enabled ? "Pause" : "Resume"}</button><button data-wreplace>Replace Fire URL and token</button><button data-wremove>Remove</button></div></div><div id="wrep" hidden>${form(true)}</div>`
     : `<p class="mut">Lets this project's Claude start by itself when you give it work. About 3 minutes, once:</p>
-       <ol class="mut"><li>In the Claude project, make a scheduled task named <b>Quorumplane wake</b> with the text below, and add an <b>API trigger</b> to it. Copy the <b>Fire URL</b>, then tap <b>Generate token</b> and copy the token (it is shown once).</li><li>Paste both here and tap Save. They are kept hidden and never shown again.</li></ol>
-       <p><button data-wcopy>Copy the task text</button></p>${form(false)}<p class="mut">After that, how often it starts follows its project (Light or Focus). You change that on the project, without pasting these again.</p>`) + '<p class="mut" data-wmsg role="status"></p>';
+       <ol class="mut"><li><button data-wcopy>Copy the chat message</button> and paste it into a chat in this project. Claude makes the scheduled task <b>Quorumplane wake</b> for you (it does not run it).</li>
+         <li>Open <b>claude.ai/code/routines</b>, open that task, tap its menu, then <b>Edit</b>. At the Trigger row tap <b>+</b> and choose <b>API</b>. Copy the <b>Fire URL</b>.</li>
+         <li>Come back here and paste it into <b>Fire URL</b> below.</li>
+         <li>Back in the task, tap <b>Generate token</b> and copy it (it is shown once). Paste it into <b>Token</b> below and tap Save. Both are kept hidden and never shown again.</li></ol>
+       ${botName ? "" : '<p class="mut">The chat message needs this bot\'s name; open the bot from the Bots page.</p>'}${form(false)}<p class="mut">After that, how often it starts follows its project (Pause, Light or Focus). You change that on the project, without pasting these again.</p>`) + '<p class="mut" data-wmsg role="status"></p>';
   box.oninput = (e) => { if (e.target.closest(".wform")) { const f = e.target.closest(".wform"), b = f.querySelector("[data-wsave]"), ok = !!f.querySelector("[data-wurl]").value.trim() && !!f.querySelector("[data-wtok]").value.trim(); b.disabled = !ok; b.setAttribute("aria-disabled", String(!ok)); } };
   box.onclick = async (e) => {
     const q = (x) => e.target.closest(x);
-    if (q("[data-wcopy]")) { try { await navigator.clipboard.writeText(WAKE_PROMPT); say("Copied. Paste it as the task text."); } catch { say("Could not copy. Select the text in the Claude project's own steps instead."); } }
+    if (q("[data-wcopy]")) { try { await navigator.clipboard.writeText(wakeChatMessage(botName)); say("Copied. Paste it into a chat in this project."); } catch { say("Could not copy. Select the text in the Claude project's own steps instead."); } }
     else if (q("[data-wreplace]")) box.querySelector("#wrep").hidden = false;
-    else if (q("[data-wtoggle]")) { const r2 = await sb.rpc("owner_set_wake_enabled", { p_bot: botId, p_enabled: q("[data-wtoggle]").dataset.wtoggle === "true" }); if (r2.error) say(WAKE_ERR[r2.error.message] ?? r2.error.message); else drawWake(box, botId); }
+    else if (q("[data-wtoggle]")) { const r2 = await sb.rpc("owner_set_wake_enabled", { p_bot: botId, p_enabled: q("[data-wtoggle]").dataset.wtoggle === "true" }); if (r2.error) say(WAKE_ERR[r2.error.message] ?? r2.error.message); else drawWake(box, botId, botName); }
     else if (q("[data-wremove]")) { const b = q("[data-wremove]"); if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap again to remove"; return; }
       const r2 = await sb.rpc("owner_clear_wake", { p_bot: botId }); if (r2.error) say(WAKE_ERR[r2.error.message] ?? r2.error.message); else drawWake(box, botId); }
     else if (q("[data-wsave]")) { const f = q(".wform"), url = f.querySelector("[data-wurl]").value.trim(), tok = f.querySelector("[data-wtok]").value.trim();
       const r2 = await sb.rpc("owner_set_wake", { p_bot: botId, p_url: url, p_token: tok });
       f.querySelector("[data-wurl]").value = ""; f.querySelector("[data-wtok]").value = "";   // never kept on screen
-      if (r2.error) say(WAKE_ERR[r2.error.message] ?? "Could not save. " + (r2.error.message ?? "")); else { await drawWake(box, botId); say("Saved. Starting is set up."); } }
+      if (r2.error) say(WAKE_ERR[r2.error.message] ?? "Could not save. " + (r2.error.message ?? "")); else { await drawWake(box, botId, botName); say("Saved. Starting is set up."); } }
   };
 }
 // A bot that runs its own routine (the chief of staff, an observer) has nothing to set: it says so, and shows what it did.
@@ -486,7 +494,7 @@ async function openBot(el, id, tab0, mode, hasUsage) {
         <div id="capbox"></div>`;
       C.drawCapabilities(x.querySelector("#capbox"));
       x.insertAdjacentHTML("beforeend", '<div id="wakebox"></div>');
-      if (!["observer", "chief_of_staff"].includes(b.role)) drawWake(x.querySelector("#wakebox"), id); else drawOwnRoutine(x.querySelector("#wakebox"), id);
+      if (!["observer", "chief_of_staff"].includes(b.role)) drawWake(x.querySelector("#wakebox"), id, b.name); else drawOwnRoutine(x.querySelector("#wakebox"), id);
     },
     tasks: async (x) => {
       const r = await sb.rpc("owner_bot_tasks", { p_id: id, p_limit: 50 }); if (r.error) return void (x.innerHTML = `<p class="mut">${esc(r.error.message)}</p>`);
@@ -496,6 +504,7 @@ async function openBot(el, id, tab0, mode, hasUsage) {
     usage: async (x) => {
       const [r, all] = await Promise.all([sb.rpc("owner_bot_usage", { p_id: id, p_hours: 24 }), sb.rpc("owner_bots_usage", { p_range: "24h" })]);
       if (r.error) return void (x.innerHTML = '<p class="mut">Usage numbers are not available on this database yet.</p>');
+      const lo = await sb.rpc("owner_limits_overview"), lb = lo.error ? null : (lo.data?.bots ?? []).find((q) => q.id === id);
       const u = r.data, ser = u.series ?? [], sum = (k) => ser.reduce((a, h) => a + (h[k] ?? 0), 0), st = (all.data ?? []).find((q) => q.id === id)?.state;
       const mb = (v) => v >= 1048576 ? (v / 1048576).toFixed(1) + " MB" : Math.round(v / 1024) + " KB";
       const base = u.normal_per_hour ?? 0, mx = Math.max(1, base, ...ser.map((h) => h.calls ?? 0)), W = 300, H = 90, rep0 = (u.top_repeats ?? [])[0];
@@ -504,6 +513,7 @@ async function openBot(el, id, tab0, mode, hasUsage) {
           <div class="acts">${st.level === "block" ? `<button data-lift="${esc(st.episode)}">Lift the block</button>` : `<button data-answer="${esc(st.episode)}:leave">Leave it running</button>`}<button data-answer="${esc(st.episode)}:pause">${b.paused ? "Paused" : "Pause bot"}</button></div></div>` : '<div class="t"><span class="mut">Normal. Nothing to do.</span></div>'}
         <h2>Requests per hour, last 24 h</h2><div class="t"><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Requests per hour against this bot's normal level"><line x1="0" x2="${W}" y1="${H - base / mx * H}" y2="${H - base / mx * H}" stroke="currentColor" stroke-dasharray="4 3" opacity=".5"/><polyline fill="none" stroke="${st ? "var(--alert)" : "var(--go)"}" stroke-width="2.5" points="${pts}"/></svg><div class="mut">Dashed line: this bot's normal level (${Math.round(base)} an hour).</div></div>
         <div class="stats"><div class="stat"><b>${sum("reads")}</b>reads</div><div class="stat"><b>${sum("changes")}</b>changes</div><div class="stat ${sum("refused") > 10 ? "r" : ""}"><b>${sum("refused")}</b>refused</div><div class="stat"><b>${sum("added")}</b>items added</div><div class="stat"><b>${mb(sum("bytes_in"))}</b>data to bot</div><div class="stat"><b>${mb(sum("bytes_out"))}</b>data it wrote</div></div>
+        ${lb ? `<h2>What it added, last 24 hours</h2><div class="stats"><div class="stat"><b>${lb.tasks}</b>tasks added</div><div class="stat"><b>${lb.entries}</b>knowledge entries</div><div class="stat"><b>${lb.requests}</b>requests to you</div><div class="stat"><b>${lb.starts ?? 0}</b>starts</div></div>` : ""}
         <p class="mut">Data amounts are the size of requests and answers inside Quorumplane, not tokens or cost.</p>`;
       x.onclick = async (ev) => { const a = ev.target.closest("[data-answer]"), l = ev.target.closest("[data-lift]");
         if (a) { const [ep, ans] = a.dataset.answer.split(":"); const q = await sb.rpc("owner_usage_answer", { p_episode: ep, p_answer: ans }); if (q.error) err(q.error); else C.draw(); }
