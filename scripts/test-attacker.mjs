@@ -73,7 +73,7 @@ const swg = await fetch(`${MCP}/sweep`); check("sweep by GET is refused", swg.st
 const REST = { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, "content-type": "application/json" };
 const setReq = (v) => fetch(`${API}/rest/v1/deployment_settings?key=eq.timer_key_required`, { method: "PATCH", headers: REST, body: JSON.stringify({ value: v }) });
 await setReq("true");
-for (const t of ["sweep", "usage-tick", "wake-tick"]) {
+for (const t of ["sweep", "usage-tick", "wake-tick", "security-tick"]) {
   const a = await fetch(`${MCP}/${t}`, { method: "POST" });
   check(`${t} without the timer key is refused once required`, a.status === 401, String(a.status));
   const b = await fetch(`${MCP}/${t}`, { method: "POST", headers: { "x-timer-key": "0".repeat(64) } });

@@ -904,7 +904,7 @@ Deno.serve(async (req) => {
   }
   // The three database timers send the timer key (header x-timer-key, kept in the Vault, never logged here). During the
   // rollout, before the database says the key is required, a call with no header is still accepted; a wrong key never is.
-  if (req.method === "POST" && /\/(sweep|usage-tick|wake-tick)$/.test(path) && !(await timerOk(req))) return json({ error: "timer_key" }, 401);
+  if (req.method === "POST" && /\/(sweep|usage-tick|wake-tick|security-tick)$/.test(path) && !(await timerOk(req))) return json({ error: "timer_key" }, 401);
   if (req.method === "POST" && path.endsWith("/sweep")) return await sweep();
   if (req.method === "POST" && path.endsWith("/security-tick")) return await securityTick();
   if (req.method === "POST" && path.endsWith("/usage-tick")) return await usageTick();
