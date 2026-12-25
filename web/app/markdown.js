@@ -18,18 +18,23 @@ function inline(src) {
 
 const cells = (l) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
 
-export function renderMarkdown(text) {
+const LONG = 1000;   // a longer line is shown as plain text: no pattern matching on it, so no bot text can make the page slow
+export function renderMarkdown(text, depth = 0) {
   const lines = String(text ?? "").replace(/\r\n?/g, "\n").split("\n"), out = [];
   let i = 0;
   while (i < lines.length) {
     const l = lines[i];
     if (!l.trim()) { i++; continue; }
+    if (l.length > LONG) { out.push(`<p>${esc(l.trim())}</p>`); i++; continue; }
     const fence = l.match(/^\s*(```|~~~)/);
     if (fence) { const buf = []; i++; while (i < lines.length && !lines[i].trim().startsWith(fence[1])) buf.push(lines[i++]); i++; out.push(`<pre class="md-pre"><code>${esc(buf.join("\n"))}</code></pre>`); continue; }
-    const h = l.match(/^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/);
-    if (h) { const n = Math.min(h[1].length + 1, 6); out.push(`<h${n} class="md-h">${inline(h[2])}</h${n}>`); i++; continue; }
+    const h = l.trim().match(/^(#{1,6})\s+(.*)$/);
+    if (h && /^\s{0,3}#/.test(l)) { let t = h[2], e = t.length; while (e > 0 && t[e - 1] === "#") e--; t = t.slice(0, e).trimEnd() || t; const n = Math.min(h[1].length + 1, 6); out.push(`<h${n} class="md-h">${inline(t)}</h${n}>`); i++; continue; }
     if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(l)) { out.push("<hr>"); i++; continue; }
-    if (/^\s*>/.test(l)) { const buf = []; while (i < lines.length && /^\s*>/.test(lines[i])) buf.push(lines[i++].replace(/^\s*>\s?/, "")); out.push(`<blockquote>${renderMarkdown(buf.join("\n"))}</blockquote>`); continue; }
+    if (/^\s*>/.test(l)) {
+      const buf = []; while (i < lines.length && /^\s*>/.test(lines[i])) buf.push(lines[i++].replace(/^\s*>\s?/, ""));
+      out.push(depth >= 6 ? `<p>${esc(buf.join("\n"))}</p>` : `<blockquote>${renderMarkdown(buf.join("\n"), depth + 1)}</blockquote>`); continue;
+    }
     if (l.includes("|") && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1])) {
       const head = cells(l); i += 2; const rows = [];
       while (i < lines.length && lines[i].trim() && lines[i].includes("|")) rows.push(cells(lines[i++]));

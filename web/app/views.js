@@ -267,7 +267,7 @@ export async function openDoc(projectId, key) {
   const r = await sb.rpc("owner_read_note", { p_project: projectId, p_key: key });
   const box = el.querySelector("[data-doc-body]");
   if (r.error) return void (box.innerHTML = missing(r.error) ? '<p class="mut">Documents open on this database after the next release.</p>' : `<p class="mut">Could not open this document. ${esc(String(r.error.message ?? "").slice(0, 140))}</p>`);
-  box.innerHTML = `<p class="mut">Version ${esc(r.data.version)} · ${who(r.data.updated_by)} · ${ago(r.data.updated_at)}</p><div class="md">${renderMarkdown(r.data.content)}</div>`;
+  box.innerHTML = `<p class="mut">Version ${esc(r.data.version)} · ${who(r.data.updated_by)} · ${ago(r.data.updated_at)}</p><div class="md">${(() => { try { return renderMarkdown(r.data.content); } catch { return '<p class="mut">This document is too complex to display.</p>'; } })()}</div>`;
 }
 function knowledge(d, pid) {
   const en = d.entries ?? [], notes = d.notes ?? [];

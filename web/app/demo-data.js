@@ -40,7 +40,7 @@ export function sampleData() {
     ["t05", P.launch, "Demo video script", "next", "90 seconds. Design has the screen recordings; the script needs to match them.", 4, 2, null, { sprint: 1 }],
     ["t06", P.launch, "Press list and embargo note", "next", "Twelve journalists. Embargo lifts at 9 am on launch day.", 5, 2, null, { sprint: 1 }],
     ["t07", P.launch, "Launch-day checklist shared with engineering, design and sales", "doing", "Who does what in the first four hours. Sales still needs to confirm who answers the demo requests.", 6, 3, "Juniper", { sprint: 1, lease: 5 }],
-    ["t08", P.launch, "Social posts for launch week", "next", "Five posts, one a day. Scheduled after the blog post is approved.", 7, 1, null, {}],
+    ["t08", P.launch, "Social posts for launch week", "next", "Five posts, one a day, in the voice-and-tone style guide. Scheduled after the blog post is approved.", 7, 1, null, {}],
     ["t09", P.launch, "Confirm what ships in 2.0", "blocked", "Blocked: engineering has not confirmed whether single sign-on makes the release. The announcement cannot name it until they do.", 0, 3, null, { sprint: 1, human: true }],
     ["t10", P.launch, "Stock footage for the video", "review", "Two options compared. See the purchase proposal waiting for approval.", 2, 1, "Tern", { sprint: 1, upd: -26 }],
     ["t11", P.launch, "Behind-the-scenes post from the team", "someday", "Nice to have after launch.", null, 0, null, {}],
