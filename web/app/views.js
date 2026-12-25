@@ -577,6 +577,15 @@ export async function taskDetail(id, after) {
   const projs = pj.data ?? [];
   const nrows = DEMO || t.status !== "review" ? [] : ((await sb.from("events").select("actor,payload,at").eq("kind", "note").eq("task_id", id).order("id", { ascending: false }).limit(3)).data ?? []);
   let bots = []; if (t.project_id) { const b = await sb.from("bots").select("id,name,display_name,lane_projects,paused"); bots = (b.data ?? []).filter((x) => (x.lane_projects ?? []).includes(t.project_id)); }
+  // A task points at a document with doc:<note-key>, or by naming one of its own project's notes whose key has a dash, underscore or dot (so ordinary words never match).
+  let docKeys = [];
+  if (t.project_id) {
+    const text = `${t.title}\n${t.details ?? ""}`, found = new Set((text.match(/\bdoc:[A-Za-z0-9_.-]{1,100}/g) ?? []).map((k) => k.slice(4)));
+    const kr = await sb.rpc("owner_project_knowledge", { p_id: t.project_id, p_limit: 1 });
+    const low = ` ${text.toLowerCase()} `;
+    for (const n of kr.data?.notes ?? []) if (/[-_.]/.test(n.key) && n.key.length >= 5 && !/recover/i.test(n.key) && new RegExp(`[^a-z0-9_.-]${n.key.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9_-])`).test(low)) found.add(n.key);
+    docKeys = [...found].slice(0, 5);
+  }
   const personal = t.level === "personal", sub = kids.data ?? [], PRI = ["none", "low", "medium", "high"];
   el.innerHTML = `<div class="phead"><h3>Task</h3><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>
     ${t.status === "review" ? `<div class="rvbox"><p class="mut">Waiting for your review</p>${t.done_test ? `<p><span class="mut">Done when:</span> ${esc(t.done_test)}</p>` : ""}${noteHtml(nrows)}<label class="fld">If sending back, what should the bot change? (optional)<textarea data-rvc rows="2"></textarea></label><div class="acts"><button data-rv="send_back">Send back</button><button class="yes" data-rv="approve">Approve</button></div></div>` : ""}
@@ -586,7 +595,7 @@ export async function taskDetail(id, after) {
     <label class="fld">Project <select data-f="project_id"><option value="">None: stays in your Inbox</option>${projs.map((p) => `<option value="${p.id}" ${p.id === t.project_id ? "selected" : ""}>${esc(p.name)}${p.private ? " 🔒" : ""}</option>`).join("")}</select></label>
     <p class="mut pnote">A task in a project can be seen by the bots that work on that project. Without one it stays in your Inbox, which only your chief of staff can see. Private hides it from every bot.</p>
     <label class="fld">Notes <textarea data-f="details" rows="3" placeholder="Notes">${esc(t.details ?? "")}</textarea></label>
-    ${t.project_id ? [...new Set(`${t.title}\n${t.details ?? ""}`.match(/\bdoc:[A-Za-z0-9_.-]{1,100}/g) ?? [])].slice(0, 5).map((k) => `<button class="rowb" data-open-doc="${esc(k.slice(4))}"><b>Open document: ${esc(words(k.slice(4)))}</b></button>`).join("") : ""}
+    ${docKeys.map((k) => `<button class="rowb" data-open-doc="${esc(k)}"><b>Open document: ${esc(words(k))}</b></button>`).join("")}
     <div class="two"><label class="fld">Priority <select data-f="priority">${PRI.map((p, i) => `<option value="${i}" ${i === t.priority ? "selected" : ""}>${p}</option>`).join("")}</select></label></div>
     <div class="fld">Who does it ${seg("who", [["me", "Just me"], ["bot", "A bot"]], t.assigned_to ? "bot" : "me")}
       <select data-assign ${t.assigned_to ? "" : "hidden"}>${bots.map((b) => `<option value="${b.id}" ${b.name === t.assigned_to ? "selected" : ""}>${esc(b.display_name || b.name)}</option>`).join("") || "<option value=''>No bot works on this project</option>"}</select></div>
