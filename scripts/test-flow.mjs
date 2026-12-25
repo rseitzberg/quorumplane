@@ -347,6 +347,14 @@ const PLo = await OLD.change(CLAUDE, "set_plan", { line: "x", project_id: PID },
 check(PLo.isError && PLo.text.includes("observer_read_only"), "17 an observer cannot set a plan");
 
 
+// 17b. project_status: where each project stands, for the chief to read aloud; private projects never show
+sql(`insert into public.projects (name, private) values ('ps Secret Diary', true) on conflict do nothing`);
+const PS = await OLD.read(GROK, "project_status", {});
+check(!PS.isError && typeof PS.data?.say === "string" && PS.data.say.length < 700 && Array.isArray(PS.data.projects) && PS.data.owner_next, "17b the chief reads one status page with a short line to read aloud");
+check(PS.data.projects.every((x) => ["stalled", "waiting_on_owner", "working", "ready", "idle", "empty", "parked"].includes(x.status) && x.why), "17b every project has a status and a plain reason");
+check(!JSON.stringify(PS.data).includes("ps Secret Diary"), "17b a private project is not in it");
+check((await OLD.read(CLAUDE, "project_status", {}, AS)).isError, "17b a project bot cannot read it");
+
 // 18. waking projects: with nothing set up the tick sends nothing, and a stranger calling it learns nothing
 const WT = await fetch(URL.replace(/\/mcp$/, "/mcp/wake-tick"), { method: "POST" });
 const WTj = await WT.json();
