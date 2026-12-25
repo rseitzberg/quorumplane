@@ -5,8 +5,9 @@ name: Off-site backup
 # BACKUP_PASSPHRASE of the personal environment); only the encrypted file is stored. Waits for the owner's approval like any
 # personal run. Does nothing, and says so, until BACKUP_REPO and BACKUP_REPO_TOKEN are saved in the personal environment.
 on:
-  schedule:
-    - cron: '17 9 * * 0'
+  # Weekly schedule is off until BACKUP_REPO and BACKUP_REPO_TOKEN are saved; then remove the # marks.
+  # schedule:
+  #   - cron: '17 9 * * 0'
   workflow_dispatch:
 
 permissions:
