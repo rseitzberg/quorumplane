@@ -171,6 +171,8 @@ jobs:
           API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-key-check.mjs
           supabase db reset
           API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-key-ui.mjs
+          supabase db reset
+          API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-key-address.mjs
           node scripts/test-keytest-page.mjs
 
       - name: Database from before the redesign (classic screens must still work)

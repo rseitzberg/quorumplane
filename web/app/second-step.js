@@ -139,23 +139,38 @@ async function kcCall(route, body) {
   if (!r.ok) throw new Error(KC_WORDS[j.error] ?? "The key check refused: " + (j.error ?? r.status));
   return j;
 }
-async function kcRegister(name) { const o = await kcCall("register-options"); const cred = await createCredential(o.options); return kcCall("register-verify", { challenge_id: o.challenge_id, response: cred, name }); }
-async function kcVerify(only) { const o = await kcCall("verify-options", only ? { only } : {}); const cred = await getCredential(o.options); return kcCall("verify-finish", { challenge_id: o.challenge_id, response: cred }); }
+// Safari lets a page start a key request only straight from a tap (and over NFC it ignores one that comes after a wait),
+// so the one-time challenge is fetched BEFORE the tap and the key call is the first thing the tap does.
+const PRE = {};   // kind ("register" | "verify") -> { k, v, at }: the server keeps one open challenge per kind, so one entry each
+const preKey = (route, body) => route + JSON.stringify(body ?? {});
+async function kcPrepare(route, body) { const v = await kcCall(route + "-options", body); PRE[route] = { k: preKey(route, body), v, at: Date.now() }; return v; }
+const kcFresh = (route, body) => { const e = PRE[route]; return e && e.k === preKey(route, body) && Date.now() - e.at < 80000 ? e.v : null; };
+// keep a prepared challenge alive (they last 2 minutes) for as long as the element is on screen
+function kcKeepReady(el, route, body, onReady) {
+  const go = () => { if (!el.isConnected) return clearInterval(t); kcPrepare(route, body).then(() => onReady?.()).catch((e) => { console.warn("key request not ready:", e?.message); }); };
+  const t = setInterval(go, 60000); go();
+}
+function kcRegisterNow(name, o) { const credP = createCredential(o.options);   // called synchronously inside the tap
+  return credP.then((cred) => kcCall("register-verify", { challenge_id: o.challenge_id, response: cred, name })); }
+function kcVerifyNow(o) { const credP = getCredential(o.options);
+  return credP.then((cred) => kcCall("verify-finish", { challenge_id: o.challenge_id, response: cred })); }
 
 function drawKeyChallenge(el, { url, done }) {
   el.innerHTML = `<div id="signin"><img src="${new URL("icons/icon-192.png", import.meta.url).href}" alt="Quorumplane" width="96" height="96">
     <h2>Second step</h2><p class="mut">Your password was accepted. Now hold your security key to the phone (or touch it) and enter its PIN if asked.</p>
-    <button class="yes" data-kc>Use my security key</button>
+    <button class="yes" data-kc disabled>Getting ready…</button>
     <p class="mut" id="ss_msg" role="status"></p>
     <details><summary>Lost your keys, or the key check is down? Use the emergency key</summary>
       <p class="mut">The emergency key signs you in once, without a key. It is then used up: make a new one in Settings and look over your keys.</p>
       <input id="ss_rk" placeholder="Emergency key" autocomplete="off" autocapitalize="off" spellcheck="false"><button data-rk>Use the emergency key</button></details>
     <p><button data-out>Sign out</button></p></div>`;
   const msg = $("ss_msg");
+  kcKeepReady(el, "verify", undefined, () => { const b = el.querySelector("[data-kc]"); if (b) { b.disabled = false; b.textContent = "Use my security key"; } });
   el.onclick = async (e) => {
     const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
     try {
-      if (d.kc !== undefined) { say(msg, "Touch your key…"); await kcVerify(); done(); }
+      if (d.kc !== undefined) { const o = kcFresh("verify"); if (!o) { say(msg, "Getting ready… tap the button once more in a moment."); kcPrepare("verify").catch(() => {}); return; }
+        say(msg, "Touch your key…"); PRE.verify = null; await kcVerifyNow(o); done(); }
       else if (d.rk !== undefined) {
         const r = await sb.rpc("owner_recovery_use", { p_key: $("ss_rk").value });
         if (r.error) return say(msg, /locked/.test(r.error.message) ? "Too many wrong tries. Wait an hour, or use the way back in from the Supabase dashboard (docs/SECURITY.md)." : /unavailable/.test(r.error.message) ? "There is no usable emergency key." : r.error.message, true);
@@ -166,33 +181,42 @@ function drawKeyChallenge(el, { url, done }) {
   };
 }
 
+// Does the saved key address fit the page we are on? (A key made for another address is refused by the browser.)
+const siteFits = (site) => { const rp = String(site?.rp_id ?? "").trim().toLowerCase(), h = location.hostname.toLowerCase();
+  return !!rp && (h === rp || h.endsWith("." + rp)) && String(site?.origins ?? "").split(",").map((x) => x.trim()).includes(location.origin); };
+const onLocalHost = () => /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+
 async function drawKeySettings(main, { reload, ks }) {
   const box = document.createElement("div"); box.id = "ss_box";
   const h1 = main.querySelector("h1"); if (h1) h1.after(box); else main.prepend(box);
   const keys = ks.keys ?? [], used = keys.filter((k) => k.last_used_at), R = ks.recovery ?? {}, site = ks.site ?? {};
+  const fits = siteFits(site) || onLocalHost(), sugRp = fits ? (site.rp_id ?? "") : location.hostname, sugOr = fits ? (site.origins ?? "") : location.origin;
   const todo = [keys.length < 2 || used.length < keys.length ? `add two keys and use each once (${used.length} of ${Math.max(2, keys.length)} used)` : null, !R.exists ? "make an emergency key" : !R.tested ? "test the emergency key" : null, !ks.verified ? "sign in once with a key (Test button)" : null].filter(Boolean);
   let emergency = ""; try { if (sessionStorage.getItem("qp_emergency") === "1") { emergency = `<p class="warn">The emergency key was just used and is spent. Make a new one below, then look over your keys and remove any you do not recognise.</p>`; sessionStorage.removeItem("qp_emergency"); } } catch { /* ignore */ }
   box.innerHTML = `<h2>Second step (security keys)</h2>${emergency}
     <div class="t"><b>${ks.required ? "Required" : "Not required yet"}</b><div class="mut">${ks.required ? "Signing in takes your password and then a security key. Nothing in the app or the database answers to a password alone." : "Your password alone still opens everything. Add two keys and an emergency key, use each once, then turn it on."}</div>
       ${ks.required ? `<p><button data-off>Turn off</button></p>` : `${keys.length ? `<p class="mut">Tick every key that is yours. A key you do not recognise must be removed first.</p>${keys.map((k) => `<p><label><input type="checkbox" data-own="${esc(k.id)}"> ${esc(k.name || "key")} (added ${esc(String(k.created_at).slice(0, 10))})</label></p>`).join("")}` : ""}<p><button class="yes" data-on disabled>Require password and key</button> ${todo.length ? `<span class="mut">First: ${esc(todo.join(", then "))}.</span>` : ""}</p>`}</div>
-    <div class="t"><b>Security keys</b><div class="mut">Keys work only on this address: ${esc(site.rp_id ?? "?")}. Add at least two and keep one somewhere safe. A key you do not recognise: remove it.</div>
+    ${ks.required ? "" : `<div class="t"><b>Step 1: the address the keys are tied to</b><div class="mut">A security key only works on the web address it was made for. ${fits ? "Yours is saved and matches this page." : `<b>The saved address (${esc(site.rp_id ?? "none")}) does not match this page (${esc(location.hostname)}), so adding a key is switched off until you save the address below.</b>`} The key domain is usually your site's domain (for example example.com); the address is the full web address of this app, as in your browser's address bar.</div>
+      <p><input id="ss_rp" value="${esc(sugRp)}" placeholder="example.com" aria-label="Key domain"> <input id="ss_or" value="${esc(sugOr)}" placeholder="https://app.example.com" aria-label="App address"> <button data-site>Save</button></p></div>`}
+    <div class="t"><b>Step 2: security keys</b><div class="mut">Keys work only on this address: ${esc(site.rp_id ?? "?")}. Add at least two and keep one somewhere safe. A key you do not recognise: remove it.</div>
       ${keys.map((k) => `<p>${esc(k.name || "key")} · added ${esc(String(k.created_at).slice(0, 10))} · ${k.last_used_at ? "used " + esc(String(k.last_used_at).slice(0, 10)) : "not used yet"} <button data-test="${esc(k.credential_id)}">Test</button> <button data-del="${esc(k.id)}">Remove</button></p>`).join("") || `<p class="mut">None yet.</p>`}
-      <p><input id="ss_kname" placeholder="Name for the new key" maxlength="40"> <button data-addkey>Add a security key</button></p></div>
-    ${ks.required ? "" : `<div class="t"><b>Address the keys are tied to</b><div class="mut">Set this before adding keys. The key domain is usually your site's domain (for example example.com), the address is the full web address of this app.</div>
-      <p><input id="ss_rp" value="${esc(site.rp_id ?? "")}" placeholder="example.com"> <input id="ss_or" value="${esc(site.origins ?? "")}" placeholder="https://app.example.com"> <button data-site>Save</button></p></div>`}
+      <p><input id="ss_kname" placeholder="Name for the new key" maxlength="40"> <button data-addkey disabled>Add a security key</button>${fits ? "" : `<span class="mut"> Save the address above first.</span>`}</p></div>
     <div class="t"><b>Emergency key</b><div class="mut">${R.exists ? `${R.tested ? "Tested" : "Not tested"}.` : "None yet."} It is shown once and only a scrambled copy is kept. It signs you in once without a key (if the key check is down or every key is lost), then it is used up.</div>
       <p><button data-mkrk>${R.exists ? "Replace the emergency key" : "Make an emergency key"}</button></p><div id="ss_rkshow"></div>
       ${R.exists ? `<p><input id="ss_rktest" placeholder="Type the key to test it" autocomplete="off" autocapitalize="off" spellcheck="false"> <button data-rktest>Test</button></p>` : ""}</div>
     <p class="mut" id="ss_msg" role="status"></p>`;
   const msg = $("ss_msg");
+  if (fits && !ks.required) kcKeepReady(box, "register", undefined, () => { const b = box.querySelector("[data-addkey]"); if (b) b.disabled = false; });
   const owned = () => [...box.querySelectorAll("[data-own]")];
   const refreshOn = () => { const on = box.querySelector("[data-on]"); if (on) on.disabled = !!todo.length || !owned().length || !owned().every((c) => c.checked); };
   box.onchange = refreshOn;
   box.onclick = async (e) => {
     const b = e.target.closest("button"); if (!b || b.disabled) return; const d = b.dataset;
     try {
-      if (d.addkey !== undefined) { say(msg, "Touch your key…"); await kcRegister($("ss_kname").value.trim() || "Security key"); reload(); }
-      else if (d.test) { say(msg, "Touch the key you want to test…"); await kcVerify(d.test); reload(); }
+      if (d.addkey !== undefined) { const o = kcFresh("register"); if (!o) { say(msg, "Getting ready… tap the button once more in a moment."); kcPrepare("register").catch(() => {}); return; }
+        say(msg, "Touch your key…"); const nm = $("ss_kname").value.trim() || "Security key"; PRE.register = null; await kcRegisterNow(nm, o); reload(); }
+      else if (d.test) { const body = { only: d.test }, o = kcFresh("verify", body); if (!o) { say(msg, "Getting ready…"); await kcPrepare("verify", body); say(msg, "Ready. Tap Test once more, then touch the key."); return; }
+        say(msg, "Touch the key you want to test…"); PRE.verify = null; await kcVerifyNow(o); reload(); }
       else if (d.del) { if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap again to remove"; return; }
         const r = await sb.rpc("owner_key_remove", { p_id: d.del }); if (r.error) return say(msg, /last_key/.test(r.error.message) ? "You cannot remove the last key while the second step is required." : r.error.message, true); reload(); }
       else if (d.site !== undefined) { const r = await sb.rpc("owner_keycheck_set_site", { p_rp: $("ss_rp").value.trim(), p_origins: $("ss_or").value.trim() }); if (r.error) return say(msg, "That address was not accepted.", true); reload(); }
