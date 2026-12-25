@@ -88,6 +88,8 @@ check(sql("select count(*) from public.tasks where title like 'Dry run job for %
 }
 // a second round shows how fast the weekly allowance of an open project is used up (it holds only while the starts limit is on; off by default)
 sql("update public.deployment_settings set value = '1' where key = 'starts_limit_on'");
+// new projects start on Focus (no allowance); the allowance belongs to Light, so set these projects to Light first
+sql(`update public.projects set state = 'open' where id in (${Object.values(pid).map((x) => "'" + x + "'").join(",")})`);
 let capHit = 0;
 for (let round = 2; round <= 7 && !capHit; round++) {
   const r = await Promise.all(as.slice(0, 3).map(async (a) => {

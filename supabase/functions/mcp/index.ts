@@ -513,7 +513,7 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     description: "Chief of staff only. The counts and lists to write the daily brief from: done in 24h, review, blocked, needs owner, pending proposals, sprints, paused and silent bots.",
     schema: { type: "object", properties: {} }, args: () => ({}) },
   { name: "project_status", rpc: "project_status",
-    description: "Chief of staff only. Where every project stands in one read: status (stalled, waiting_on_owner, working, ready, idle, empty, parked) with a plain reason, task counts, top tasks, and what is next for the owner (questions, approvals, join requests, his own tasks due). Use its say line to answer by voice.",
+    description: "Chief of staff only. Where every project stands in one read: status (stalled, waiting_on_owner, working, ready, idle, empty, paused) with a plain reason, task counts, top tasks, and what is next for the owner (questions, approvals, join requests, his own tasks due). Use its say line to answer by voice.",
     schema: { type: "object", properties: {} }, args: () => ({}) },
   { name: "submit_daily_brief", rpc: "submit_daily_brief",
     description: "Chief of staff only. File today's brief for the owner: plain text under 3000 characters, what got done, what is stuck, what needs him. Filing again today replaces it. Sends no notification.",
