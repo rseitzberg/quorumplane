@@ -777,7 +777,7 @@ async function actingBot(conn: string, asName: unknown, asKey?: unknown): Promis
   return { why: m === "bot_paused" ? "bot_paused" : m === "sub_bot_not_allowed" ? "sub_bot_not_allowed" : "unknown_sub_bot" };
 }
 const withAs = (schema: Json): Json => {
-  const props = { ...((schema.properties ?? {}) as Json), as: { type: "string", description: "Sub-bot name (optional)" }, as_key: { type: "string", description: "Project key, only if your instructions give one" } };
+  const props = { ...((schema.properties ?? {}) as Json), as: { type: "string", description: "Sub-bot name (optional)" }, as_key: { type: "string" } };
   return { ...schema, properties: props };
 };
 

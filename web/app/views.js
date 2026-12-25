@@ -549,7 +549,7 @@ async function openBot(el, id, tab0, mode, hasUsage) {
       const r = await sb.rpc("owner_bot_key_make", { p_bot: id });
       if (r.error) return void alert(r.error.message === "owner_only" ? "Only the signed-in owner can do this." : "Could not make a key: " + r.error.message);
       const line = `Project key (secret; never share or repeat it): ${r.data}. Pass it as as_key in every Quorumplane call, together with as.`;
-      el.querySelector("#keyshow").innerHTML = `<div class="t warnbox" id="keybox"><b>Key for ${esc(nm)}. It is shown once.</b><p class="mut">Paste this line into that Claude project's instructions (and into the project's saved start task, if it has one), then tap "I saved it". Until then this project bot is locked and cannot work.</p>
+      el.querySelector("#keyzone").innerHTML = `<div id="keybox"><b>Key for ${esc(nm)}. It is shown once.</b><p class="mut">Paste this line into that Claude project's instructions (and into the project's saved start task, if it has one), then tap "I saved it". Until then this project bot is locked and cannot work.</p>
         <p><code id="keyline" style="word-break:break-all">${esc(line)}</code></p><div class="acts"><button id="keycopy">Copy the line</button> <button class="yes" id="keydone">I saved it</button></div><p class="mut" id="keymsg"></p></div>`;
       el.querySelector("#keycopy").onclick = async () => { try { await navigator.clipboard.writeText(line); el.querySelector("#keymsg").textContent = "Copied."; } catch { el.querySelector("#keymsg").textContent = "Press and hold the text to copy it."; } };
       el.querySelector("#keydone").onclick = () => paint();   // the key is gone from the screen for good
