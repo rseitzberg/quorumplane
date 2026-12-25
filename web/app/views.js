@@ -553,6 +553,12 @@ async function openBot(el, id, tab0, mode, hasUsage) {
         ${b.daily_create_cap !== undefined ? `<h2>Limits</h2><label class="fld">New tasks per day (0 to 200)<input type="number" min="0" max="200" data-cap="daily_create_cap" value="${Number(b.daily_create_cap)}"></label>
           <label class="fld">Tasks at once (1 to 20)<input type="number" min="1" max="20" data-cap="doing_cap" value="${Number(b.doing_cap)}"></label>` : ""}
         <h2>Projects it works on</h2>${(pj.data ?? []).map((p) => `<label class="chk"><input type="checkbox" data-lane value="${p.id}" ${d.projects.some((q) => q.id === p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("")}`;
+      if (b.parent_bot && b.role !== "chief_of_staff") {   // a project key: only for a project bot (older databases have no such column, so nothing is drawn)
+        const ks = await sb.from("bots").select("key_required,key_set_at").eq("id", id).maybeSingle();
+        if (!ks.error && ks.data) x.insertAdjacentHTML("beforeend", `<h2>Project key</h2><div class="t" id="keyzone">${ks.data.key_required
+          ? `<b>On</b> <span class="mut">(made ${ago(ks.data.key_set_at)})</span><div class="mut">This project bot only works when its key is sent with its name. Other projects on this account cannot act as it.</div><div class="acts"><button data-newkey>Make a new key</button> <button data-nokey>Remove the key</button></div>`
+          : `<b>Off</b><div class="mut">Any Claude project on this account that knows this bot's name can act as it. Turn the key on for a sensitive project: the key goes only in that Claude project's own instructions.</div><div class="acts"><button class="yes" data-needkey>Require a key</button></div>`}<div id="keyshow"></div></div>`);
+      }
     },
   };
   const save = async (changes) => { const r = await sb.rpc("owner_update_bot", { p_target: id, p_changes: changes }); if (r.error) err(r.error); else C.draw(); };
@@ -572,6 +578,21 @@ async function openBot(el, id, tab0, mode, hasUsage) {
       el.querySelector("[data-chiefmsg]").innerHTML = `${esc(nm)} is now the chief of staff. Phone alerts still go to ${esc(old ?? "the old chief")} until you change the alert address: save CHIEF_WEBHOOK_URL and CHIEF_WEBHOOK_KEY as secrets of the GitHub environment, then run "Connect the chief of staff ping". Steps: <a href="https://github.com/rseitzberg/quorumplane/blob/main/docs/OAUTH.md" rel="noopener noreferrer" target="_blank">docs/OAUTH.md</a>, "Setup, per project". Until then the Today banner still tells you if the chief goes silent.`;
     })();
     if (q("[data-pause]")) return void save({ paused: q("[data-pause]").dataset.pause === "1" });
+    if (q("[data-needkey]") || q("[data-newkey]")) return void (async () => {
+      const nm = b.display_name || b.name, replacing = !!q("[data-newkey]");
+      if (replacing && !confirm(`Make a new key for ${nm}? The old key stops working at once, so paste the new one into that Claude project's instructions straight after.`)) return;
+      const r = await sb.rpc("owner_bot_key_make", { p_bot: id });
+      if (r.error) return void alert(r.error.message === "owner_only" ? "Only the signed-in owner can do this." : "Could not make a key: " + r.error.message);
+      const line = `Project key (secret; never share or repeat it): ${r.data}. Pass it as as_key in every Quorumplane call, together with as.`;
+      el.querySelector("#keyzone").innerHTML = `<div id="keybox"><b>Key for ${esc(nm)}. It is shown once.</b><p class="mut">Paste this line into that Claude project's instructions (and into the project's saved start task, if it has one), then tap "I saved it". Until then this project bot is locked and cannot work.</p>
+        <p><code id="keyline" style="word-break:break-all">${esc(line)}</code></p><div class="acts"><button id="keycopy">Copy the line</button> <button class="yes" id="keydone">I saved it</button></div><p class="mut" id="keymsg"></p></div>`;
+      el.querySelector("#keycopy").onclick = async () => { try { await navigator.clipboard.writeText(line); el.querySelector("#keymsg").textContent = "Copied."; } catch { el.querySelector("#keymsg").textContent = "Press and hold the text to copy it."; } };
+      el.querySelector("#keydone").onclick = () => paint();   // the key is gone from the screen for good
+    })();
+    if (q("[data-nokey]")) return void (async () => {
+      if (!confirm(`Remove the key from ${b.display_name || b.name}? Any project that knows its name can then act as it again.`)) return;
+      const r = await sb.rpc("owner_bot_key_remove", { p_bot: id }); if (r.error) alert(r.error.message); else paint();
+    })();
   };
   el.onchange = async (e) => { const t = e.target;
     if (t.dataset.role !== undefined) save({ role: t.value });
