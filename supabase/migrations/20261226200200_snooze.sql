@@ -67,3 +67,18 @@ begin
 end $$;
 revoke all on function public.snooze_due(integer) from public, anon, authenticated;
 grant execute on function public.snooze_due(integer) to service_role;
+
+-- A snoozed task is not "due" in the owner's standup or in the chief's project_status (Grok reads that every morning), until its
+-- snooze ends. Both functions are patched in place (checked first), so nothing else in them changes.
+do $$
+declare src text;
+begin
+  src := pg_get_functiondef('public.project_status(uuid)'::regprocedure);
+  if position('and x.due <= current_date + 1 order by x.due limit 6' in src) = 0 then raise exception 'project_status text not as expected'; end if;
+  execute replace(src, 'and x.due <= current_date + 1 order by x.due limit 6',
+                       'and x.due <= current_date + 1 and (x.snoozed_until is null or x.snoozed_until <= now()) order by x.due limit 6');
+  src := pg_get_functiondef('public.owner_standup(timestamptz)'::regprocedure);
+  if position('x.due <= current_date order by x.due limit 5' in src) = 0 then raise exception 'owner_standup text not as expected'; end if;
+  execute replace(src, 'x.due <= current_date order by x.due limit 5',
+                       'x.due <= current_date and (x.snoozed_until is null or x.snoozed_until <= now()) order by x.due limit 5');
+end $$;
