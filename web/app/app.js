@@ -440,7 +440,7 @@ async function sheetAct(btn) {
   if (kind.startsWith("rc-")) {
     const ap = kind === "rc-yes", body = document.getElementById("sh_rb")?.value;
     const r0 = await sb.rpc("owner_decide_rule", { p_id: id, p_decision: ap ? "approve" : "reject", p_body: ap ? body : null });
-    if (r0.error) return void alert(r0.error.message === "already_decided" ? "Already decided." : r0.error.message === "note_size" ? "The text must be 1 to 4000 characters." : r0.error.message);
+    if (r0.error) return void alert(r0.error.message === "already_decided" ? "Already decided." : r0.error.message === "note_size" ? "The text must be 1 to 12000 characters." : r0.error.message === "rules_too_long" ? "With this change the rules would be longer than the 12000 characters allowed. Shorten the text here (or another rule), then approve again." : r0.error.message);
     closeSheet(); return void draw();
   }
   if (kind === "e-yes") { const e = await sb.rpc("owner_set_entry_trust", { p_id: id, p_trust: "approved" }); if (e.error) return void alert(e.error.message); closeSheet(); return void draw(); }
@@ -774,7 +774,7 @@ async function drawView() {
       <details class="t"><summary><b>Add a project brief</b></summary><p class="mut">For a project that has none yet. Its project bot is served this at the start of every session.</p>
         <p><select id="nbp">${(pj4.data ?? []).filter((p) => !withBrief.has(p.id)).map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select></p>
         <p><textarea id="nbb" rows="8" style="width:100%" placeholder="Purpose, scope, project rules, links"></textarea></p><button id="nbs">Save brief</button> <span class="mut" id="nbm"></span></details>`;
-    const why = { project_not_found: "That project no longer exists.", note_size: "The text must be 1 to 4000 characters.", already_decided: "Already decided." };
+    const why = { project_not_found: "That project no longer exists.", note_size: "The text must be 1 to 12000 characters.", rules_too_long: "With this change the rules would be longer than the 12000 characters allowed. Shorten the text here (or another rule), then approve again.", proposal_out_of_date: "The rules changed after this was proposed. Reject it and ask the bot to propose again.", already_decided: "Already decided." };
     main.onclick = async (e) => {
       const d = e.target.dataset ?? {};
       const go = async (fn, args) => { const { error } = await sb.rpc(fn, args); if (error) alert(why[error.message] ?? error.message); else draw(); };
