@@ -32,7 +32,7 @@ select is((select pending_since is not null from public.bot_wake where bot_id = 
 set local role service_role;
 select is(jsonb_array_length(public.wake_claim()), 0, 'nothing is due inside the grouping window');
 reset role;
-update public.deployment_settings set value = '0' where key = 'wake_group_seconds';
+update public.deployment_settings set value = '0' where key in ('wake_delay_seconds', 'wake_gap_seconds');
 set local role service_role;
 select is(public.wake_claim()->0->>'waiting', '2', 'two assignments become one wake for 2 waiting tasks');
 select is(public.wake_claim()->0->>'url', null, 'a second call finds nothing queued');

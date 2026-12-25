@@ -238,7 +238,7 @@ function demoRpc(D, fn, a) {
     case "owner_get_template": return LISTS_DEMO.template(a.p_id);
     case "owner_get_list": return LISTS_DEMO.list(a.p_id);
     case "owner_wake_limits": return ok({ global_daily_cap: 24, group_seconds: 600, starts_limited: false, writes_limited: false });
-    case "owner_wake_overview": return ok({ starts_limited: false, total_cap: 200, total_setting: 24, total_24h: 5, light_starts: 2,
+    case "owner_wake_overview": return ok({ wait_before: 60, wait_between: 600, starts_limited: false, total_cap: 200, total_setting: 24, total_24h: 5, light_starts: 2,
       projects: D.projects.filter((p) => p.state !== "closed").map((p) => ({ id: p.id, name: p.name, state: p.state, private: false, pace_set: null, pace: p.state === "focus" ? "focus" : p.state === "open" ? "light" : "off",
         bots: botsOf(p.id).filter((b) => !["chief_of_staff", "observer"].includes(b.role)).map((b) => ({ id: b.id, name: b.name, display_name: b.name, configured: b.id === "b-quill", enabled: true, wakes_24h: b.id === "b-quill" ? 2 : 0,
           state: b.id === "b-quill" ? "grouping" : "nothing_waiting", due_at: at(0.02) })) })) });
@@ -248,7 +248,7 @@ function demoRpc(D, fn, a) {
         reads: 40 - i * 5, calls: 60 - i * 7, bytes: 90000 - i * 9000, starts: b.id === "b-quill" ? 2 : 0, tasks: i, entries: 2 + i, requests: i % 2, own_routine: b.role === "chief_of_staff", wake_configured: b.id === "b-quill",
         cap: { tasks: 500, entries: 500, requests: 500, starts: 75 }, would_be: { tasks: 10, entries: 20, requests: 10, starts: 2 }, days: [55, 48, 61, 50, 58, 44, 60 - i * 7] })) });
     case "owner_limit_alerts": return ok([]);
-    case "owner_set_project_wake_pace": case "owner_set_project_level": case "owner_close_project": case "owner_reopen_project": case "owner_set_limit_switch": case "owner_set_light_starts": case "owner_ack_limit_alert": case "owner_set_bot_limits": return ok({ ok: true });
+    case "owner_set_project_wake_pace": case "owner_set_start_waits": case "owner_set_project_level": case "owner_close_project": case "owner_reopen_project": case "owner_set_limit_switch": case "owner_set_light_starts": case "owner_ack_limit_alert": case "owner_set_bot_limits": return ok({ ok: true });
     case "owner_set_wake_limits": return ok({ ok: true });
     case "owner_set_daily_limits": return ok({ saved: true });
     case "owner_wake_status": return ok(a.p_bot === "b-quill" ? { configured: true, enabled: true, daily_cap: 75, pace: "focus", queued: false, last_wake_at: at(-3), last_status: 200, empty_in_a_row: 0, wakes_24h: 1, state: { state: "nothing_waiting" } } : { configured: false });

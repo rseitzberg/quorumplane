@@ -15,7 +15,7 @@ select is(public.owner_wake_status('cccccccc-0000-4000-8000-0000000000c1')->'sta
 reset role;
 insert into public.tasks (title, project_id, status, level, assigned_to, done_test) values ('ws t1', 'dddddddd-0000-4000-8000-0000000000c1', 'next', 'project', 'ws-bot', 'x');
 select is(public._wake_state('cccccccc-0000-4000-8000-0000000000c1')->>'state', 'grouping', 'a new assignment waits out the grouping window');
-select is((public._wake_state('cccccccc-0000-4000-8000-0000000000c1')->>'due_at')::timestamptz > now() + interval '9 minutes', true, 'and says when it goes');
+select is((public._wake_state('cccccccc-0000-4000-8000-0000000000c1')->>'due_at')::timestamptz > now() + interval '50 seconds', true, 'and says when it goes (the 1 minute wait before starting)');
 update public.bot_wake set pending_since = now() - interval '11 minutes' where bot_id = 'cccccccc-0000-4000-8000-0000000000c1';
 select is(public._wake_state('cccccccc-0000-4000-8000-0000000000c1')->>'state', 'due', 'after the window it is due');
 update public.bot_wake set pending_since = null where bot_id = 'cccccccc-0000-4000-8000-0000000000c1';

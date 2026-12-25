@@ -321,6 +321,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
     await p.goto(BASE + `#bots/${bot.id}/full/connections`); await p.reload(); await p.waitForTimeout(1500);
     const hasWake = (await p.locator("[data-wurl]").count()) > 0;
     if (hasWake) {
+      check(pre + "the wake steps offer one chat message to paste, with the routines address", (await p.locator("[data-wcopy]").first().innerText()).includes("chat message") && (await p.locator("body").innerText()).includes("claude.ai/code/routines"));
       check(pre + "Save stays off until the address and token are typed", await p.locator("[data-wsave]").first().isDisabled());
       await p.fill("[data-wurl]", "https://example.com/nope"); await p.fill("[data-wtok]", "short"); await p.tap("[data-wsave]"); await p.waitForTimeout(700);
       check(pre + "a wrong address is refused in plain words", (await p.locator("[data-wmsg]").innerText()).includes("Fire URL"), await p.locator("[data-wmsg]").innerText());
@@ -530,8 +531,7 @@ for (const [file, host, name] of [["consent.html", "tjyhrwoqlwvnmgggckqd.supabas
   await page.goto(BASE.replace("/app/index.html", "/demo/index.html#settings")); await page.waitForTimeout(1500);
   let st = (await page.locator("main").innerText()).toLowerCase();
   check("Settings says how often is one setting on each project, with the totals, and no per-project list", st.includes("starting your bots") && st.includes("one setting on each project") && (await page.locator("[data-proj]").count()) === 0 && /\d+ in focus, \d+ in light, \d+ paused/.test(st), st.slice(0, 300));
-  check("Settings shows what every bot did in the last 24 hours, counts only", st.includes("what your bots did in the last 24 hours") && st.includes("check-ins") && st.includes("knowledge entries"), st.slice(0, 300));
-  check("a bot with its own routine says it starts on its own", st.includes("starts on its own"), st.slice(0, 300));
+  check("Settings no longer carries the last-24-hours box (the Bots page has it) and shows the two waits", !st.includes("what your bots did in the last 24 hours") && st.includes("wait before starting") && st.includes("wait between starts") && (await page.locator("[data-wsel=before]").count()) === 1, st.slice(0, 300));
   check("the limits are tucked under Advanced, folded", !st.includes("31 of 40") && (await page.locator("details#adv").count()) === 1 && !(await page.locator("details#adv").getAttribute("open") !== null));
   await page.tap("#adv > summary"); await page.waitForTimeout(300);
   st = (await page.locator("main").innerText()).toLowerCase();
@@ -544,7 +544,11 @@ for (const [file, host, name] of [["consent.html", "tjyhrwoqlwvnmgggckqd.supabas
   await ctx.close(); }
 if (!OLD_DB) { const p = await open(devices["iPhone 13"], "#settings"); await p.waitForTimeout(800);   // signed in: starting, usage and the limits read and save through the real functions
   const tx0 = (await p.locator("main").innerText()).toLowerCase();
-  check("signed-in Settings shows how often projects start, usage and Advanced", tx0.includes("starting your bots") && tx0.includes("what your bots did in the last 24 hours") && (await p.locator("details#adv").count()) === 1, p.errors.join() + tx0.slice(0, 200));
+  check("signed-in Settings shows how often projects start, the waits and Advanced", tx0.includes("starting your bots") && tx0.includes("when a bot is started") && !tx0.includes("what your bots did in the last 24 hours") && (await p.locator("details#adv").count()) === 1, p.errors.join() + tx0.slice(0, 200));
+  await p.selectOption("[data-wsel=before]", "0"); await p.waitForTimeout(700); await p.selectOption("[data-wsel=between]", "1800"); await p.waitForTimeout(900);
+  { const kv = Object.fromEntries((await db("deployment_settings", "key=in.(wake_delay_seconds,wake_gap_seconds)")).map((r) => [r.key, r.value]));
+    check("choosing Right away and 30 minutes saves both waits", kv.wake_delay_seconds === "0" && kv.wake_gap_seconds === "1800", JSON.stringify(kv)); }
+  await p.selectOption("[data-wsel=before]", "60"); await p.waitForTimeout(700); await p.selectOption("[data-wsel=between]", "600"); await p.waitForTimeout(700);
   const [pj0] = await db("projects", "order=name&limit=1");
   await p.goto(BASE + `#projects/${pj0.id}/full`); await p.reload(); await p.waitForTimeout(1500);
   await shot(p, "project-pace");

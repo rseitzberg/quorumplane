@@ -23,7 +23,7 @@ sql(`create table if not exists public._team_paused as select id from public.bot
   ('tm-b1-${R}','claude','worker',array['${P[0]}'::uuid],encode(extensions.digest('tm-tok-1','sha256'),'hex')),
   ('tm-b2-${R}','claude','worker',array['${P[1]}'::uuid],encode(extensions.digest('tm-tok-2','sha256'),'hex')),
   ('tm-b3-${R}','claude','worker',array['${P[2]}'::uuid],encode(extensions.digest('tm-tok-3','sha256'),'hex'));
- update public.deployment_settings set value = '0' where key = 'wake_group_seconds'; update public.deployment_settings set value = '100' where key = 'wake_global_daily_cap';`);
+ update public.deployment_settings set value = '0' where key in ('wake_delay_seconds', 'wake_gap_seconds'); update public.deployment_settings set value = '100' where key = 'wake_global_daily_cap';`);
 const CH = "tm-tok-c", T = ["tm-tok-1", "tm-tok-2", "tm-tok-3"], N = [1, 2, 3].map((i) => `tm-b${i}-${R}`);
 const botId = (n) => sql(`select id from public.bots where name = '${n}'`);
 const owner = (stmt) => sql(`begin; set local role authenticated; select set_config('request.jwt.claims','{"sub":"${OWN}","role":"authenticated"}',true); ${stmt}; commit;`);
