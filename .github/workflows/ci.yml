@@ -88,6 +88,9 @@ jobs:
       - name: App feedback from the chief to this project's bot (grouped wake, claim, hand in, sign-off)
         run: node scripts/test-feedback.mjs
 
+      - name: Security alert route (owner-only question goes straight to the owner, not the chief's queue)
+        run: node scripts/test-security-alert.mjs
+
       - name: Hostile worker against the chief's answers, pings, briefs and the logged-out role
         run: node scripts/test-attacker-chief.mjs
 
