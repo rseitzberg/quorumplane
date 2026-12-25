@@ -30,7 +30,7 @@ const idOf = (n) => sql(`select id from public.bots where name = '${n}'`);
 
 // before any lock: as works as it always did
 check(!(await call(CONN, "my_brief", { as: A })).err, "an unlocked project bot works with `as` and no key");
-check(!(await call(CONN, "my_brief", { as: A, as_key: "whatever" })).err, "a key sent to an unlocked project bot is ignored");
+check((await call(CONN, "my_brief", { as: A, as_key: "whatever" })).err, "a wrong key sent to an unlocked project bot is refused (and counted), never ignored");
 const refusedUnknown = await call(CONN, "my_brief", { as: "no-such-bot" });
 check(refusedUnknown.err, "a name that does not exist is refused");
 

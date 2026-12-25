@@ -56,13 +56,34 @@ $$;
 create function public._locked_lane(b public.bots, p_project uuid) returns boolean
 language sql stable security definer set search_path = '' as $$ select public._has_access(b, p_project) $$;
 
+-- ---- proof: a call that shows a valid key (or a run pass) is let into the private projects it was granted; a call without one works as before but sees nothing private ----
+alter table public.bots add column proof_id uuid;
+create unique index bots_proof_id on public.bots (proof_id) where proof_id is not null;
+create table public.bot_passes (hash text primary key, bot_id uuid not null references public.bots (id) on delete cascade, expires_at timestamptz not null);
+alter table public.bot_passes enable row level security;
+revoke all on public.bot_passes from public, anon, authenticated;
+-- _bot also takes a proof alias: the rules server passes it only after checking a key or pass. The row comes back marked as proven for this call only.
+do $do$
+declare def text; new text;
+begin
+  def := pg_get_functiondef('public._bot(uuid)'::regprocedure);
+  new := replace(def, 'select * into b from public.bots where id = p_bot;', 'select * into b from public.bots where id = p_bot;
+  if not found then
+    select * into b from public.bots where proof_id = p_bot;
+    if found then b.key_required := true; end if;   -- proven for this call (not saved)
+  end if;');
+  if new = def then raise exception 'bot_patch_nothing_changed'; end if;
+  execute new;
+end $do$;
+
 create function public._mint_bot_key(p_bot uuid) returns text
 language plpgsql security definer set search_path = '' as $$
 declare k text; salt text;
 begin
   k := 'qpk-' || encode(extensions.gen_random_bytes(16), 'hex');
   salt := encode(extensions.gen_random_bytes(16), 'hex');
-  update public.bots set key_required = true, key_salt = salt, key_hash = public._key_hash(salt, k), key_set_at = now() where id = p_bot;
+  -- the key proves who is calling for private projects; it does NOT lock the bot's ordinary work (an owner who wants that uses 'Require a key')
+  update public.bots set key_salt = salt, key_hash = public._key_hash(salt, k), key_set_at = now(), proof_id = gen_random_uuid() where id = p_bot;
   insert into public.security_events (kind) values ('project_key_made');
   return k;
 end $$;
@@ -80,8 +101,6 @@ language plpgsql security definer set search_path = '' as $$
 begin
   insert into public.project_access (project_id, bot_id) values (p_project, p_bot) on conflict do nothing;
   update public.bots set lane_projects = case when p_project = any (lane_projects) then lane_projects else lane_projects || p_project end where id = p_bot;
-  -- a project bot on a shared connection is locked from now on, even before it has a key: nobody can reach it until one is made
-  update public.bots set key_required = true where id = p_bot and parent_bot is not null and not key_required;
 end $$;
 revoke all on function public._mint_bot_key(uuid), public._may_hold_access(uuid), public._grant_access(uuid, uuid) from public, anon, authenticated;
 
@@ -380,7 +399,7 @@ do $do$
 declare def text; new text;
 begin
   def := pg_get_functiondef('public._wake_waiting(public.bots, timestamptz)'::regprocedure);
-  new := replace(def, '(p.private or p.state in (''parked'', ''closed''))', '((p.private and not public._has_access(p_bot, p.id)) or p.state in (''parked'', ''closed''))');
+  new := replace(def, '(p.private or p.state in (''parked'', ''closed''))', '((p.private and not exists (select 1 from public.project_access pa where pa.project_id = p.id and pa.bot_id = p_bot.id and not p.never_share)) or p.state in (''parked'', ''closed''))');
   if new = def then raise exception 'wake_waiting_patch_nothing_changed'; end if;
   execute new;
   select pg_get_functiondef(p.oid) into def from pg_proc p where p.proname = '_tasks_wake' and p.pronamespace = 'public'::regnamespace;
@@ -399,3 +418,58 @@ begin
   if new = def or new not like '%url_hash = h%' or new not like '%wake_address_in_use%' then raise exception 'set_wake_patch_failed'; end if;
   execute new;
 end $do$;
+
+-- ---- who a call is: the key (or a run pass) is checked here. A bot that is not locked works without one, sees nothing private; a wrong key is refused and counted ----
+create or replace function public.sub_bot_for_key(p_conn uuid, p_name text, p_key text) returns uuid
+language plpgsql security definer set search_path = '' as $$
+declare c public.bots; s public.bots; ok boolean; n integer; has_key boolean := p_key is not null and p_key <> '';
+begin
+  select * into c from public.bots where id = p_conn;
+  if not found or c.parent_bot is not null or c.role = 'chief_of_staff' then raise exception 'sub_bot_not_allowed'; end if;
+  if c.paused then raise exception 'bot_paused'; end if;
+  select * into s from public.bots where parent_bot = p_conn and name = btrim(coalesce(p_name, ''));
+  if not found then perform public._key_hash('x', p_key); raise exception 'unknown_sub_bot'; end if;   -- same work, so timing says nothing
+  if not s.key_required and not has_key then return s.id; end if;
+  ok := has_key and ((s.key_hash is not null and length(public._key_norm(p_key)) between 20 and 80 and public._key_hash(s.key_salt, p_key) = s.key_hash)
+        or exists (select 1 from public.bot_passes bp where bp.bot_id = s.id and bp.hash = encode(extensions.digest(p_key, 'sha256'), 'hex') and bp.expires_at > now()));
+  if ok then
+    if s.key_required then return s.id; end if;
+    if s.proof_id is null then update public.bots set proof_id = gen_random_uuid() where id = s.id returning proof_id into s.proof_id; end if;
+    return s.proof_id;
+  end if;
+  if not exists (select 1 from public.bot_key_misses where bot = s.id and at > now() - interval '1 minute') then
+    insert into public.bot_key_misses (bot) values (s.id);
+    delete from public.bot_key_misses where at < now() - interval '1 day';
+    select count(*) into n from public.bot_key_misses where bot = s.id and at > now() - interval '15 minutes';
+    if n >= 3 and not exists (select 1 from public.security_events where kind = 'project_key_misses' and at > now() - interval '15 minutes') then
+      insert into public.security_events (kind) values ('project_key_misses');
+    end if;
+  end if;
+  return null;
+end $$;
+revoke all on function public.sub_bot_for_key(uuid, text, text) from public, anon, authenticated;
+grant execute on function public.sub_bot_for_key(uuid, text, text) to service_role;
+
+-- a fresh pass for one automatic start (service role): only for a project bot that holds a grant. It proves the bot for this run's session
+-- and dies on its own; the saved start task never holds a key. Only its hash is kept.
+create function public.wake_pass(p_bot uuid) returns text
+language plpgsql security definer set search_path = '' as $$
+declare b public.bots; pass text;
+begin
+  select * into b from public.bots where id = p_bot;
+  if not found or b.parent_bot is null or not exists (select 1 from public.project_access where bot_id = p_bot) then return null; end if;
+  delete from public.bot_passes where expires_at < now();
+  if (select count(*) from public.bot_passes where bot_id = p_bot) >= 5 then return null; end if;
+  pass := 'qps-' || encode(extensions.gen_random_bytes(16), 'hex');
+  insert into public.bot_passes (hash, bot_id, expires_at) values (encode(extensions.digest(pass, 'sha256'), 'hex'), p_bot, now() + interval '6 hours');
+  return pass;
+end $$;
+revoke all on function public.wake_pass(uuid) from public, anon, authenticated;
+grant execute on function public.wake_pass(uuid) to service_role;
+
+create function public.bot_real_id(p_ref uuid) returns uuid
+language sql stable security definer set search_path = '' as $$
+  select id from public.bots where id = p_ref or proof_id = p_ref limit 1
+$$;
+revoke all on function public.bot_real_id(uuid) from public, anon, authenticated;
+grant execute on function public.bot_real_id(uuid) to service_role;

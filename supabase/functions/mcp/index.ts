@@ -151,6 +151,15 @@ const WAKE_URL_RE = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/
 const WAKE_TEST_ORIGIN = Deno.env.get("WAKE_TEST_ORIGIN") ?? "";
 const wakeUrlOk = (u: string) => WAKE_URL_RE.test(u) || (!!WAKE_TEST_ORIGIN && u.startsWith(WAKE_TEST_ORIGIN + "/") && /\/fire$/.test(u));
 const WAKE_TEXT = "There is waiting work in Quorumplane.";
+// Every automatic start of a project bot that holds a private-project grant carries a fresh session pass: it proves the bot for this run
+// only (6 hours, then dead), so the saved start task never holds a key. The text goes only to that bot's own start address and is never logged.
+async function wakeTextFor(botId: string): Promise<string> {
+  try {
+    const r = await rpc("wake_pass", { p_bot: botId });
+    if (r.ok && typeof r.data === "string") return `${WAKE_TEXT} Session pass for your private projects (valid for this run only): ${r.data}. Pass it as as_key in every Quorumplane call you make with as; never repeat it in a task, note or message, and never save it.`;
+  } catch { /* an ordinary start without a pass */ }
+  return WAKE_TEXT;
+}
 async function wakeTick(): Promise<Response> {
   let sent = 0;
   try {
@@ -166,7 +175,7 @@ async function wakeTick(): Promise<Response> {
             method: "POST", signal: AbortSignal.timeout(15000),
             headers: { Authorization: `Bearer ${String(w.token)}`, "anthropic-beta": "experimental-cc-routine-2026-04-01",
                        "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
-            body: JSON.stringify({ text: `${WAKE_TEXT} The owner approved your access request. Your access code is ${String(w.code)}. Use it only if you asked for access: call collect_project_key with it (do not pass `as`), and never repeat it anywhere.` }),
+            body: JSON.stringify({ text: `${WAKE_TEXT} The owner approved your access request. Your access code is ${String(w.code)}. Use it only if you asked for access: call collect_project_key with it (do not pass `as`), save the new key in this project's own memory (never in a task, note or message), and never repeat the code.` }),
           });
           ok = r.ok; await r.body?.cancel();
         } catch { /* recorded below */ }
@@ -183,7 +192,7 @@ async function wakeTick(): Promise<Response> {
             method: "POST", signal: AbortSignal.timeout(15000),
             headers: { Authorization: `Bearer ${String(w.token)}`, "anthropic-beta": "experimental-cc-routine-2026-04-01",
                        "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
-            body: JSON.stringify({ text: WAKE_TEXT }),
+            body: JSON.stringify({ text: await wakeTextFor(String(w.bot_id)) }),
           });
           status = r.status; ok = r.ok; await r.body?.cancel();
         } catch { /* recorded below as a failed fire */ }
@@ -720,14 +729,14 @@ async function withDisplayNames(data: unknown): Promise<unknown> {
   return out;
 }
 
-async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, bot: string): Promise<unknown> {
+async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, bot: string, proof?: string): Promise<unknown> {
   // A bot with an old tool list has no "kind" field: it may also start the question with "INFORMATION:" or "PERMISSION:"
   // (the rules say so). The prefix is read here and removed; anything unclear stays undeclared, which goes to the owner.
   if ((tool.name === "flag_needs_human" || tool.name === "ask_owner") && typeof args.question === "string") {
     const m = /^\s*(information|permission)\s*[:\-]\s*/i.exec(args.question);
     if (m) { if (args.kind === undefined) args = { ...args, kind: m[1].toLowerCase() }; args = { ...args, question: args.question.slice(m[0].length) }; }
   }
-  const out = await rpc(tool.rpc, { p_bot: bot, ...tool.args(args) });
+  const out = await rpc(tool.rpc, { p_bot: proof ?? bot, ...tool.args(args) });
   if (!out.ok) {
     const e = out.data as { message?: string };
     const code = e?.message ?? "error";
@@ -800,13 +809,17 @@ async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, b
 // A connection may act as one of its own sub-bots by naming it in `as`. The database accepts the name only when
 // that sub-bot's parent is this very connection; everything else (another connection's bot, the chief of staff,
 // a name that does not exist) gets the same refusal. No `as` means the connection acts as itself.
-async function actingBot(conn: string, asName: unknown, asKey?: unknown): Promise<{ bot: string } | { why: string }> {
+async function actingBot(conn: string, asName: unknown, asKey?: unknown): Promise<{ bot: string; proof?: string } | { why: string }> {
   if (asName === undefined || asName === null) return { bot: conn };
   if (typeof asName !== "string" || !asName.trim() || asName.length > 60) return { why: "unknown_sub_bot" };
   // the project key (optional unless the owner locked that project bot) goes only to the database check, never anywhere else
   const key = typeof asKey === "string" && asKey.length <= 100 ? asKey : null;
   const r = await rpc("sub_bot_for_key", { p_conn: conn, p_name: asName, p_key: key });
-  if (r.ok && typeof r.data === "string") return { bot: r.data };
+  if (r.ok && typeof r.data === "string") {
+    // a valid key (or run pass) on a bot that is not locked comes back as a proof alias: only the database check below uses it
+    const real = key === null ? { ok: false, data: null } : await rpc("bot_real_id", { p_ref: r.data });
+    return real.ok && typeof real.data === "string" && real.data !== r.data ? { bot: real.data, proof: r.data } : { bot: r.data };
+  }
   const m = (r.data as { message?: string })?.message;
   return { why: m === "bot_paused" ? "bot_paused" : m === "sub_bot_not_allowed" ? "sub_bot_not_allowed" : "unknown_sub_bot" };
 }
@@ -868,7 +881,7 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
       delete args.as_key; delete innerArgs.as_key;
       if ("why" in acting) return refused(id, acting.why);
       const conn = bot;
-      bot = acting.bot;
+      bot = acting.bot; const proof = "proof" in acting ? acting.proof : undefined;
       const bytesIn = JSON.stringify(p.arguments ?? {}).length;
       // Observer: a read-only role, normally a project bot under a shared connection (`as`) or a connection of its own. Either the
       // connection or the bot acting as a project bot being an observer limits the call to the read tools above; change_action never
@@ -902,13 +915,13 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
         if (mode(tool.name) !== want) return refused(id, want === "read" ? "use_change_action" : "use_read_action");
         const inner = args.arguments;
         if (inner !== undefined && (typeof inner !== "object" || inner === null || Array.isArray(inner))) return refused(id, "arguments_must_be_an_object");
-        const res = await callTool(id, tool, (inner ?? {}) as Json, bot);
+        const res = await callTool(id, tool, (inner ?? {}) as Json, bot, proof);
         if (!observerCall) await usageRecord(bot, tool.name, (inner ?? {}) as Json, res, bytesIn);
         return res;
       }
       const tool = tools.find((t) => t.name === p.name);
       if (!tool) return fail(id, -32602, "unknown tool");
-      const res = await callTool(id, tool, args, bot);
+      const res = await callTool(id, tool, args, bot, proof);
       if (!observerCall) await usageRecord(bot, tool.name, args, res, bytesIn);
       return res;
     }

@@ -49,7 +49,8 @@ check(sql(`select count(*) from public.access_requests where code_hash = '${code
 const log = sql(`select string_agg(coalesce(to_json(l)::text, ''), ' ') from public.wake_log l`);
 check(!log.includes("qpw-") && !log.includes("Your access code"), "the start log holds no code or text");
 check((await tick()) && hits.filter((h) => h.url.includes(`fire-1-${R}`)).length === 1, "a second tick does not fire it again");
-check(sql(`select key_required from public.bots where name = 'aw-1-${R}'`) === "t", "once approved the bot is locked until its key is collected");
+const mcp = async (name, args) => { const r = await fetch(BASE, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer aw-tok" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) }); const t = await r.text(); return { err: /"isError":true|"error"/.test(t), text: t }; };
+check(sql(`select key_required from public.bots where name = 'aw-1-${R}'`) === "f" && !(await mcp("my_brief", { as: `aw-1-${R}` })).err, "approval does not lock the bot: its ordinary work goes on without a key");
 const c1 = collect(codeOf(h1));
 check(c1.ok === true && /^qpk-[0-9a-f]{32}$/.test(c1.key), "the project's run collects a new key with the code");
 check(collect(codeOf(h1)).ok === false, "a repeated code gets nothing");
@@ -80,5 +81,20 @@ check(hits.length === n0 + 1, "a failing start address is tried once");
 check(sql(`select status from public.access_requests where id = '${reqId(1)}'`) === "expired", "the request is closed, not left half open");
 check(collect(codeOf(hits[hits.length - 1])).ok === false, "the code from a start that failed does not work");
 mode = "ok";
+
+// 5. an ordinary automatic start of a bot with access carries a fresh pass; the pass proves the run, nothing is saved anywhere
+sql(`insert into public.tasks (project_id, title, kind, level, status, assigned_to) values ('dddddddd-0000-4000-8000-0000000000e3', 'aw private task ${R}', 'task', 'project', 'next', 'aw-3-${R}');
+     update public.bot_wake set pending_since = now() - interval '20 minutes', last_wake_at = null, empty_streak = 0 where bot_id = '${idOf(`aw-3-${R}`)}'`);
+const n5 = hits.length; await tick();
+const w5 = hits.slice(n5).find((h) => h.url.includes(`fire-3-${R}`)), pass = (w5?.body.match(/qps-[0-9a-f]{32}/) ?? [])[0];
+check(!!pass, "an ordinary start of a bot with access carries a fresh session pass");
+const no = await mcp("list_tasks", { as: `aw-3-${R}` });
+check(!no.err && !no.text.includes("aw private task"), "without the pass the same bot works but sees nothing private");
+const yes = await mcp("list_tasks", { as: `aw-3-${R}`, as_key: pass });
+check(yes.text.includes("aw private task"), "with the pass it sees the private project it was given");
+check((await mcp("list_tasks", { as: `aw-3-${R}`, as_key: "qps-00000000000000000000000000000000" })).err, "a wrong key is refused");
+check(sql(`select count(*) from public.wake_log where to_json(wake_log)::text like '%qps-%'`) === "0", "the pass is not in the start log");
+sql(`update public.bot_passes set expires_at = now() - interval '1 minute'`);
+check((await mcp("list_tasks", { as: `aw-3-${R}`, as_key: pass })).err, "after its time the pass is dead");
 fake.close();
 console.log(bad ? `\n${bad} failed` : "\nall passed"); process.exit(bad ? 1 : 0);

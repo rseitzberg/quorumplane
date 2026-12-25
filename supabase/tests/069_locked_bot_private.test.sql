@@ -1,6 +1,6 @@
 -- Private projects with an access list: members see and work inside; nobody else does; the exceptions stay hidden; requests, tickets, limits.
 begin;
-select plan(29);
+select plan(38);
 insert into public.owners (user_id) values ('aaaaaaaa-0000-4000-8000-0000000000f1');
 insert into public.bots (id, name, platform, role, lane_projects, token_hash) values
   ('cccccccc-0000-4000-8000-0000000000f1', 'lb-conn', 'claude', 'worker', '{}', 'h-lb-conn'),
@@ -38,13 +38,13 @@ select throws_ok($$select public.owner_grant_project_access('dddddddd-0000-4000-
 select throws_ok($$select public.owner_grant_project_access('dddddddd-0000-4000-8000-0000000000f1', (select id from b where name = 'lb-conn'))$$, 'P0001', 'connection_has_project_bots', 'a connection with project bots cannot be granted (it would open the project to every chat on it)');
 reset role;
 
-select is((public.get_task((select id from b where name = 'lb-locked'), 'eeeeeeee-0000-4000-8000-0000000000f1')->'task'->>'title'), 'lb ordinary task', 'a member reads a task of the private project');
-select lives_ok($$select public.claim_task((select id from b where name = 'lb-locked'), 'eeeeeeee-0000-4000-8000-0000000000f1')$$, 'and works on it');
-select ok(exists (select 1 from jsonb_array_elements(public.list_tasks((select id from b where name = 'lb-locked'))) x where x->>'title' = 'lb child of the ordinary one'), 'its task list shows them');
-select throws_ok($$select public.get_task((select id from b where name = 'lb-locked'), 'eeeeeeee-0000-4000-8000-0000000000f2')$$, 'P0001', 'task_not_found', 'a task marked private by hand stays hidden from a member');
-select throws_ok($$select public.get_task((select id from b where name = 'lb-locked'), 'eeeeeeee-0000-4000-8000-0000000000f3')$$, 'P0001', null, 'and so does a task under it');
-select throws_ok($$select public.get_task((select id from b where name = 'lb-locked'), 'eeeeeeee-0000-4000-8000-0000000000f5')$$, 'P0001', null, 'a recovery-named task stays hidden');
-select throws_ok($$select public.get_task((select id from b where name = 'lb-locked'), 'eeeeeeee-0000-4000-8000-0000000000f6')$$, 'P0001', null, 'a task in a recovery project stays hidden');
+select is((public.get_task((select proof_id from public.bots where name = 'lb-locked'), 'eeeeeeee-0000-4000-8000-0000000000f1')->'task'->>'title'), 'lb ordinary task', 'a member reads a task of the private project');
+select lives_ok($$select public.claim_task((select proof_id from public.bots where name = 'lb-locked'), 'eeeeeeee-0000-4000-8000-0000000000f1')$$, 'and works on it');
+select ok(exists (select 1 from jsonb_array_elements(public.list_tasks((select proof_id from public.bots where name = 'lb-locked'))) x where x->>'title' = 'lb child of the ordinary one'), 'its task list shows them');
+select throws_ok($$select public.get_task((select proof_id from public.bots where name = 'lb-locked'), 'eeeeeeee-0000-4000-8000-0000000000f2')$$, 'P0001', 'task_not_found', 'a task marked private by hand stays hidden from a member');
+select throws_ok($$select public.get_task((select proof_id from public.bots where name = 'lb-locked'), 'eeeeeeee-0000-4000-8000-0000000000f3')$$, 'P0001', null, 'and so does a task under it');
+select throws_ok($$select public.get_task((select proof_id from public.bots where name = 'lb-locked'), 'eeeeeeee-0000-4000-8000-0000000000f5')$$, 'P0001', null, 'a recovery-named task stays hidden');
+select throws_ok($$select public.get_task((select proof_id from public.bots where name = 'lb-locked'), 'eeeeeeee-0000-4000-8000-0000000000f6')$$, 'P0001', null, 'a task in a recovery project stays hidden');
 select throws_ok($$select public.get_task((select id from b where name = 'lb-plain'), 'eeeeeeee-0000-4000-8000-0000000000f1')$$, 'P0001', null, 'a bot not on the list sees nothing');
 select throws_ok($$select public.get_task((select id from b where name = 'lb-chief'), 'eeeeeeee-0000-4000-8000-0000000000f1')$$, 'P0001', 'task_not_found', 'the chief of staff sees nothing unless it is listed');
 select ok(not exists (select 1 from jsonb_array_elements(public.list_tasks((select id from b where name = 'lb-chief'), null, null, 200)) x where x->>'title' like 'lb %'), 'the chief''s task list holds none of them');
@@ -92,5 +92,17 @@ create temp table col as select public.collect_project_key((select id from b whe
 grant all on col to public;
 select ok((select r->>'key' from col) ~ '^qpk-[0-9a-f]{32}$', 'the right ticket collects the key, once');
 select is((public.collect_project_key((select id from b where name = 'lb-conn'), (select r->>'ticket' from rq))->>'ok'), 'false', 'a second collection gets nothing');
+-- proof: without a key (the real id) the same bot sees nothing private, but is not locked out of anything else
+select throws_ok($$select public.get_task((select id from b where name = 'lb-locked'), 'eeeeeeee-0000-4000-8000-0000000000f1')$$, 'P0001', 'task_not_found', 'the same bot without proof sees nothing private');
+select ok(not (select key_required from public.bots where name = 'lb-locked'), 'a grant does not lock the bot''s ordinary work');
+select is(public.sub_bot_for_key((select id from b where name = 'lb-conn'), 'lb-locked', null), (select id from b where name = 'lb-locked'), 'no key: the bot is reached as itself, as before');
+select is(public.sub_bot_for_key((select id from b where name = 'lb-conn'), 'lb-locked', 'qpk-wrongwrongwrongwrongwrongwrong'), null, 'a wrong key is refused');
+select is(public.sub_bot_for_key((select id from b where name = 'lb-conn'), 'lb-locked', (select r->>'key' from g)), (select proof_id from public.bots where name = 'lb-locked'), 'the right key gives the proof');
+create temp table ps as select public.wake_pass((select id from b where name = 'lb-locked')) as p;
+select ok((select p from ps) ~ '^qps-[0-9a-f]{32}$', 'a bot with a grant gets a run pass');
+select is(public.sub_bot_for_key((select id from b where name = 'lb-conn'), 'lb-locked', (select p from ps)), (select proof_id from public.bots where name = 'lb-locked'), 'the pass proves the bot');
+update public.bot_passes set expires_at = now() - interval '1 minute';
+select is(public.sub_bot_for_key((select id from b where name = 'lb-conn'), 'lb-locked', (select p from ps)), null, 'an expired pass is refused');
+select is(public.wake_pass((select id from b where name = 'lb-other')), null, 'a bot with no grant gets no pass');
 select * from finish();
 rollback;
