@@ -16,7 +16,7 @@ const rest = async (p, method = "GET", body) => { const r = await fetch(`${API}/
 const rpcSvc = async (f, a) => { const r = await fetch(`${API}/rest/v1/rpc/${f}`, { method: "POST", headers: sk, body: JSON.stringify(a) }); const t = await r.text(); if (!r.ok) throw new Error(`${f}: ${t}`); return t ? JSON.parse(t) : null; };
 const root = path.resolve("web");
 const server = http.createServer((q, s) => { if (serveProjects(q, s)) return;
-  let f = path.join(root, decodeURIComponent(q.url.split("?")[0])); if (f.endsWith("/")) f += "index.html";
+  let f = path.resolve(root, "." + decodeURIComponent(q.url.split("?")[0])); if (!f.startsWith(root + path.sep)) { s.writeHead(404); return s.end(); } if (q.url.split("?")[0].endsWith("/")) f = path.join(f, "index.html");
   fs.readFile(f, (e, d) => { if (e) { s.writeHead(404); return s.end(); } s.writeHead(200, { "Content-Type": { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".webmanifest": "application/json", ".png": "image/png" }[path.extname(f)] ?? "application/octet-stream" }); s.end(d); }); }).listen(0);
 await new Promise((r) => server.on("listening", r));
 const email = `owner${Date.now()}@example.test`, password = "test-pass-12345";
