@@ -88,7 +88,7 @@ function addProject() {
     const priv = el.querySelector("#ap_priv").checked, st = el.querySelector("#ap_state").value;
     el.querySelector("#ap_go").disabled = true;
     const r = await sb.rpc("owner_add_project", { p_name: nm, p_private: priv });
-    if (r.error) { el.querySelector("#ap_go").disabled = false; msg.textContent = r.error.message === "title_size" ? "The name must be 1 to 120 characters." : r.error.message; return; }
+    if (r.error) { el.querySelector("#ap_go").disabled = false; msg.textContent = r.error.message === "title_size" ? "The name must be 1 to 120 characters." : r.error.message === "project_exists" ? "A project with that name already exists." : r.error.message; return; }
     const id = r.data?.id;
     let note = "";
     if (st !== "open" && id) { const u = await sb.rpc("owner_set_project_state", { p_id: id, p_state: st, p_cap: null }); if (u.error) note = u.error.message === "too_many_focus_projects" ? "It was made Open, because three projects are already in Focus. Park or close one to make room." : "It was made Open; the state could not be set: " + u.error.message; }
