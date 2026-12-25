@@ -55,21 +55,6 @@ async function open(device, hash = "") {
   await page.goto(BASE + hash); await page.waitForSelector("#main", { timeout: 15000 }); await page.waitForTimeout(800);
   return page;
 }
-// Pictures of the shared board (Today and Approvals) in light and dark, for review.
-async function boardShots(device, dname, tag) {
-  if (!SHOTS) return;
-  const seeded = tag === "items" ? await rest("tasks", "POST", [
-    { title: `Needs you: Which supplier should we pay first? ${dname}`, details: "Two quotes came in.", kind: "needs_human", level: "personal", status: "inbox", owner: "robert", needs_human: true, asked_by: `writer-${dname}`, priority: 3 },
-    { title: `Needs you: Is the footer address right? ${dname}`, details: "Check the footer.", kind: "needs_human", level: "personal", status: "inbox", owner: "robert", needs_human: true, asked_by: `writer-${dname}`, priority: 0 }]) : [];
-  const p = await open(device, "#today");
-  for (const mode of ["light", "dark"]) for (const pg of ["today", "approvals"]) {
-    await p.goto(BASE + "#" + pg); await p.reload(); await p.waitForTimeout(1200);
-    await p.evaluate((m) => document.documentElement.setAttribute("data-theme", m), mode); await p.waitForTimeout(300);
-    await p.screenshot({ path: path.join(SHOTS, `board-${tag}-${dname}-${pg}-${mode}.png`), fullPage: false });
-  }
-  await p.context().close();
-  for (const t of seeded) await rest(`tasks?id=eq.${t.id}`, "PATCH", { status: "dropped" }, "return=minimal");
-}
 const settle = (p) => p.waitForTimeout(700);
 async function touchDrag(page, handle, targetSel, where = 0.5) {
   const cdp = await page.context().newCDPSession(page);
@@ -91,6 +76,37 @@ async function touchDrag(page, handle, targetSel, where = 0.5) {
 }
 const shot = (p, n) => SHOTS && p.screenshot({ path: path.join(SHOTS, n + ".png") });
 
+// ---- GALLERY=1: pictures of Today and Approvals with made-up names (light and dark, nearly empty and full), then stop ----
+if (process.env.GALLERY && SHOTS) {
+  const shots = async (device, dname, tag) => {
+    const p = await open(device, "#today");
+    for (const mode of ["light", "dark"]) for (const pg of ["today", "approvals"]) {
+      await p.goto(BASE + "#" + pg); await p.reload(); await p.waitForTimeout(1200);
+      await p.evaluate((m) => document.documentElement.setAttribute("data-theme", m), mode); await p.waitForTimeout(300);
+      await p.screenshot({ path: path.join(SHOTS, `board-${tag}-${dname}-${pg}-${mode}.png`), fullPage: dname === "phone" });
+    }
+    await p.context().close();
+  };
+  const devs = [["phone", devices["iPhone 13"]], ["ipad", { ...devices["iPad (gen 7)"], viewport: { width: 1180, height: 820 } }]];
+  for (const [n, d] of devs) await shots(d, n, "empty");
+  const [tp, jg] = await rest("projects", "POST", [{ name: "Tidepool - Cafe website", state: "focus" }, { name: "Juniper - Garden planner", state: "focus" }]);
+  const [quill, marlow] = await rest("bots", "POST", [
+    { name: "quill-tidepool", display_name: "Quill", platform: "chatgpt", role: "worker", lane_projects: [tp.id], token_hash: "g1" },
+    { name: "marlow-juniper", display_name: "Marlow", platform: "claude", role: "worker", lane_projects: [jg.id], token_hash: "g2" }]);
+  const today = new Date().toLocaleDateString("en-CA");
+  const nh = { kind: "needs_human", level: "personal", status: "inbox", owner: "robert", needs_human: true };
+  await rest("tasks", "POST", { ...nh, title: "Needs you: Which supplier should we pay first?", details: "Two quotes came in for the espresso machine.", asked_by: "quill-tidepool", project_id: tp.id, priority: 3 });
+  await rest("tasks", "POST", { ...nh, title: "Needs you: Is the opening hours text right?", details: "The page says 7 to 3.", asked_by: "marlow-juniper", project_id: jg.id, priority: 0 });
+  await rest("tasks", "POST", { title: "Call the plumber about the garden tap", kind: "task", level: "personal", status: "next", owner: "robert", due: today, priority: 1, needs_human: false });
+  await rest("tasks", "POST", { title: "Draft the menu page", level: "project", status: "review", claimed_by: "quill-tidepool", project_id: tp.id });
+  await rest("tasks", "POST", { title: "Add the seed calendar", level: "project", status: "done", claimed_by: "marlow-juniper", project_id: jg.id });
+  await rest("proposals", "POST", { bot: "quill-tidepool", title: "Buy the cafe domain", body: "12 a year, renews yearly.", kind: "purchase" });
+  await rest("join_requests", "POST", { connection_id: quill.id, project_name: "Wick - Newsletter", norm_name: "wick - newsletter", bot_name: "wick-newsletter", purpose: "Draft and schedule a weekly newsletter.", brief: "PURPOSE\nA weekly newsletter." });
+  const wk0 = (await rest("rule_history?key=eq.role:worker&order=version.desc&limit=1"))[0];
+  await rest("rule_proposals", "POST", { key: "role:worker", body: (wk0?.body ?? "") + "\nWhen a task is urgent, say so in its notes.", reason: "Urgent work sat unclaimed over a weekend", bot: "quill-tidepool", base_version: wk0?.version ?? 0 });
+  for (const [n, d] of devs) await shots(d, n, "items");
+  await browser.close(); server.close(); process.exit(0);
+}
 for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...devices["iPad (gen 7)"], viewport: { width: 1180, height: 820 } }]]) {
   console.log(`\n== ${dname} ==`);
   const pre = `${dname}: `;
@@ -111,7 +127,6 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   }
   const [hv, wk, hl] = await rest("projects", "POST", [{ name: `Home - HVAC notebook ${dname}`, state: "focus" }, { name: `Work - Launch site ${dname}`, state: "open" }, { name: `Health - Sleep plan ${dname}`, state: "open" }]);
   const bn = `writer-${dname}`, [bot] = await rest("bots", "POST", [{ name: bn, platform: "chatgpt", role: "worker", lane_projects: [wk.id], token_hash: `test-${dname}` }]);
-  await boardShots(device, dname, "empty");
   await rest("proposals", "POST", { bot: bn, title: `Buy the domain ${dname}`, body: "12 a year", kind: "purchase" });
   const [rv] = await rest("tasks", "POST", { project_id: wk.id, title: `Draft pricing page ${dname}`, level: "project", status: "review", claimed_by: bn });
   await rest("events", "POST", { actor: bn, kind: "note", task_id: rv.id, payload: { text: `Pricing draft is in the notes ${dname}` } });
@@ -419,7 +434,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   const [rec] = await rest("entries", "POST", { project_id: wk.id, kind: "reference_list", title: rtitle, trust: "unreviewed", bot: bn, data: { gap: "No free airflow guide yet", sources: [{ url: longUrl, name: "EPA Section 608", use: "Refrigerant rules" }, { url: "https://example.org/tips/", name: "Tips", note: "Terms unclear" }] } });
   for (const k of [1, 2]) await rest("join_requests", "POST", { connection_id: bot.id, project_name: `Personal - Extra request ${k} ${dname}`, norm_name: `extra ${k} ${dname}`.toLowerCase(), bot_name: `extra-${k}-${dname}`, purpose: "Keep certifications and experience hours on track and land the next job. ".repeat(2), brief: "PURPOSE\n" + "A long line of brief text that goes on. ".repeat(20) });
   await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1200);
-  await shot(p, `${dname}-today-decide`); await boardShots(device, dname, "items");
+  await shot(p, `${dname}-today-decide`);
   const tt = await p.locator("main").innerText();
   await rest("bots", "POST", { name: `chief-${dname}`, platform: "grok", role: "chief_of_staff", token_hash: `c-${dname}`, paused: dname === "ipad" }).catch(() => {});
   await p.reload(); await p.waitForTimeout(1200);

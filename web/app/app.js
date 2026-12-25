@@ -326,10 +326,10 @@ function boardCounts(B) {
   return { urgent, action, review: B.rvs.length, done: B.done.length };
 }
 function boardHtml(B, { full = false } = {}) {
-  const tag = (label, html) => html.replace("<b>", `<small class="kind">${label}</small><b>`);
+  const tag = (label, html) => html.includes("</b><small>") ? html.replace("</b><small>", `</b><small>${label} · `) : html.replace("</b>", `</b><small>${label}</small>`);
   const usageRow = (x) => tag("Usage", `<div class="row2"><button class="rt" data-goto="bots/${esc(x.bot_id)}/usage"><b>${esc(x.display_name || x.name)}${x.level === "block" ? " is blocked" : ""}</b><small>${esc(x.text)} · ${ago(x.since)}</small></button></div>`);
-  const limitRow = (x) => `<div class="t warnbox" role="status"><small class="kind">Limit</small><b>${esc(x.text)}</b><div class="acts"><button data-lal="${esc(x.id)}">Got it</button> <button data-go="settings">Open Settings</button></div></div>`;
-  const decRow = (it) => tag(it.k === "p" ? "Approve" : it.k === "j" ? "Join request" : "Rule change", it.k === "p" ? proposalRow(it.x, true) : it.k === "j" ? joinRow(it.x, B.bots, B.pj) : ruleRow(it.x));
+  const limitRow = (x) => `<div class="t warnbox" role="status"><b>${esc(x.text)}</b><small class="mut"> Limit</small><div class="acts"><button data-lal="${esc(x.id)}">Got it</button> <button data-go="settings">Open Settings</button></div></div>`;
+  const decRow = (it) => it.k === "r" ? ruleRow(it.x) : tag(it.k === "p" ? "Approve" : "Join request", it.k === "p" ? proposalRow(it.x, true) : joinRow(it.x, B.bots, B.pj));   // a rule change row already says what it is
   const urgReq = B.reqs.filter(isUrgentReq), restReq = B.reqs.filter((t) => !isUrgentReq(t));
   const urgent = [...B.la.filter((x) => x.level === "reached").map(limitRow), ...B.ua.filter((x) => x.level === "block").map(usageRow)];
   const action = [...B.dec.map(decRow), ...B.la.filter((x) => x.level !== "reached").map(limitRow), ...B.ua.filter((x) => x.level !== "block").map(usageRow)];
@@ -340,8 +340,8 @@ function boardHtml(B, { full = false } = {}) {
   const rev = `${revRows.slice(0, cap).join("")}${revRows.length > cap ? (full ? `<details><summary class="mut">Show ${revRows.length - cap} more</summary>${revRows.slice(cap).join("")}</details>` : `<button class="more" data-go="approvals">See all ${revRows.length} ›</button>`) : ""}`;
   let done = "";
   if (full && B.done.length) done = `<details class="t"><summary><b>Recently finished by bots (${B.done.length})</b></summary><p class="mut">Closed too early? Reopen it and the task goes back to Next for a bot to pick up.</p>${B.done.map((t) => `<div>${esc(t.title)} <small class="mut">${esc(B.pjn[t.project_id] ?? "")} · ${who(t.claimed_by)} · ${ago(t.updated_at)}</small> <button class="mut" data-rv="${t.id}" data-a="reopen">Reopen</button></div>`).join("")}</details>`;
-  return `${nU ? heading("r", "⚠", "Urgent", nU, "approvals") + urgent.join("") + (urgReq.length ? botReqs(urgReq, B.srcT, B.pjn) : "") : ""}
-    ${heading("a", FLAG, "Action needed", nA, "approvals")}${action.join("")}${restReq.length ? botReqs(restReq, B.srcT, B.pjn) : ""}${bulk}
+  return `${nU ? heading("u", "⚠", "Urgent", nU, "approvals") + urgent.join("") + (urgReq.length ? botReqs(urgReq, B.srcT, B.pjn) : "") : ""}
+    ${heading("o", FLAG, "Action needed", nA, "approvals")}${action.join("")}${restReq.length ? botReqs(restReq, B.srcT, B.pjn) : ""}${bulk}
     ${heading("y", "▣", "In review", B.rvs.length, "approvals")}${rev}
     ${heading("g", "✓", "Completed", c.done, "approvals")}${full ? done : ""}`;
 }
@@ -357,7 +357,7 @@ function botReqs(reqs, srcT, pjn) {
     INFO[key] = { title: asker + " asks", html: `<p><b>${esc(first(t))}</b></p><p class="mut">${asker} · ${ago(t.created_at)}</p>${String(t.details ?? "").trim() && String(t.details).trim() !== first(t) ? `<div class="pre">${esc(t.details)}</div>` : ""}<div class="hold"><b>Holds up</b>${s ? `${esc(s.title)}${pjn?.[s.project_id] ? " · " + esc(pjn[s.project_id]) : ""} <span class="mut">(open task)</span>` : "Not tied to a task"}</div>
       <label class="mut">Your answer, in plain words<textarea id="sh_a" rows="3" maxlength="2000"></textarea></label>`,
       acts: `<div class="acts"><button data-act="t-done0" data-id="${esc(t.id)}">Done, nothing to add</button><button class="yes" data-act="t-done" data-id="${esc(t.id)}" data-needs="sh_a" disabled aria-disabled="true">Send answer</button></div><p class="mut" style="font-size:.8rem">Sending marks this done and lets the bot carry on. Nothing is approved by it.</p>` };
-    return `<div class="row2"><button class="rt" data-info="${key}"><small class="kind">Question</small><b>${esc(first(t))}</b><small>${t.asked_by ? who(t.asked_by) + " · " : ""}${holds}</small></button>${infoBtn(key)}</div>`;
+    return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(first(t))}</b><small>Question · ${t.asked_by ? who(t.asked_by) + " · " : ""}${holds}</small></button>${infoBtn(key)}</div>`;
   };
   const groups = {}; for (const t of reqs) (groups[t.asked_by ?? ""] ??= []).push(t);
   const body = Object.entries(groups).map(([bot, ts]) => ts.length === 1 ? row(ts[0]) : `<div class="grp2"><button class="bar" data-qfold aria-expanded="false"><span style="flex:1"><b>${bot ? who(bot) : "A bot"}</b><small class="ask">needs ${ts.length} things from you</small></span><span class="chev" aria-hidden="true">▸</span></button><div class="sub" hidden>${ts.map(row).join("")}</div></div>`).join("");

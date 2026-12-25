@@ -348,9 +348,12 @@ main button.yes,main .bar2 button{min-height:44px}
 .ubs{display:flex;flex-wrap:wrap;gap:.3rem .9rem;margin:.3rem 0}.ub b{font-size:1.05rem}.ub.hot b{color:var(--no)}
 .usage.unusual{border-left:5px solid var(--no)}
 details.adv{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.2rem .9rem;margin:.8rem 0}details.adv>summary{min-height:46px;display:flex;align-items:center;gap:.5rem;cursor:pointer}
-/* One board on Today and Approvals: Urgent (red), Action needed (orange), In review (blue), Completed (gray). The word, the icon and the count
-   always carry the meaning; the color only adds to it. */
+/* One board on Today and Approvals: Urgent (red), Action needed (orange), In review (blue), Completed (gray). The word, the icon and the
+   count always carry the meaning; the color only adds to it. Pills use dark or white text chosen for contrast (checked in every theme). */
+:root{--urg:#d7261e;--urgink:#fff;--act:#f28c00;--actink:#1c1100}
+:root[data-theme=dark]{--urg:#ff6a5c;--urgink:#1c0604;--act:#ffa530;--actink:#1c1100}
+main .hd .n{color:var(--pillink,var(--paper))}
+main .hd.u{--c:var(--urg);--pillink:var(--urgink)} main .hd.o{--c:var(--act);--pillink:var(--actink)}
 main .hd.y{--c:var(--go)} main .hd.g{--c:var(--mute)}
-main .hd.g.q,main .hd.y.q,main .hd.a.q,main .hd.r.q{--c:var(--line)}
-small.kind{display:inline-block;margin:0 0 .15rem;padding:0 .45rem;border:1px solid var(--line);border-radius:99px;font-size:.68rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);background:var(--chip)}
-.rt small.kind,.warnbox small.kind{display:table}
+main .hd.u:not(.q),main .hd.o:not(.q),main .hd.y:not(.q){background:color-mix(in srgb,var(--c) 11%,var(--card))}
+main .hd.g.q,main .hd.y.q,main .hd.o.q,main .hd.u.q{--c:var(--line);--pillink:var(--mute)}
