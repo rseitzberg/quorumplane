@@ -312,17 +312,29 @@ function botReqs(reqs, srcT, pjn, plainTitle = "") {
   return (plainTitle ? `<h2>${esc(plainTitle)} (${reqs.length})</h2>` : heading("r", FLAG, "Bots need you", reqs.length, "approvals")) + body;
 }
 // What the chief of staff answered or passed on for you in the last week. Its answers are marked as its own, never yours; Correct tells the bot.
+// What the chief of staff settled or passed on, for the history on Approvals. A question it passed on that the owner has since answered
+// reads "You answered"; one still waiting is already in the owner's list, so it is not repeated here.
+async function loadChiefAnswers() {
+  if (DEMO) return [];
+  try {
+    const ca = await sb.rpc("owner_chief_answers", { p_days: 7 });
+    if (ca.error || !Array.isArray(ca.data)) return [];
+    const ids = ca.data.filter((t) => t.state === "passed").map((t) => t.id);
+    const st = ids.length ? Object.fromEntries(((await sb.from("tasks").select("id,status").in("id", ids)).data ?? []).map((x) => [x.id, x.status])) : {};
+    return ca.data.filter((t) => t.state !== "passed" || st[t.id] === "done").map((t) => (t.state === "passed" ? { ...t, state: "you" } : t));
+  } catch { return []; }   // an older database: no history
+}
 function chiefAnswers(list) {
   const rows = (list ?? []).slice(0, 5);
   if (!rows.length) return "";
   const first = (t) => String(t.question ?? "").split("\n")[0].trim().slice(0, 90) || "A question";
   const body = rows.map((t) => {
-    const key = "ca" + t.id, st = t.state === "answered" ? "Answered by your chief of staff" : t.state === "corrected" ? "Answered by your chief of staff, corrected by you" : "Passed on to you";
-    INFO[key] = { title: first(t), html: `<p class="mut">${esc(st)} · ${ago(t.at)}${t.asked_by ? " · asked by " + who(t.asked_by) : ""}</p><div class="pre">${esc(t.question ?? "")}</div>${t.state === "passed" ? `<p><b>Summary from your chief of staff:</b> ${esc(t.basis ?? "")}</p>` : `<p><b>Answer:</b> ${esc(t.answer ?? "")}</p><p class="mut">Based on: ${esc(t.basis ?? "")}</p>`}${t.state === "answered" ? '<label class="mut">If that is wrong, say what is right<textarea id="sh_a" rows="3" maxlength="2000"></textarea></label>' : ""}`,
+    const key = "ca" + t.id, st = t.state === "answered" ? "Answered by your chief of staff" : t.state === "corrected" ? "Answered by your chief of staff, corrected by you" : t.state === "you" ? "You answered" : "Passed on to you";
+    INFO[key] = { title: first(t), html: `<p class="mut">${esc(st)} · ${ago(t.at)}${t.asked_by ? " · asked by " + who(t.asked_by) : ""}</p><div class="pre">${esc(t.question ?? "")}</div>${t.state === "passed" || t.state === "you" ? `<p><b>Summary from your chief of staff:</b> ${esc(t.basis ?? "")}</p>` : `<p><b>Answer:</b> ${esc(t.answer ?? "")}</p><p class="mut">Based on: ${esc(t.basis ?? "")}</p>`}${t.state === "answered" ? '<label class="mut">If that is wrong, say what is right<textarea id="sh_a" rows="3" maxlength="2000"></textarea></label>' : ""}`,
       acts: t.state === "answered" ? `<div class="acts"><button class="yes" data-act="c-fix" data-id="${esc(t.id)}" data-needs="sh_a" disabled aria-disabled="true">Correct it</button></div>` : "" };
     return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(first(t))}</b><small>${esc(st)} · ${ago(t.at)}</small></button>${infoBtn(key)}</div>`;
   }).join("");
-  return `<div class="t"><b>Your chief of staff answered</b><div class="mut">Plain questions it settled or passed on, this week.</div>${body}</div>`;
+  return `<div class="t"><b>Answered this week</b><div class="mut">Questions your chief of staff settled, and ones it passed on that you answered.</div>${body}</div>`;
 }
 function taskRow(t, pjn) {
   const key = "t" + t.id;
@@ -418,7 +430,6 @@ async function drawView() {
     const pjn = Object.fromEntries((pj.data ?? []).map((x) => [x.id, x.name]));
     const section = (cls, ic, title, items, go, rowFn) => `${heading(cls, ic, title, items.length, go)}${items.slice(0, 3).map(rowFn).join("")}${items.length > 3 ? `<button class="more" data-go="${go}">See all ${items.length} ›</button>` : ""}`;
     const rnotes = await loadNotes(rvs.map((t) => t.id));
-    let caList = []; if (owner && !DEMO) { try { const ca = await sb.rpc("owner_chief_answers", { p_days: 7 }); if (!ca.error && Array.isArray(ca.data)) caList = ca.data; } catch { /* older database: no card */ } }
     const brief = (br.data ?? [])[0];
     // First run: an empty project gets three steps with ticks instead of a bare "nothing here".
     let firstRun = "";
@@ -438,7 +449,6 @@ async function drawView() {
       ${(() => { const al = la.error ? [] : la.data ?? []; return al.length ? `${heading("r", "⚠", "Bots near a limit", al.length, "settings")}${al.map((x) => `<div class="t warnbox" role="status"><b>${esc(x.text)}</b><div class="acts"><button data-lal="${esc(x.id)}">Got it</button> <button data-go="settings">Open Settings</button></div></div>`).join("")}` : ""; })()}
       ${section("r", "⚑", "Decide", dec, "approvals", decRow)}
       ${botReqs(reqs, srcT, pjn)}
-      ${owner && !DEMO ? chiefAnswers(caList) : ""}
       ${section("a", "▣", "In review", rvs, "approvals", (t) => reviewRow({ ...t, notes: rnotes[t.id] }, pjn))}
       ${section("b", "✓", "Your tasks", mine, "tasks", (t) => taskRow(t, pjn))}${mine.length ? "" : '<p class="mut quiet">Nothing is due today.</p>'}
       ${pushOk ? `<p><button id="push">Turn on phone notifications</button> <span class="mut" id="pushmsg"></span></p>` : ""}`;
@@ -637,7 +647,7 @@ async function drawView() {
     }
     const rcs = await loadRuleChanges();
     let qs = ""; if (!DEMO) { const { reqs, srcT } = await loadBotReqs(await isOwner()); qs = botReqs(reqs, srcT, Object.fromEntries((pj3x ?? []).map((x) => [x.id, x.name])), "Questions from bots"); }
-    main.innerHTML = `${qs}${fin}<h2>To approve (${pend.length + rcs.length})</h2>${rcs.map(ruleRow).join("")}${pend.map(card).join("") || (rcs.length ? "" : '<p class="mut">Nothing to approve.</p>')}${fwork}${fdone}${done.length ? `<h2>Decided</h2>${done.map(card).join("")}` : ""}`;
+    main.innerHTML = `${qs}${fin}<h2>To approve (${pend.length + rcs.length})</h2>${rcs.map(ruleRow).join("")}${pend.map(card).join("") || (rcs.length ? "" : '<p class="mut">Nothing to approve.</p>')}${fwork}${fdone}${done.length ? `<h2>Decided</h2>${done.map(card).join("")}` : ""}${chiefAnswers(await loadChiefAnswers())}`;
     main.onclick = async (e) => {
       const ja = e.target.dataset?.ja;
       if (ja) {
