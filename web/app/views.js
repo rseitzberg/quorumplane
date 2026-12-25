@@ -158,6 +158,38 @@ export async function drawProjects(main, route) {
   return true;
 }
 
+// Who may see inside a private project. Only the owner and the bots listed here; a bot on a shared connection also needs its project key.
+async function accessBox(el, id, p) {
+  if (!p.private) { el.innerHTML = ""; return; }
+  const r = await sb.rpc("owner_project_access", { p_project: id });
+  if (r.error) { el.innerHTML = ""; return; }   // a database from before access lists
+  const a = r.data;
+  const draw = () => {
+    el.innerHTML = `<h2>Who can see inside</h2>
+      <p class="mut">${a.never_share ? "This project is never shared with any bot." : "Only you and the bots below. Everyone else sees at most a lock."}</p>
+      ${a.members.map((m) => `<div class="sw2"><span><b>${esc(m.name)}</b> <span class="s">${esc(m.kind)}${m.chief ? " · chief of staff" : ""}${m.kind === "project bot" ? (m.key_set ? " · key set" : " · no key yet") : ""}</span></span><button data-revoke="${m.bot_id}">Remove</button></div>`).join("") || '<p class="mut">No bot yet.</p>'}
+      ${a.never_share ? "" : `<div class="bar2"><select id="accbot" aria-label="Add a bot"><option value="">Add a bot…</option>${a.eligible.map((m) => `<option value="${m.bot_id}">${esc(m.name)} (${esc(m.kind)}${m.chief ? ", chief" : ""})</option>`).join("")}</select><button data-grant>Give access</button></div>`}
+      <div id="accnew"></div>
+      <div class="sw2"><span>Hide this project's name from bots<br><small class="mut">Off: bots see its name with a lock and can ask for access.</small></span>${lockToggle(a.hide_name, 'data-hide="1"', "Hide the project name from bots")}</div>
+      <p class="mut" id="accmsg" role="status"></p>`;
+  };
+  draw();
+  el.onclick = async (e) => {
+    const t = e.target, say = (m) => { const x = el.querySelector("#accmsg"); if (x) x.textContent = m; };
+    const again = async () => { const n = await sb.rpc("owner_project_access", { p_project: id }); if (!n.error) { Object.assign(a, n.data); draw(); } };
+    if (t.closest("[data-revoke]")) { const x = await sb.rpc("owner_revoke_project_access", { p_project: id, p_bot: t.closest("[data-revoke]").dataset.revoke }); if (x.error) return say(x.error.message); return void again(); }
+    if (t.closest("[data-grant]")) {
+      const bot = el.querySelector("#accbot").value; if (!bot) return say("Pick a bot first.");
+      const x = await sb.rpc("owner_grant_project_access", { p_project: id, p_bot: bot });
+      if (x.error) return say(x.error.message === "connection_has_project_bots" ? "That connection has project bots, so adding it would open the project to all of them. Add the project bot instead." : x.error.message === "project_not_shareable" ? "This project cannot be shared." : x.error.message);
+      await again();
+      if (x.data?.key) { const nb = el.querySelector("#accnew"); nb.innerHTML = `<div class="t warnbox"><b>New key. Shown once.</b><div class="pre" id="accnewkey" style="user-select:all">${esc(x.data.key)}</div><p class="mut">Paste it into that project's instructions yourself. It proves who the bot is; the access above is what lets it in.</p><button data-donekey>I saved it</button></div>`; }
+      return;
+    }
+    if (t.closest("[data-donekey]")) { el.querySelector("#accnew").innerHTML = ""; return; }
+    if (t.closest("[data-hide]")) { const on = !a.hide_name; const x = await sb.rpc("owner_project_flags", { p_project: id, p_hide_name: on, p_never_share: null }); if (x.error) return say(x.error.message); a.hide_name = on; return void draw(); }
+  };
+}
 async function openProject(el, id, tab0, mode) {
   el.innerHTML = '<p class="mut">Loading…</p>';
   const ov = await sb.rpc("owner_project_overview", { p_id: id });
@@ -213,11 +245,13 @@ async function openProject(el, id, tab0, mode) {
       b.innerHTML = knowledge(r.data);
     },
     settings: async (b) => {
-      b.innerHTML = `<div class="sw2"><span>Private (hidden from every bot)</span>${lockToggle(p.private, 'data-set="private"', "Private: hidden from every bot")}</div>
+      b.innerHTML = `<div class="sw2"><span>Private (only you and the bots you list can see inside)</span>${lockToggle(p.private, 'data-set="private"', "Private: hidden from every bot")}</div>
         <div class="sw2"><span>${p.state === "closed" ? "This project is closed. Nothing starts and bots cannot work on it." : "Close this project when it is finished. You can reopen it later."}</span><button data-close-proj="${p.state === "closed" ? "reopen" : "close"}">${p.state === "closed" ? "Reopen project" : "Close project"}</button></div>
+        <div id="accessbox"></div>
         <h2>Sections</h2>${o.sections.map((s) => `<div class="sw2"><span>${esc(s.name)} <span class="s">${s.open} open</span></span><button data-delsec="${s.id}">Delete</button></div>`).join("") || '<p class="mut">No sections yet. Sections group the breakdown.</p>'}
         <div class="bar2"><input id="newsec" maxlength="60" placeholder="New section name"><button data-addsec>Add</button></div>
         <p class="mut" style="margin-top:1rem">Weekly caps, lanes and connecting a project are under <button class="link" data-sub-go="manage">Connections and settings</button>.</p>`;
+      accessBox(b.querySelector("#accessbox"), id, p);
     },
   };
   el.onclick = async (e) => {
