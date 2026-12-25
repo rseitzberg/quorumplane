@@ -7,11 +7,13 @@ begin
   create extension if not exists pg_cron;
   create extension if not exists pg_net;
   perform cron.schedule('review-sweep', '23 * * * *',
-    $job$select net.http_post(url := 'https://__REF__.supabase.co/functions/v1/mcp/sweep')$job$);
+    $job$select public.timer_call('https://__REF__.supabase.co/functions/v1/mcp/sweep')$job$);
   perform cron.schedule('usage-tick', '*/5 * * * *',
-    $job$select net.http_post(url := 'https://__REF__.supabase.co/functions/v1/mcp/usage-tick')$job$);
+    $job$select public.timer_call('https://__REF__.supabase.co/functions/v1/mcp/usage-tick')$job$);
   perform cron.schedule('wake-tick', '* * * * *',
-    $job$select net.http_post(url := 'https://__REF__.supabase.co/functions/v1/mcp/wake-tick')$job$);
+    $job$select public.timer_call('https://__REF__.supabase.co/functions/v1/mcp/wake-tick')$job$);
+  -- all three jobs now send the timer key: from here on the rules server refuses timer calls without it
+  update public.deployment_settings set value = 'true' where key = 'timer_key_required';
 exception when others then
   raise notice 'review sweep not scheduled: %', sqlerrm;
 end $$;
