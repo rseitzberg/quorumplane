@@ -40,7 +40,7 @@ export function sampleData() {
     ["t05", P.launch, "Demo video script", "next", "90 seconds. Design has the screen recordings; the script needs to match them.", 4, 2, null, { sprint: 1 }],
     ["t06", P.launch, "Press list and embargo note", "next", "Twelve journalists. Embargo lifts at 9 am on launch day.", 5, 2, null, { sprint: 1 }],
     ["t07", P.launch, "Launch-day checklist shared with engineering, design and sales", "doing", "Who does what in the first four hours. Sales still needs to confirm who answers the demo requests.", 6, 3, "Juniper", { sprint: 1, lease: 5 }],
-    ["t08", P.launch, "Social posts for launch week", "next", "Five posts, one a day. Scheduled after the blog post is approved.", 7, 1, null, {}],
+    ["t08", P.launch, "Social posts for launch week", "next", "Five posts, one a day, in the voice-and-tone style guide. Scheduled after the blog post is approved.", 7, 1, null, {}],
     ["t09", P.launch, "Confirm what ships in 2.0", "blocked", "Blocked: engineering has not confirmed whether single sign-on makes the release. The announcement cannot name it until they do.", 0, 3, null, { sprint: 1, human: true }],
     ["t10", P.launch, "Stock footage for the video", "review", "Two options compared. See the purchase proposal waiting for approval.", 2, 1, "Tern", { sprint: 1, upd: -26 }],
     ["t11", P.launch, "Behind-the-scenes post from the team", "someday", "Nice to have after launch.", null, 0, null, {}],
@@ -266,6 +266,7 @@ function demoRpc(D, fn, a) {
       if (a.p_status === "open") ts = ts.filter(open); else if (a.p_status === "done") ts = ts.filter((t) => t.status === "done");
       return ok({ tasks: ts.sort((x, y) => x.sort_order - y.sort_order).map(row), next: null }); }
     case "owner_project_activity": { const titles = new Set(D.tasks.filter((t) => t.project_id === a.p_id).map((t) => t.title)); return page(evFor((e) => titles.has(e.payload?.title)), a.p_before); }
+    case "owner_read_note": return ok({ key: a.p_key, version: 4, updated_by: "Marlow", updated_at: at(-2), content: "# Voice and tone\n\nWrite like a **friendly neighbour**.\n\n- Short sentences\n- No jargon\n- Always say what happens next\n\n| Do | Don't |\n|---|---|\n| Say thanks | Shout |\n" });
     case "owner_project_knowledge": return ok({ entries: D.entries.filter((e) => e.project_id === a.p_id), notes: [{ id: "n1", key: "voice-and-tone", version: 4, updated_by: "Marlow", updated_at: at(-2), size: 900 }, { id: "n2", key: "launch-glossary", version: 2, updated_by: "Quill", updated_at: at(-5), size: 400 }], next: null });
     case "owner_bot_profile": { const b = D.bots.find((x) => x.id === a.p_id); if (!b) return { data: null, error: { message: "unknown_bot" } };
       return ok({ bot: { ...b, display_name: b.name, model: "Sample model", unattended: false, connection_name: null, platform_source: "sign-in", created_at: at(-20), parent_bot: null }, connection: null, sub_bots: [],
