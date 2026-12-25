@@ -98,8 +98,11 @@ check(!priv.text.includes("pk task private"), "an UNLOCKED bot of a PRIVATE proj
 const kp = owner(`select public.owner_bot_key_make('${idOf(P)}')`).find((l) => /^qpk-[0-9a-f]{32}$/.test(l));
 const privNoKey = await call(CONN, "list_tasks", { as: P });
 check(privNoKey.err && !privNoKey.text.includes("pk task private"), "once locked, the private project's bot is refused without its key");
+const privKeyOnly = await call(CONN, "list_tasks", { as: P, as_key: kp });
+check(!privKeyOnly.text.includes("pk task private"), "the key only proves who it is: without a grant the private project stays closed");
+owner(`select public.owner_grant_project_access('${PP}', '${idOf(P)}')`);
 const privKey = await call(CONN, "list_tasks", { as: P, as_key: kp });
-check(privKey.text.includes("pk task private"), "with the key, the locked bot sees its private project's tasks");
+check(privKey.text.includes("pk task private"), "with the key and a grant, the bot sees its private project's tasks");
 const chiefSees = await call("pk-tok-chief", "list_tasks", { limit: 200 });
 check(!chiefSees.text.includes("pk task private"), "the chief of staff still does not see them");
 const otherSees = await call(CONN, "list_tasks", { as: A });
