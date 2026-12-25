@@ -1,6 +1,6 @@
 -- One setting per project: None, Light or Focus; closing is separate and reversible (made-up data).
 begin;
-select plan(20);
+select plan(24);
 insert into public.owners (user_id) values ('aaaaaaaa-0000-4000-8000-0000000000f1');
 insert into public.projects (id, name) values ('dddddddd-0000-4000-8000-0000000000f1', 'os-new');
 select is((select state from public.projects where name = 'os-new'), 'focus', 'a new project starts on Focus');
@@ -37,5 +37,14 @@ select throws_ok($$select public.create_task('cccccccc-0000-4000-8000-0000000000
 update public.projects set state = 'focus' where name = 'os-new';
 select is(public._wake_waiting((select b from public.bots b where name = 'os-bot'), null), 1, 'back on Focus the same task is waiting');
 select lives_ok($$select public.create_task('cccccccc-0000-4000-8000-0000000000f1', 'dddddddd-0000-4000-8000-0000000000f1', 'an idea')$$, 'and the worker can add again');
+-- the general rule: an owner-edited rule gets only the one sentence changed, never replaced by the repo text
+select is((select changed_by from public._rule_current('general')), 'seed', 'the untouched general rule was reseeded');
+select is((select position('none, light or focus' in body) > 0 from public._rule_current('general')), true, 'and names the new levels');
+-- an owner-edited rule: the same sentence swap the migration does, applied to the active text, keeps the owner's other words and the author
+set local role authenticated; select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-0000000000f1","role":"authenticated"}', true);
+select lives_ok($$select public.owner_set_rule('general', 'Mine. Projects are open, focus, parked or closed: if told project_cap_reached, stop and leave a note. End.', 'edit')$$, 'the owner edits the rule');
+reset role;
+select public._rule_put('general', replace((select body from public._rule_current('general')), 'Projects are open, focus, parked or closed:', 'Each project is set to none, light or focus, or is closed:'), (select changed_by from public._rule_current('general')), 'wording');
+select is((select body from public._rule_current('general')), 'Mine. Each project is set to none, light or focus, or is closed: if told project_cap_reached, stop and leave a note. End.', 'only the sentence changed, the owner''s other words stay');
 select * from finish();
 rollback;
