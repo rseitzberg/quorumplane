@@ -48,7 +48,7 @@ const box = async () => (await page.locator("#ss_box").innerText().catch(() => "
 await signIn();
 await page.evaluate(() => localStorage.setItem("qp_keycheck", "1")); await signIn();
 check("Settings shows the security-key section", /Second step \(security keys\)/i.test(await box()), await box());
-for (const [name, dev] of [["Key A", devA], ["Key B", devB]]) { await only(dev); await settle(300); await page.fill("#ss_kname", name); await page.waitForSelector("[data-addkey]:not([disabled])", { timeout: 20000 }); await page.click("[data-addkey]"); await settle(3500); }
+for (const [name, dev] of [["Key A", devA], ["Key B", devB]]) { await only(dev); await settle(300); await page.fill("#ss_kname", name); await page.waitForFunction(() => /^Ready/.test(document.getElementById("ss_kstat")?.textContent ?? ""), null, { timeout: 20000 }); await page.click("[data-addkey]"); await settle(3500); }
 const kreq = [...KREQ];
 check("every key request starts inside the tap, with the tap still counting", kreq.length >= 2 && kreq.every((r) => r.inTap && r.active), JSON.stringify(kreq));
 check("registering asks for ES256 and RS256 only, no extensions or hints, a display name, as the test page does", kreq.filter((r) => r.m === "create").every((r) => r.algs.join() === "-7,-257" && !r.ext && !r.hints && r.disp && !r.transports), JSON.stringify(kreq.filter((r) => r.m === "create")));
@@ -71,7 +71,7 @@ await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId: devB })
 await signOut(); await signIn("#today");
 check("after the password the app asks for a security key and shows no data", (await page.locator("[data-kc]").count()) === 1 && !/secret task/.test(await page.content()));
 await cdp.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId: devA, enabled: true }); await settle(300);
-await page.waitForSelector("[data-kc]:not([disabled])", { timeout: 20000 }); await page.click("[data-kc]"); await settle(4000);
+await page.waitForFunction(() => /^Ready/.test(document.getElementById("ss_msg")?.textContent ?? ""), null, { timeout: 20000 }); await page.click("[data-kc]"); await settle(4000);
 { const all = [...KREQ]; check("sign-in and test key requests also start inside the tap", all.filter((r) => r.m === "get").length >= 1 && all.filter((r) => r.m === "get").every((r) => r.inTap && r.active && !r.ext && !r.transports), JSON.stringify(all.filter((r) => r.m === "get"))); }
 check("the key opens the app", (await page.locator("[data-kc]").count()) === 0 && (await page.locator("#main").innerText()).length > 20);
 

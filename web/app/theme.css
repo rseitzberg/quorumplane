@@ -127,6 +127,7 @@ input[type=color]{padding:2px;width:3.2rem;min-height:40px;cursor:pointer}
 .cap textarea{width:100%;min-height:7rem}
 .cap input[type=text]{width:100%}
 button:disabled,select:disabled,input:disabled,textarea:disabled{opacity:.78;cursor:not-allowed}
+[data-addkey]:disabled,[data-kc]:disabled{opacity:.4;border-style:dashed}
 /* long names on a phone: wrap instead of widening the page */
 td,th{overflow-wrap:break-word}
 .tscroll{overflow-x:auto;max-width:100%}
