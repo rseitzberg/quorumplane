@@ -291,7 +291,7 @@ export async function drawBots(main, route) {
   const mb = (x) => x == null ? "" : x >= 1048576 ? (x / 1048576).toFixed(1) + " MB" : Math.max(0, Math.round(x / 1024)) + " KB";
   const live = (b) => b.paused ? "red" : b.last_seen && Date.now() - new Date(b.last_seen) < 3600e3 ? "green" : "grey";
   const me = await ownerMember();
-  const person = () => `<div class="pcard me"><span class="t1">${IC_PERSON}<b>${esc(me.name)}</b><span class="pill">Super admin</span></span><span class="s">Person · you · approves what the bots propose</span></div>`;
+  const person = () => `<div class="pcard me"><span class="t1">${IC_PERSON}<b>${esc(me.name)}</b><span class="pill">Super admin</span></span><span class="s">Person · you · approves what the team proposes</span></div>`;
   const item = (b) => { const u = U[b.id];
     return `<button class="pcard" data-open="${b.id}"><span class="t1"><span class="dot ${live(b)}"></span>${IC_BOT}<b>${esc(b.display_name || b.name)}</b><span class="pill">${esc(rn(b.role))}</span>${b.paused ? '<span class="chip r">paused</span>' : ""}</span>
       <span class="s">${esc(b.platform ?? "")} · seen ${ago(b.last_seen)} · working on ${n[b.name] ?? 0} · ${b.lane_projects.length} project${b.lane_projects.length === 1 ? "" : "s"}</span>
