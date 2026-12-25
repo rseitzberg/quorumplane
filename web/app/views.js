@@ -5,6 +5,8 @@
 let C, sb, esc, who, ago, DEMO, noteHtml;
 export function init(ctx) { C = ctx; ({ sb, esc, who, ago, DEMO, noteHtml } = ctx); }
 
+// Only http(s) addresses found in a task's notes become links (a textarea cannot hold one); anything else is never linked.
+const linksIn = (txt, esc) => { const u = [...new Set(String(txt ?? "").match(/https?:\/\/[^\s"'<>)]+/gi) ?? [])].slice(0, 5); return u.length ? `<p class="mut" data-links>Links in notes: ${u.map((x) => `<a href="${esc(x)}" rel="noopener noreferrer" target="_blank">${esc(x.replace(/^https?:\/\//i, "").slice(0, 48))}</a>`).join(" · ")}</p>` : ""; };
 const missing = (e) => !!e && (e.code === "PGRST202" || e.code === "42703" || e.code === "PGRST204" || /could not find the function|does not exist|schema cache/i.test(e.message ?? ""));
 const pref = (k, d) => { try { return localStorage.getItem("qp_" + k) ?? d; } catch { return d; } };
 const setPref = (k, v) => { try { localStorage.setItem("qp_" + k, v); } catch { /* private mode */ } };
@@ -574,7 +576,7 @@ export async function taskDetail(id, after) {
       <label class="fld dpick">Pick a date <input type="date" data-f="due" value="${esc(t.due ?? "")}"></label></div>
     <label class="fld">Project <select data-f="project_id"><option value="">None: stays in your Inbox</option>${projs.map((p) => `<option value="${p.id}" ${p.id === t.project_id ? "selected" : ""}>${esc(p.name)}${p.private ? " 🔒" : ""}</option>`).join("")}</select></label>
     <p class="mut pnote">A task in a project can be seen by the bots that work on that project. Without one it stays in your Inbox, which only your chief of staff can see. Private hides it from every bot.</p>
-    <label class="fld">Notes <textarea data-f="details" rows="3" placeholder="Notes">${esc(t.details ?? "")}</textarea></label>
+    <label class="fld">Notes <textarea data-f="details" rows="3" placeholder="Notes">${esc(t.details ?? "")}</textarea></label>${linksIn(t.details, esc)}
     <div class="two"><label class="fld">Priority <select data-f="priority">${PRI.map((p, i) => `<option value="${i}" ${i === t.priority ? "selected" : ""}>${p}</option>`).join("")}</select></label></div>
     <div class="fld">Who does it ${seg("who", [["me", "Just me"], ["bot", "A bot"]], t.assigned_to ? "bot" : "me")}
       <select data-assign ${t.assigned_to ? "" : "hidden"}>${bots.map((b) => `<option value="${b.id}" ${b.name === t.assigned_to ? "selected" : ""}>${esc(b.display_name || b.name)}</option>`).join("") || "<option value=''>No bot works on this project</option>"}</select></div>
