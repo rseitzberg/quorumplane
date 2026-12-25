@@ -421,8 +421,8 @@ async function joinNext(projectName, botName) {
   let pid = null;
   if (projectName) { const r = await sb.from("projects").select("id").eq("name", projectName).limit(1); pid = r.data?.[0]?.id ?? null; }
   document.body.insertAdjacentHTML("beforeend", `<div class="dim"></div><div class="sheet short" role="dialog" aria-modal="true"><div class="grab"></div><div class="in"><div class="phead"><h3>Approved</h3><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>
-    <p>${esc(botName || "The bot")} now works on ${esc(projectName || "the project")}. Next, let it start by itself when you give it work. It takes about 3 minutes, once.</p>
-    <div class="acts"><button data-close>Later</button>${pid ? `<button class="yes" data-go-wake="${esc(pid)}">Set up starting</button>` : ""}</div></div></div>`);
+    <p>${esc(botName || "The bot")} now works on ${esc(projectName || "the project")}. Next, set up its wake, so it starts by itself when you give it work. It takes about 3 minutes, once.</p>
+    <div class="acts"><button data-close>Later</button>${pid ? `<button class="yes" data-go-wake="${esc(pid)}">Set up wake</button>` : ""}</div></div></div>`);
   document.querySelector("[data-go-wake]")?.addEventListener("click", (e) => { const id = e.currentTarget.dataset.goWake; closeSheet(); go(`projects/${id}`); });
 }
 async function sheetAct(btn) {
