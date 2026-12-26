@@ -10,6 +10,9 @@ if (!DEMO && (!url || !key)) { document.getElementById("main").innerHTML = '<p c
 // The public demo never contacts a database: it draws these same screens from sample data (demo-data.js).
 const sb = DEMO ? (await import("./demo-data.js")).demoClient() : window.supabase.createClient(url, key);
 const $ = (id) => document.getElementById(id);
+const getP = (k, d) => { try { return localStorage.getItem("qp_" + k) ?? d; } catch { return d; } }, setP = (k, v) => { try { localStorage.setItem("qp_" + k, v); } catch {} };
+const holOff = () => new Set(String(getP("holidays_off", "")).split(",").filter(Boolean));
+import { FESTIVE } from "./characters.js";
 const esc = (s) => String(s ?? "").replace(/[&<>"'`]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "`": "&#96;" }[c]));
 const SS = DEMO ? null : await import("./second-step.js");   // the owner's second sign-in step (security keys, authenticator app, emergency key)
 if (SS) SS.init({ sb, esc, url });
@@ -634,6 +637,8 @@ async function drawView() {
       main.innerHTML = `<h1>Settings</h1><h2>Appearance</h2>${seg([["auto", "Match device"], ["light", "Light"], ["dark", "Dark"]], L.mode, "data-mode")}
         <h2>Color scheme</h2><div class="schemes">${cards}</div>
         ${L.scheme === "custom" ? `<h2>Your colors</h2><p class="mut">Pick a Go and a No color for light mode and for dark mode. Backgrounds and text stay as they are, and a color that is hard to read is adjusted automatically.</p>${row("light", "Light mode")}${row("dark", "Dark mode")}<p><button data-reset="1">Back to Ink blue</button></p>` : ""}
+        <h2>Holiday extras</h2><p class="mut">Bots wear a small festive extra (a hat, a scarf, hearts) around some dates, picked by the app from the calendar. Dates are for the northern hemisphere. Switch them all off, or just the ones you don't want.</p>${seg([["on", "On"], ["off", "Off"]], getP("holidays", "on"), "data-hol")}
+        <div class="seg" role="group" aria-label="Which holidays">${Object.entries(FESTIVE).map(([k, f]) => `<button data-holk="${k}" aria-pressed="${!holOff().has(k)}">${f.name}</button>`).join("")}</div>
         <h2>Preview</h2><div class="t"><b>Pay the sample invoice</b><small>Asked by a demo bot</small><p><button data-a="1">Approve</button> <button data-a="0">Reject</button> <span class="pill">Go pill</span></p></div>
         <p class="mut" id="smsg">${window.__ownerSynced ? "Saved on this device and on your other devices." : "Saved on this device. Sign in as the owner to have it follow you to other devices."}</p>`;
     };
@@ -644,6 +649,7 @@ async function drawView() {
     };
     draws(); extras();
     main.onclick = (e) => { const d = e.target.closest("button")?.dataset ?? {};
+      if (d.hol) setP("holidays", d.hol); else if (d.holk) { const o = holOff(); o.has(d.holk) ? o.delete(d.holk) : o.add(d.holk); setP("holidays_off", [...o].join(",")); } else
       if (d.mode) T.set({ mode: d.mode }); else if (d.scheme) T.set({ scheme: d.scheme }); else if (d.reset) T.set({ scheme: "inkblue" }); else return; draws(); extras(); };
     main.oninput = (e) => { const c = e.target.dataset?.c; if (!c || !hexOk(e.target.value)) return;
       const [m, k] = c.split("."), L = T.get(); L.custom[m][k] = e.target.value; T.set({ custom: L.custom });

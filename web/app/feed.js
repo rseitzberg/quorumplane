@@ -1,3 +1,6 @@
+import { pickFor, isAvatar, shapeOf, projectColors, projectIcons } from "./avatars.js";
+import { characterHtml, autoCharacters, isCharacter, festiveFor } from "./characters.js";
+import { sceneHtml } from "./scenes.js";
 // The Activity screen as a feed: one card per thing that happened, with a picture, a short line, a tag, and a place to comment.
 // The owner's comments and a bot's one-line replies hang under the post. Routine events (picked up, gave back, notes, check-ins)
 // fold into one row. Comments never approve anything; they are plain instructions, handled by the bot whose post it is.
@@ -113,7 +116,7 @@ export async function drawFeed(main, x) {
   // the items the posts stand for, read with the owner's own access (each one fails quietly on its own: that post is then an ordinary one)
   const get = async (q) => { try { const r = await q; return r.error ? null : r.data; } catch { return null; } };
   const [bots, projs, props, rules, joins] = await Promise.all([
-    get(sb.from("bots").select("name,display_name,role,lane_projects")), get(sb.from("projects").select("id,name")),
+    get(sb.from("bots").select("name,display_name,role,lane_projects,avatar,created_at")).then((r) => r ?? get(sb.from("bots").select("name,display_name,role,lane_projects,created_at"))).then((r) => r ?? get(sb.from("bots").select("name,display_name,role,lane_projects"))), get(sb.from("projects").select("id,name,avatar,color,created_at")).then((r) => r ?? get(sb.from("projects").select("id,name,avatar,created_at"))).then((r) => r ?? get(sb.from("projects").select("id,name"))),
     get(sb.from("proposals").select("id,bot,title,body,kind,status,created_at,decided_at").order("created_at", { ascending: false }).limit(100)),
     get(sb.from("rule_proposals").select("id,key,reason,bot,status,created_at,decided_at").order("created_at", { ascending: false }).limit(60)),
     get(sb.from("join_requests").select("id,project_name,purpose,status,created_at,decided_at").order("created_at", { ascending: false }).limit(60))]);
@@ -132,7 +135,7 @@ export async function drawFeed(main, x) {
       if (!cr.error) { canComment = true; for (const c of cr.data) (C[c.event_id] ??= []).push(c); }
     }
     const tid = [...new Set(batch.flatMap((e) => [e.task_id, e.kind === "needs_human" ? e.payload?.new_task : null]).filter(Boolean))];
-    if (tid.length) for (const t of (await get(sb.from("tasks").select("id,title,details,status,level,needs_human,chief_state,completed_at,snoozed_until").in("id", tid)) ?? await get(sb.from("tasks").select("id,title,details,status,level,needs_human,chief_state,completed_at").in("id", tid)) ?? [])) TASKS[t.id] = t;
+    if (tid.length) for (const t of (await get(sb.from("tasks").select("id,title,details,status,level,needs_human,chief_state,completed_at,snoozed_until,project_id").in("id", tid)) ?? await get(sb.from("tasks").select("id,title,details,status,level,needs_human,chief_state,completed_at,project_id").in("id", tid)) ?? [])) TASKS[t.id] = t;
     // a post about a task says which one (the log stores only the task id)
     for (const e of batch) if (!e.payload?.title && e.task_id && TASKS[e.task_id]?.title) e.payload = { ...(e.payload ?? {}), title: String(TASKS[e.task_id].title).replace(/^Needs you:\s*/i, "") };
     events.push(...batch); views();
@@ -140,7 +143,23 @@ export async function drawFeed(main, x) {
   await take(first);
   let how = pref("afeed", "new"), shown = 30, talkSince = null;
   if (how === "talk" && (demo)) how = "new";
-  const avatar = (n, s = "") => `<span class="av ${s}" style="background:${color(n)}" aria-hidden="true">${esc(String(n === "you" ? "You" : (BOT[n]?.display_name || (BOT[n]?.lane_projects?.length === 1 ? PN[BOT[n].lane_projects[0]] : null) || x.names?.[n] || n || "?")).slice(0, 1).toUpperCase())}</span>`;
+  const byJoin = (xs) => xs.slice().sort((a, b) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")) || a.name.localeCompare(b.name));
+  const CAUTO = autoCharacters(byJoin(bots ?? []).map((b) => b.name));
+  const pOrder = byJoin((projs ?? []).map((p) => ({ ...p, name: p.id }))).map((p) => p.id);   // join order, then id: never the name
+  const PAUTO = projectIcons(pOrder), PCOL = projectColors(pOrder);
+  const PA = Object.fromEntries((projs ?? []).map((p) => [p.id, p.avatar])), PC = Object.fromEntries((projs ?? []).map((p) => [p.id, p.color]));
+  // a bot's picture is a character with a face: its own (approved) choice, else one picked from its name; the mood comes from what happened and the
+  // festive extra from today's date (the owner can switch them off in Settings). The owner's comments keep a plain "You" disc.
+  const off = new Set(String(pref("holidays_off", "")).split(",").filter(Boolean)), holidays = pref("holidays", "on") !== "off", today = new Date();
+  const avatar = (n, s = "", mood = "neutral") => {
+    if (n === "you") return `<span class="av ${s}" style="background:${color(n)}" aria-hidden="true">You</span>`;
+    const b = BOT[n], key = isCharacter(b?.avatar) ? b.avatar : CAUTO[n], joined = b?.created_at ? new Date(b.created_at) : null;
+    return characterHtml(key, { mood, fest: holidays ? festiveFor(today, joined, off) : null }, s);
+  };
+  // the project a post belongs to (its task's project, else the bot's only project), with the colour and icon the scenes use
+  const projOf = (e) => { const id = TASKS[e.task_id]?.project_id ?? (BOT[e.actor]?.lane_projects?.length === 1 ? BOT[e.actor].lane_projects[0] : null), name = id ? PN[id] : null; return name ? { name, color: /^#[0-9a-f]{6}$/.test(PC[id] ?? "") ? PC[id] : PCOL[id] ?? color(id), icon: isAvatar(PA[id]) ? PA[id] : PAUTO[id] ?? pickFor(id) } : null; };
+  const SCENE_OF = { needs_human: "question", proposal: "proposal", rule_proposed: "proposal", memory_proposed: "proposal", join_requested: "proposal", sprint_proposed: "proposal" };
+  const moodOf = (e, k) => k === 2 ? (e._v?.keep ? "frustrated" : "worried") : k === 3 ? "happy" : "neutral";
   const stateLine = (c, bot) => c.state === "replied" ? `${dn(bot)} replied` : c.state === "handed" ? `Passed to ${dn(c.handed_to)}` : c.state === "seen" ? `Seen by ${dn(bot)}` : `Sent · waiting for ${dn(bot)}${c.bot_last_seen ? ", last active " + ago(c.bot_last_seen) : ""}`;
   const thread = (e, since = null) => {
     const cs = C[e.id] ?? []; if (!cs.length) return "";
@@ -148,11 +167,13 @@ export async function drawFeed(main, x) {
       ? `<div class="cm">${avatar("you")}<div><p class="clamp">${esc(c.text)}</p><small>${stateLine(c, e.actor)}${c.state === "sent" ? "" : " · " + ago(c.at)}</small></div></div>`
       : `<div class="cm">${avatar(c.author)}<div><p class="clamp">${esc(c.text)}</p><small>${dn(c.author)} · ${ago(c.at)}</small>${since != null && +new Date(c.at) > since ? ' <span class="tag need">New reply</span>' : ""}${c.needs_answer ? '<span class="tag need">Needs your answer</span> <button class="tagbtn" data-go="today">Open</button>' : ""}</div></div>`).join("")}</div>`;
   };
+  const pi = (pj) => `<span class="pi" style="background:${pj.color}"><svg viewBox="0 0 24 24" aria-hidden="true">${shapeOf(pj.icon)}</svg></span>`;
   const post = (e, since = null) => {
     const k = rank(e), tag = TAG[k], text = String(e.payload?.text ?? ""), title = e.payload?.title ?? "", v = e._v;
     const long = text.length > 140, body = v?.sentence ? v.sentence : `${esc(nice(e.kind))}${title && e.kind !== "daily_brief" ? ` <i>${esc(title)}</i>` : / (of|on|about)$/.test(nice(e.kind)) ? " a task" : ""}`;
-    return `<article class="fp" data-post="${e.id}" tabindex="0">${avatar(e.actor)}<div><div class="fh"><b>${dn(e.actor)}</b><span class="h">${ago(e.at)}</span></div>
-      <p class="fb clamp">${body}${text && !v?.sentence ? `<br><span class="mut">${esc(text)}</span>` : ""}</p>
+    const pj = projOf(e), big = pj && (k === 1 || k === 2 || k === 3), sc = big ? sceneHtml(k === 2 ? "problem" : k === 3 ? "finished" : SCENE_OF[e.kind] ?? "question", pj.color, pj.icon) : "";
+    return `<article class="fp" data-post="${e.id}" tabindex="0">${avatar(e.actor, "", moodOf(e, k))}<div><div class="fh"><b>${dn(e.actor)}</b><span class="h">${pj ? `${pi(pj)}${esc(pj.name)} · ` : ""}${ago(e.at)}</span></div>
+      <p class="fb clamp">${body}${text && !v?.sentence ? `<br><span class="mut">${esc(text)}</span>` : ""}</p>${sc}
       ${v?.line ? `<p class="mut ol">${esc(v.line)}</p>` : ""}${tag || v?.sheet ? `<div class="fs">${tag ? `<span class="tag ${tag[1]}">${tag[0]}</span>` : ""}${v?.sheet ? `<button class="tagbtn" data-openev="${e.id}">Open</button>` : ""}</div>` : ""}</div>
       ${thread(e, since)}${canComment ? `<form class="rep" data-reply="${e.id}"><input maxlength="1000" placeholder="Comment to ${dn(e.actor)}" aria-label="Comment to ${dn(e.actor)}" autocomplete="off"><button type="submit">Send</button></form>` : ""}</article>`;
   };
