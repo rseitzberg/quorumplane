@@ -1,7 +1,7 @@
 -- Pictures: the owner chooses one or clears it; nobody else can; a malformed name is refused. A bot can only ask (propose_picture):
 -- the picture changes when the owner approves, not before, and never when the owner declines. (made-up data)
 begin;
-select plan(18);
+select plan(17);
 insert into public.owners (user_id) values ('aaaaaaaa-0000-4000-8000-000000000001');
 insert into public.bots (id, name, platform, role, token_hash) values ('cccccccc-0000-4000-8000-0000000000f1', 'av-quill', 'claude', 'worker', 'av1');
 insert into public.projects (id, name) values ('dddddddd-0000-4000-8000-0000000000f1', 'Av - Project');
