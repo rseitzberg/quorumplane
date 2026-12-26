@@ -16,7 +16,7 @@ insert into public.bot_wake (bot_id, secret_id, daily_cap) values
   ('cccccccc-0000-4000-8000-0000000000d1', gen_random_uuid(), 6), ('cccccccc-0000-4000-8000-0000000000d2', gen_random_uuid(), 6);
 -- a worker cannot reach into another project, nor use the chief-only fields
 select throws_ok($$select public.create_task('cccccccc-0000-4000-8000-0000000000d1', '99999999-0000-4000-8000-0000000000d2', 'Add the agency')$$, 'P0001', 'out_of_lane', 'a worker cannot create a task in another project');
-select throws_ok($$select public.create_task('cccccccc-0000-4000-8000-0000000000d1', '99999999-0000-4000-8000-0000000000d1', 'Add the agency', null, 'ho-doer', 'x', 'next', 'ho-asker')$$, 'P0001', 'chief_only_fields', 'a worker cannot assign or name an asking bot');
+select throws_ok($$select public.create_task('cccccccc-0000-4000-8000-0000000000d1', '99999999-0000-4000-8000-0000000000d1', 'Add the agency', null, 'ho-doer', 'x', 'next', 'ho-asker')$$, 'P0001', 'chief_only_owner_bot', 'a worker cannot assign or name an asking bot');
 -- the chief creates it, assigned and marked as asked for by the other project's bot
 select lives_ok($$select public.create_task('cccccccc-0000-4000-8000-0000000000d3', '99999999-0000-4000-8000-0000000000d2', 'Plan a call to the made-up agency', 'Only ids and the link, no contact details', 'ho-doer', 'The call is planned and its review link is in the task', 'next', 'ho-asker')$$, 'the chief creates and assigns a task in the other project');
 select is((select asked_by from public.tasks where title = 'Plan a call to the made-up agency'), 'ho-asker', 'it records which bot asked');
