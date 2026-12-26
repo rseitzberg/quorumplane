@@ -365,7 +365,7 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     description: "Renew the leases on your tasks. Call every few minutes while working.",
     schema: { type: "object", properties: {} }, args: () => ({}) },
   { name: "add_note", rpc: "add_note", description: "Append a plain-text note (max 2000 characters) to a task. Give client_key to make a retry safe: the same key stores one note.",
-    schema: { type: "object", properties: { task_id: uuid, text: { type: "string" }, client_key: { type: "string" }, mood },
+    schema: { type: "object", properties: { task_id: uuid, text: { type: "string" }, client_key: { type: "string" } },
       required: ["task_id", "text"] },
     args: (a) => ({ p_task: a.task_id, p_text: a.text, p_key: a.client_key ?? null }) },
   { name: "read_memory", rpc: "read_memory",
