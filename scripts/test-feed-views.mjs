@@ -56,4 +56,10 @@ check(by(12).sentence === null, "an old proposal event with no item and no title
 check(ev.every((e) => !e._v?.sentence || !/[a-z]+_[a-z]+/.test(e._v.sentence)), "no raw event names in any sentence");
 const top = order(ev, "important", now).slice(0, 4).map((e) => e.id).sort((a, b) => a - b);
 check(top.join() === "1,2,4,10", "Most important first lists the open items for the owner first (the four of them), finished ones fall out of the top group (" + top + ")");
+const { autoMap, AVATARS } = await import("../web/app/avatars.js");
+const nm = ["grok-chief", "system-bot-coordination", "personal-websites", "personal-crm", "hvac-notebook", "personal-social-media-strategy", "personal-home", "personal-security", "personal-filing", "personal-language-learning", "personal-finance", "personal-hvac-business-plan", "charlesv-websites"];
+const am = autoMap(nm), am2 = autoMap([...nm, "a-new-bot"]);
+check(new Set(Object.values(am)).size === nm.length && AVATARS.length >= 20, "no two of today's bots share an automatic picture");
+check(nm.every((n) => am2[n] === am[n]) && am.charlesv_x === undefined, "a bot that joins later never changes an earlier bot's picture");
+check(am["personal-crm"] === "person" && am["personal-home"] === "house" && am["personal-security"] === "shield", "a fitting shape is used when the name makes it obvious");
 console.log(bad ? `FAIL (${bad} of ${n})` : `ok: ${n} feed view checks`); process.exit(bad ? 1 : 0);

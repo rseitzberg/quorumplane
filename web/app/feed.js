@@ -1,3 +1,4 @@
+import { avatarHtml, autoMap } from "./avatars.js";
 // The Activity screen as a feed: one card per thing that happened, with a picture, a short line, a tag, and a place to comment.
 // The owner's comments and a bot's one-line replies hang under the post. Routine events (picked up, gave back, notes, check-ins)
 // fold into one row. Comments never approve anything; they are plain instructions, handled by the bot whose post it is.
@@ -113,7 +114,7 @@ export async function drawFeed(main, x) {
   // the items the posts stand for, read with the owner's own access (each one fails quietly on its own: that post is then an ordinary one)
   const get = async (q) => { try { const r = await q; return r.error ? null : r.data; } catch { return null; } };
   const [bots, projs, props, rules, joins] = await Promise.all([
-    get(sb.from("bots").select("name,display_name,role,lane_projects")), get(sb.from("projects").select("id,name")),
+    get(sb.from("bots").select("name,display_name,role,lane_projects,avatar,created_at")).then((r) => r ?? get(sb.from("bots").select("name,display_name,role,lane_projects,created_at"))).then((r) => r ?? get(sb.from("bots").select("name,display_name,role,lane_projects"))), get(sb.from("projects").select("id,name,avatar")).then((r) => r ?? get(sb.from("projects").select("id,name"))),
     get(sb.from("proposals").select("id,bot,title,body,kind,status,created_at,decided_at").order("created_at", { ascending: false }).limit(100)),
     get(sb.from("rule_proposals").select("id,key,reason,bot,status,created_at,decided_at").order("created_at", { ascending: false }).limit(60)),
     get(sb.from("join_requests").select("id,project_name,purpose,status,created_at,decided_at").order("created_at", { ascending: false }).limit(60))]);
@@ -140,7 +141,10 @@ export async function drawFeed(main, x) {
   await take(first);
   let how = pref("afeed", "new"), shown = 30, talkSince = null;
   if (how === "talk" && (demo)) how = "new";
-  const avatar = (n, s = "") => `<span class="av ${s}" style="background:${color(n)}" aria-hidden="true">${esc(String(n === "you" ? "You" : (BOT[n]?.display_name || (BOT[n]?.lane_projects?.length === 1 ? PN[BOT[n].lane_projects[0]] : null) || x.names?.[n] || n || "?")).slice(0, 1).toUpperCase())}</span>`;
+  const AUTO = autoMap((bots ?? []).slice().sort((a, b) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")) || a.name.localeCompare(b.name)).map((b) => b.name));
+  const PA = Object.fromEntries((projs ?? []).map((p) => [p.id, p.avatar]));
+  // a bot's picture: its own choice, else its (single) project's, else one picked from its name; the owner's comments keep a plain "You" disc
+  const avatar = (n, s = "") => n === "you" ? `<span class="av ${s}" style="background:${color(n)}" aria-hidden="true">You</span>` : avatarHtml(BOT[n]?.avatar || (BOT[n]?.lane_projects?.length === 1 ? PA[BOT[n].lane_projects[0]] : "") || "", n, s, esc, AUTO);
   const stateLine = (c, bot) => c.state === "replied" ? `${dn(bot)} replied` : c.state === "handed" ? `Passed to ${dn(c.handed_to)}` : c.state === "seen" ? `Seen by ${dn(bot)}` : `Sent · waiting for ${dn(bot)}${c.bot_last_seen ? ", last active " + ago(c.bot_last_seen) : ""}`;
   const thread = (e, since = null) => {
     const cs = C[e.id] ?? []; if (!cs.length) return "";
