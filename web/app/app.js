@@ -529,7 +529,7 @@ async function drawView() {
     main.querySelector("[data-snzundo]")?.addEventListener("click", async (e) => { if (await V.unsnooze(e.currentTarget.dataset.snzundo)) { draw(); refreshBadge(); } });
     main.querySelectorAll("[data-lal]").forEach((b) => { b.onclick = async () => { await sb.rpc("owner_ack_limit_alert", { p_id: b.dataset.lal }); draw(); refreshBadge(); }; });
     if (owner && !DEMO) drawQuiet(main);
-    if (owner) drawWaiting(main);
+    if (owner) drawWaiting(main, B);
     if (pushOk) $("push").onclick = async () => {
       const msg = $("pushmsg");
       try {
@@ -946,7 +946,7 @@ function wireConnect() {
   });
 }
 // "Waiting on": everything that waits on something, grouped by who it waits on. Hidden on a database without the function yet.
-async function drawWaiting(main) {
+async function drawWaiting(main, B) {
   const r = await sb.rpc("owner_waiting_on");
   if (r.error || !r.data?.groups || !r.data.total) return;
   const G = [["owner", "On you"], ["project", "On another project"], ["person", "On someone else"], ["date", "On a date"], ["none", "No reason given yet"]];
@@ -956,8 +956,12 @@ async function drawWaiting(main) {
     date: "Nothing to do until that date. If the date has passed, open the project and tell the bot to carry on.",
     none: "The project has not said what it waits on. Your chief of staff has been told to ask it; opening the project shows its notes." };
   const age = (i) => (i.days === 0 ? "since today" : i.days === 1 ? "1 day" : i.days + " days");
+  const k0 = (i) => (r.data.groups.owner ?? []).includes(i) ? "owner" : "";
   const kindOf = (i) => { for (const [k] of G) if ((r.data.groups[k] ?? []).includes(i)) return k; return "none"; };
   const row = (i) => {
+    // a wait on the owner opens the question itself (it is on this screen already), so it can be answered right there
+    const q = k0(i) === "owner" ? (B?.reqs ?? []).find((x) => x.source_task === i.task_id || x.id === i.task_id) : null;
+    if (q && INFO["q" + q.id]) return `<div class="wrow2"><button class="rt" data-info="q${esc(q.id)}"><b>${esc(i.title)}</b><small>${esc(i.project ?? "No project")} · ${esc(i.waiting_on ?? "")}${i.next ? " Next: " + esc(i.next) : ""} · ${age(i)} · tap to answer</small></button>${infoBtn("q" + q.id)}</div>`;
     const key = "w" + i.task_id, k = kindOf(i), what = i.no_reason ? "Has not said what it waits on." : esc(i.waiting_on ?? "");
     INFO[key] = { title: i.title, html: `<p class="mut">${esc(i.project ?? "No project")} · ${age(i)}${i.sent_to_chief ? " · passed to your chief of staff" : ""}</p><p><b>Waiting on:</b> ${what}</p>${i.next ? `<p><b>Next:</b> ${esc(i.next)}</p>` : ""}<p><b>What you can do:</b> ${HELP[k]}</p>`,
       acts: i.project_id ? `<div class="acts"><button class="yes" data-goto="projects/${esc(i.project_id)}">Open the project</button></div>` : "" };
