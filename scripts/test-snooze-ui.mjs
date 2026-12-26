@@ -34,7 +34,7 @@ const email = `owner${Date.now()}@example.test`, password = "test-pass-12345";
 const u = await (await fetch(`${API}/auth/v1/admin/users`, { method: "POST", headers: sk, body: JSON.stringify({ email, password, email_confirm: true }) })).json();
 await rest("owners", "POST", { user_id: u.id });
 const session = await (await fetch(`${API}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: PK, "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) })).json();
-const today = new Date().toLocaleDateString("en-CA");
+const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });   // the browser below runs on Chicago time
 const [agency] = await rest("tasks", "POST", { title: "Call the temp agencies", level: "personal", status: "next", owner: "robert", due: today });
 await rest("tasks", "POST", { title: "Renew the library card", level: "personal", status: "next", owner: "robert", due: today });
 
@@ -65,6 +65,7 @@ if (process.env.OLD_DB === "1") {   // a database from before snooze: the screen
   check("no script errors", page.errors.length === 0, page.errors.join("; "));
   await browser.close(); server.close(); process.exit(fails.length ? 1 : 0);
 }
+await shot(page, "snooze-0-today");
 let text = await page.locator("#main").innerText();
 check("both tasks show on Today", /Call the temp agencies/.test(text) && /Renew the library card/.test(text));
 await page.locator('[data-info]', { hasText: "Call the temp agencies" }).first().click(); await page.waitForTimeout(500);
