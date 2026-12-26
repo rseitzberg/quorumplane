@@ -13,7 +13,7 @@ const color = (n) => { let h = 0; for (const c of String(n ?? "")) h = (h * 31 +
 // 1 needs the owner, 2 a problem, 3 finished work, 4 everything else
 export function rank(e) {
   if (e._v) return e._v.rank;
-  if (PROBLEM.has(e.kind) || (e.kind === "status" && ["blocked", "failed"].includes(e.payload?.result))) return 2;
+  if (PROBLEM.has(e.kind) || (e.kind === "status" && e.payload?.result === "blocked" && e.payload?.from === "review")) return 2;
   if (DONE.has(e.kind) || (e.kind === "status" && e.payload?.result === "done")) return 3;
   return 4;
 }
@@ -82,9 +82,12 @@ export function makeViews(events, L, h) {
     else if (e.kind === "status") {
       // a task changed state: name the task, say what the change means in words
       const t = T[e.task_id]?.title ?? pl.title, name = t ? q(clean(t)) : "a task", res = pl.result;
-      const sentence = res === "done" ? `finished ${name}` : res === "blocked" ? `could not finish ${name}: it was sent back too many times and is now blocked` : res === "next" ? `sent ${name} back for another try` : `moved ${name}${pl.from && res ? ` from ${plainKind(pl.from)} to ${plainKind(res)}` : ""}`;
-      const why = res === "blocked" ? "Blocked: the review sent it back more than twice, so it waits for a decision. Open the project's Board to look at it, then re-plan it or close it." : "";
-      v = { sentence, rank: res === "blocked" ? 2 : res === "done" ? 3 : 4, keep: res === "blocked", line: why ? "Sent back more than twice, now blocked" : "", sheet: why ? sheet(clean(t) || "Blocked task", who, e.at, "Blocked", why, null) : null };
+      // set_status writes this event two ways: a reviewer sending a task back (from review; blocked only after two retries = a real problem)
+      // or the bot itself moving its own task (doing to review or blocked = ordinary, it just cannot go on yet)
+      const retried = res === "blocked" && pl.from === "review", own = res === "blocked" && pl.from !== "review";
+      const sentence = res === "done" ? `finished ${name}` : retried ? `could not finish ${name}: review sent it back more than twice, so it is blocked` : own ? `marked ${name} as blocked: it cannot go on until something changes` : res === "review" ? `sent ${name} for review` : res === "next" ? `sent ${name} back for another try` : `moved ${name}${pl.from && res ? ` from ${plainKind(pl.from)} to ${plainKind(res)}` : ""}`;
+      const why = retried ? "Blocked: review sent it back more than twice, so it waits for a decision. Open the project's Board to look at it, then re-plan it or close it." : own ? "The bot marked its own task as blocked. Open the task on the project's Board to see what it is waiting for." : "";
+      v = { sentence, rank: retried ? 2 : res === "done" ? 3 : 4, keep: retried || own, line: retried ? "Sent back more than twice, now blocked" : own ? "Blocked until something changes" : "", sheet: why ? sheet(clean(t) || "Blocked task", who, e.at, "Blocked", why, null) : null };
     }
     else if (e.kind === "memory_accepted" || e.kind === "memory_rejected") {
       const ok = e.kind === "memory_accepted", by = pl.by ? ` from ${dn(pl.by)}` : "";
@@ -139,19 +142,19 @@ export async function drawFeed(main, x) {
   if (how === "talk" && (demo)) how = "new";
   const avatar = (n, s = "") => `<span class="av ${s}" style="background:${color(n)}" aria-hidden="true">${esc(String(n === "you" ? "You" : (BOT[n]?.display_name || (BOT[n]?.lane_projects?.length === 1 ? PN[BOT[n].lane_projects[0]] : null) || x.names?.[n] || n || "?")).slice(0, 1).toUpperCase())}</span>`;
   const stateLine = (c, bot) => c.state === "replied" ? `${dn(bot)} replied` : c.state === "handed" ? `Passed to ${dn(c.handed_to)}` : c.state === "seen" ? `Seen by ${dn(bot)}` : `Sent · waiting for ${dn(bot)}${c.bot_last_seen ? ", last active " + ago(c.bot_last_seen) : ""}`;
-  const thread = (e) => {
+  const thread = (e, since = null) => {
     const cs = C[e.id] ?? []; if (!cs.length) return "";
     return `<div class="th">${cs.map((c) => c.author === "owner"
-      ? `<div class="cm">${avatar("you")}<div><p>${esc(c.text)}</p><small>${stateLine(c, e.actor)}${c.state === "sent" ? "" : " · " + ago(c.at)}</small></div></div>`
-      : `<div class="cm">${avatar(c.author)}<div><p>${esc(c.text)}</p><small>${dn(c.author)} · ${ago(c.at)}</small>${c.needs_answer ? '<span class="tag need">Needs your answer</span> <button class="tagbtn" data-go="today">Open</button>' : ""}</div></div>`).join("")}</div>`;
+      ? `<div class="cm">${avatar("you")}<div><p class="clamp">${esc(c.text)}</p><small>${stateLine(c, e.actor)}${c.state === "sent" ? "" : " · " + ago(c.at)}</small></div></div>`
+      : `<div class="cm">${avatar(c.author)}<div><p class="clamp">${esc(c.text)}</p><small>${dn(c.author)} · ${ago(c.at)}</small>${since != null && +new Date(c.at) > since ? ' <span class="tag need">New reply</span>' : ""}${c.needs_answer ? '<span class="tag need">Needs your answer</span> <button class="tagbtn" data-go="today">Open</button>' : ""}</div></div>`).join("")}</div>`;
   };
-  const post = (e) => {
+  const post = (e, since = null) => {
     const k = rank(e), tag = TAG[k], text = String(e.payload?.text ?? ""), title = e.payload?.title ?? "", v = e._v;
     const long = text.length > 140, body = v?.sentence ? v.sentence : `${esc(nice(e.kind))}${title && e.kind !== "daily_brief" ? ` <i>${esc(title)}</i>` : / (of|on|about)$/.test(nice(e.kind)) ? " a task" : ""}`;
-    return `<article class="fp" data-post="${e.id}">${avatar(e.actor)}<div><div class="fh"><b>${dn(e.actor)}</b><span class="h">${ago(e.at)}</span></div>
-      <p class="fb">${body}${text && !v?.sentence ? `<br><span class="mut">${esc(long ? text.slice(0, 140) + "…" : text)}</span>${long ? ` <button class="more" data-full="${e.id}">Show more</button>` : ""}` : ""}</p>
+    return `<article class="fp" data-post="${e.id}" tabindex="0">${avatar(e.actor)}<div><div class="fh"><b>${dn(e.actor)}</b><span class="h">${ago(e.at)}</span></div>
+      <p class="fb clamp">${body}${text && !v?.sentence ? `<br><span class="mut">${esc(text)}</span>` : ""}</p>
       ${v?.line ? `<p class="mut ol">${esc(v.line)}</p>` : ""}${tag || v?.sheet ? `<div class="fs">${tag ? `<span class="tag ${tag[1]}">${tag[0]}</span>` : ""}${v?.sheet ? `<button class="tagbtn" data-openev="${e.id}">Open</button>` : ""}</div>` : ""}</div>
-      ${thread(e)}${canComment ? `<form class="rep" data-reply="${e.id}"><input maxlength="1000" placeholder="Comment to ${dn(e.actor)}" aria-label="Comment to ${dn(e.actor)}" autocomplete="off"><button type="submit">Send</button></form>` : ""}</article>`;
+      ${thread(e, since)}${canComment ? `<form class="rep" data-reply="${e.id}"><input maxlength="1000" placeholder="Comment to ${dn(e.actor)}" aria-label="Comment to ${dn(e.actor)}" autocomplete="off"><button type="submit">Send</button></form>` : ""}</article>`;
   };
   const line = (e) => `<div class="rl2"><b>${dn(e.actor)}</b> ${esc(nice(e.kind))}${e.payload?.title ? ` <span class="mut">${esc(e.payload.title)}</span>` : ""}<small>${ago(e.at)}</small></div>`;
   // Conversations: every post that has a comment, latest comment or reply on top; a dot marks replies that came after the owner last opened it
@@ -168,15 +171,33 @@ export async function drawFeed(main, x) {
     if (!er.error && er.data.length) await take({ data: { events: er.data, next_before: null } }, true);
   };
   let talkLoaded = false;
+  // the post's own page (a sheet over the feed, so Back returns to the same place): full text, the task and its history, every comment
+  const detail = (e) => {
+    const v = e._v, t = e.task_id ? TASKS[e.task_id] : null, text = String(e.payload?.text ?? ""), title = e.payload?.title ?? t?.title ?? "";
+    const hist = e.task_id ? events.filter((q) => q.task_id === e.task_id && q.id !== e.id).sort((a, b) => b.id - a.id).slice(0, 15) : [];
+    const cs = C[e.id] ?? [];
+    const html = `<p class="mut">${dn(e.actor)} · ${ago(e.at)}</p><p>${v?.sentence ? v.sentence : `${esc(nice(e.kind))}${title ? ` <i>${esc(title)}</i>` : ""}`}</p>
+      ${v?.sheet?.html ?? ""}${text ? `<div class="pre">${esc(text)}</div>` : ""}
+      ${t ? `<h4>The task</h4><p><b>${esc(String(t.title ?? "").replace(/^Needs you:\s*/i, ""))}</b><br><span class="mut">Status: ${esc(plainKind(t.status))}</span></p>` : ""}
+      ${hist.length ? `<h4>History of the task</h4>${hist.map(line).join("")}` : ""}
+      <h4>Comments${cs.length ? ` (${cs.length})` : ""}</h4>${cs.length ? cs.map((c) => `<p><b>${c.author === "owner" ? "You" : dn(c.author)}</b> <span class="mut">${ago(c.at)}</span><br>${esc(c.text)}</p>`).join("") : '<p class="mut">No comments yet. Write one under the post.</p>'}`;
+    return { title: title ? String(title).replace(/^Needs you:\s*/i, "") : "Post", html, go: v?.sheet?.go };
+  };
+  // a long text is cut after about three lines with "Show more" (the same on posts and comments)
+  const clampAll = () => main.querySelectorAll(".clamp").forEach((el) => {
+    if (el.dataset.cl || el.scrollHeight <= el.clientHeight + 1) return; el.dataset.cl = "1";
+    el.insertAdjacentHTML("afterend", '<button class="more" data-clamp>… Show more</button>');
+  });
   const draw = () => {
     const talk = how === "talk", since = talkSince ?? seenTs();
     const list = talk ? events.filter((e) => (C[e.id] ?? []).length).sort((a, b) => last(b) - last(a)) : order(events.filter((e) => !e._extra), how), cut = list.slice(0, shown); let html = "", run = [];
     const flush = () => { if (run.length) html += `<button class="rt" aria-expanded="false" data-fold>▸ ${run.length} routine update${run.length === 1 ? "" : "s"} (picked up, gave back, small notes)</button><div class="rb" hidden>${run.map(line).join("")}</div>`; run = []; };
-    for (const e of cut) { if (!talk && routine(e) && !(C[e.id] ?? []).length) run.push(e); else { flush(); html += (talk && unread(e, since) ? '<span class="tag need nr">New reply</span>' : "") + post(e); } }
+    for (const e of cut) { if (!talk && routine(e) && !(C[e.id] ?? []).length) run.push(e); else { flush(); html += post(e, talk ? since : null); } }
     flush();
     main.innerHTML = `<div class="fseg" role="group" aria-label="Order"><button data-how="new" class="${how === "new" ? "on" : ""}">Newest</button><button data-how="important" class="${how === "important" ? "on" : ""}">Important</button>${demo ? "" : `<button data-how="talk" class="${talk ? "on" : ""}" aria-label="Conversations"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg> Conversations${!talk && events.some((e) => unread(e, seenTs())) ? '<i class="dot" aria-label="new reply"></i>' : ""}</button>`}</div>
       ${demo ? '<p class="mut">Comments are off in the read-only demo.</p>' : canComment ? "" : '<p class="mut">Comments open after the next release.</p>'}
       ${talk && !list.length ? '<p class="mut">No conversations yet. Comment on any post and it will be listed here.</p>' : ""}${html}${list.length > shown ? `<button class="more" data-actmore>Show ${list.length - shown} more</button>` : nextBefore && !talk ? `<button class="more" data-actmore>Load older</button>` : ""}`;
+    clampAll();
   };
   if (how === "talk") { talkSince = seenTs(); await loadTalk(); }
   draw();
@@ -194,8 +215,13 @@ export async function drawFeed(main, x) {
     if (am) { if (order(events, how).length > shown) shown += 30; else { am.disabled = true; const r = await source(nextBefore); if (r.error) { nextBefore = null; } else await take(r); shown += 30; } return void draw(); }
     const f = t.closest("[data-fold]"); if (f) { const open = f.getAttribute("aria-expanded") !== "true"; f.setAttribute("aria-expanded", String(open)); f.textContent = f.textContent.replace(/^[▸▾]/, open ? "▾" : "▸"); f.nextElementSibling.hidden = !open; return; }
     const oe = t.closest("[data-openev]"); if (oe) { const e = events.find((q) => String(q.id) === oe.dataset.openev); if (e?._v?.sheet && x.openInfo) x.openInfo("fe" + e.id, e._v.sheet); return; }
+    const cl = t.closest("[data-clamp]"); if (cl) { cl.previousElementSibling?.classList.remove("clamp"); cl.remove(); return; }
     const m = t.closest("[data-full]"); if (m) { const e = events.find((q) => String(q.id) === m.dataset.full); const p = m.closest(".fb").querySelector(".mut"); p.textContent = String(e?.payload?.text ?? ""); m.remove(); }
+    // a tap on the post itself (not on a button, link, text box or "Show more") opens its own page
+    const art = t.closest("[data-post]");
+    if (art && !t.closest("button, a, input, textarea, form, .th") && x.openInfo && !getSelection()?.toString()) { const e = events.find((q) => String(q.id) === art.dataset.post); if (e) { const d = detail(e); x.openInfo("fp" + e.id, d); } }
   }, opt);
+  main.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && ev.target.matches?.("[data-post]") && x.openInfo) { const e = events.find((q) => String(q.id) === ev.target.dataset.post); if (e) x.openInfo("fp" + e.id, detail(e)); } }, opt);
   main.addEventListener("submit", async (ev) => {
     const form = ev.target.closest("[data-reply]"); if (!form) return; ev.preventDefault();
     const input = form.querySelector("input"), text = input.value.trim(); if (!text) return;

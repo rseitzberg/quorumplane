@@ -396,3 +396,5 @@ main details.waiting h3{font-size:.95rem;margin:.9rem 0 .3rem;color:var(--mute)}
 .fs{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;margin-top:.4rem}.fs .tag,.fs .tagbtn{margin:0}
 .fseg .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--alert);margin-left:.3rem;vertical-align:middle}.fseg svg{vertical-align:-2px}.nr{margin:.5rem 0 -.2rem .2rem}
 .fseg button{white-space:nowrap;padding:0 .4rem;display:inline-flex;align-items:center;justify-content:center;gap:.3rem;font-size:.85rem}.fseg .dot{margin-left:0}
+.clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.fp[data-post]{cursor:pointer}.fp .clamp+.more{display:block;margin-top:.15rem}.pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.fp .clamp+.more{min-height:0;padding:0;margin:.1rem 0 .2rem;line-height:1.3}

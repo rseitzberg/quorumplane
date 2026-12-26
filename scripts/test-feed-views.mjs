@@ -32,7 +32,10 @@ const L = { chief: "chief", projects: { pr1: "Social" },
   joins: [{ id: "j1", project_name: "Websites", purpose: "x", status: "pending", created_at: at(18) }] };
 const st = [{ id: 90, at: at(1), actor: "bot-a", kind: "status", task_id: "t-open", payload: { from: "review", requested: "next", result: "blocked" } }, { id: 91, at: at(1), actor: "bot-a", kind: "status", task_id: "nope", payload: { result: "done" } }];
 makeViews(st, { tasks: { "t-open": { id: "t-open", title: "Import contacts" } } }, h);
-check(/Import contacts/.test(st[0]._v.sentence) && rank(st[0]) === 2 && st[0]._v.sheet, "a task that ended up blocked names the task, is a Problem and can be opened");
+check(/Import contacts/.test(st[0]._v.sentence) && rank(st[0]) === 2 && st[0]._v.sheet, "a task a reviewer sent back too many times names the task, is a Problem and can be opened");
+const own = [{ id: 92, at: at(1), actor: "bot-a", kind: "status", task_id: "t-open", payload: { from: "doing", requested: "blocked", result: "blocked" } }];
+makeViews(own, { tasks: { "t-open": { id: "t-open", title: "Import contacts" } } }, h);
+check(rank(own[0]) === 4 && !/too many/.test(own[0]._v.sentence) && /blocked/.test(own[0]._v.sentence), "a bot marking its own task blocked is an ordinary post, not a Problem, and never says it was sent back");
 check(/a task/.test(st[1]._v.sentence) && rank(st[1]) === 3, "a status change with no task found still reads as a full sentence");
 makeViews(ev, L, h);
 const by = (id) => ev.find((e) => e.id === id)._v;
