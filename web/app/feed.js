@@ -13,7 +13,7 @@ const color = (n) => { let h = 0; for (const c of String(n ?? "")) h = (h * 31 +
 // 1 needs the owner, 2 a problem, 3 finished work, 4 everything else
 export function rank(e) {
   if (e._v) return e._v.rank;
-  if (PROBLEM.has(e.kind) || (e.kind === "status" && ["blocked", "failed"].includes(e.payload?.result))) return 2;
+  if (PROBLEM.has(e.kind) || (e.kind === "status" && e.payload?.result === "blocked" && e.payload?.from === "review")) return 2;
   if (DONE.has(e.kind) || (e.kind === "status" && e.payload?.result === "done")) return 3;
   return 4;
 }
@@ -79,6 +79,16 @@ export function makeViews(events, L, h) {
       const st = later ? `${later.kind === "memory_accepted" ? "Accepted" : "Rejected"} by ${dn(later.actor)} · ${ago(later.at)}` : `Waiting for ${chief}`;
       v = { sentence: `proposed a project note ${q(key)}${L.projects?.[pl.project] && dn(e.actor) !== esc(L.projects[pl.project]) ? ` for ${esc(L.projects[pl.project])}` : ""}`, rank: 4, keep: true, line: st, sheet: sheet(key, who, e.at, st, null, null) };
     }
+    else if (e.kind === "status") {
+      // a task changed state: name the task, say what the change means in words
+      const t = T[e.task_id]?.title ?? pl.title, name = t ? q(clean(t)) : "a task", res = pl.result;
+      // set_status writes this event two ways: a reviewer sending a task back (from review; blocked only after two retries = a real problem)
+      // or the bot itself moving its own task (doing to review or blocked = ordinary, it just cannot go on yet)
+      const retried = res === "blocked" && pl.from === "review", own = res === "blocked" && pl.from !== "review";
+      const sentence = res === "done" ? `finished ${name}` : retried ? `could not finish ${name}: review sent it back more than twice, so it is blocked` : own ? `marked ${name} as blocked: it cannot go on until something changes` : res === "review" ? `sent ${name} for review` : res === "next" ? `sent ${name} back for another try` : `moved ${name}${pl.from && res ? ` from ${plainKind(pl.from)} to ${plainKind(res)}` : ""}`;
+      const why = retried ? "Blocked: review sent it back more than twice, so it waits for a decision. Open the project's Board to look at it, then re-plan it or close it." : own ? "The bot marked its own task as blocked. Open the task on the project's Board to see what it is waiting for." : "";
+      v = { sentence, rank: retried ? 2 : res === "done" ? 3 : 4, keep: retried || own, line: "", sheet: why ? sheet(clean(t) || "Blocked task", who, e.at, "Blocked", why, null) : null };
+    }
     else if (e.kind === "memory_accepted" || e.kind === "memory_rejected") {
       const ok = e.kind === "memory_accepted", by = pl.by ? ` from ${dn(pl.by)}` : "";
       v = { sentence: `${ok ? "accepted" : "rejected"} a project note ${q(pl.key ?? "")}${by}`, rank: ok ? 3 : 4, keep: true, line: "" };
@@ -92,66 +102,138 @@ const WHY = { post_not_found: "This post cannot be commented on.", comment_lengt
 
 export async function drawFeed(main, x) {
   const { sb, esc, who, ago, nice, demo, pref, setPref, stateMsg } = x;
-  const r = await sb.from("events").select("id,at,actor,kind,payload").order("id", { ascending: false }).limit(120);
-  if (r.error || !r.data.length) return stateMsg(main, r, "activity", "Nothing has happened yet. Every pickup, note, approval and change will be listed here as it happens.");
-  const events = r.data.filter((e) => !HIDE.has(e.kind));
-  const ids = events.map((e) => e.id);
-  let canComment = false, C = {};
-  if (!demo) {
-    const cr = await sb.rpc("owner_comments", { p_events: ids });
-    if (!cr.error) { canComment = true; for (const c of cr.data) (C[c.event_id] ??= []).push(c); } else if (!missing(cr.error)) canComment = false;
-  }
+  // where the posts come from: the whole log (Activity screen) or one page of it (a project's or a bot's own log)
+  const source = x.source ?? (async (before) => {
+    let q = sb.from("events").select("id,at,actor,kind,task_id,payload").order("id", { ascending: false }).limit(120); if (before) q = q.lt("id", before);
+    const r = await q; return r.error ? r : { data: { events: r.data, next_before: r.data.length >= 120 ? r.data[r.data.length - 1].id : null } };
+  });
+  const first = await source(null);
+  if (first.error || !(first.data.events ?? []).length) return stateMsg(main, first, "activity", x.empty ?? "Nothing has happened yet. Every pickup, note, approval and change will be listed here as it happens.");
+  const events = []; let nextBefore = null, canComment = false; const C = {}, TASKS = {};
   // the items the posts stand for, read with the owner's own access (each one fails quietly on its own: that post is then an ordinary one)
   const get = async (q) => { try { const r = await q; return r.error ? null : r.data; } catch { return null; } };
-  const tid = [...new Set(events.filter((e) => e.kind === "needs_human" && e.payload?.new_task).map((e) => e.payload.new_task))];
-  const [bots, projs, props, rules, joins, tasks] = await Promise.all([
+  const [bots, projs, props, rules, joins] = await Promise.all([
     get(sb.from("bots").select("name,display_name,role,lane_projects")), get(sb.from("projects").select("id,name")),
     get(sb.from("proposals").select("id,bot,title,body,kind,status,created_at,decided_at").order("created_at", { ascending: false }).limit(100)),
     get(sb.from("rule_proposals").select("id,key,reason,bot,status,created_at,decided_at").order("created_at", { ascending: false }).limit(60)),
-    get(sb.from("join_requests").select("id,project_name,purpose,status,created_at,decided_at").order("created_at", { ascending: false }).limit(60)),
-    tid.length ? get(sb.from("tasks").select("id,title,details,status,level,needs_human,chief_state,completed_at,snoozed_until").in("id", tid)).then((r) => r ?? get(sb.from("tasks").select("id,title,details,status,level,needs_human,chief_state,completed_at").in("id", tid))) : Promise.resolve([])]);
+    get(sb.from("join_requests").select("id,project_name,purpose,status,created_at,decided_at").order("created_at", { ascending: false }).limit(60))]);
   const PN = Object.fromEntries((projs ?? []).map((p) => [p.id, p.name])), BOT = Object.fromEntries((bots ?? []).map((b) => [b.name, b]));
   // a readable name: the display name; else the project the bot works on (a project bot is named after its project); else the id with spaces
   const dn = (n) => { const b = BOT[n]; const nm = x.names?.[n] || b?.display_name || (b?.lane_projects?.length === 1 ? PN[b.lane_projects[0]] : null) || String(n ?? "").replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
     return esc(nm); };
-  makeViews(events, { chief: (bots ?? []).find((b) => b.role === "chief_of_staff")?.name, projects: PN, props: props ?? [], rules: rules ?? [], joins: joins ?? [], tasks: Object.fromEntries((tasks ?? []).map((t) => [t.id, { ...t, snoozed: !!t.snoozed_until && new Date(t.snoozed_until) > new Date() }])) }, { esc, ago, dn, nice });
-  let how = pref("afeed", "new"), shown = 30;
+  const views = () => makeViews(events, { chief: (bots ?? []).find((b) => b.role === "chief_of_staff")?.name, projects: PN, props: props ?? [], rules: rules ?? [], joins: joins ?? [], tasks: Object.fromEntries(Object.values(TASKS).map((t) => [t.id, { ...t, snoozed: !!t.snoozed_until && new Date(t.snoozed_until) > new Date() }])) }, { esc, ago, dn, nice });
+  // take in a page of events: hide the noise, read their comments and the tasks they mention, work out each post's state
+  const take = async (res, extra = false) => {
+    const batch = (res.data.events ?? []).filter((e) => !HIDE.has(e.kind)).map((e) => (e.payload?.title || !e.task_title ? e : { ...e, payload: { ...(e.payload ?? {}), title: e.task_title } }));
+    if (!extra) nextBefore = res.data.next_before ?? null;
+    if (extra) for (const e of batch) e._extra = true;
+    if (!demo) {
+      const cr = await sb.rpc("owner_comments", { p_events: batch.map((e) => e.id) });
+      if (!cr.error) { canComment = true; for (const c of cr.data) (C[c.event_id] ??= []).push(c); }
+    }
+    const tid = [...new Set(batch.flatMap((e) => [e.task_id, e.kind === "needs_human" ? e.payload?.new_task : null]).filter(Boolean))];
+    if (tid.length) for (const t of (await get(sb.from("tasks").select("id,title,details,status,level,needs_human,chief_state,completed_at,snoozed_until").in("id", tid)) ?? await get(sb.from("tasks").select("id,title,details,status,level,needs_human,chief_state,completed_at").in("id", tid)) ?? [])) TASKS[t.id] = t;
+    // a post about a task says which one (the log stores only the task id)
+    for (const e of batch) if (!e.payload?.title && e.task_id && TASKS[e.task_id]?.title) e.payload = { ...(e.payload ?? {}), title: String(TASKS[e.task_id].title).replace(/^Needs you:\s*/i, "") };
+    events.push(...batch); views();
+  };
+  await take(first);
+  let how = pref("afeed", "new"), shown = 30, talkSince = null;
+  if (how === "talk" && (demo)) how = "new";
   const avatar = (n, s = "") => `<span class="av ${s}" style="background:${color(n)}" aria-hidden="true">${esc(String(n === "you" ? "You" : (BOT[n]?.display_name || (BOT[n]?.lane_projects?.length === 1 ? PN[BOT[n].lane_projects[0]] : null) || x.names?.[n] || n || "?")).slice(0, 1).toUpperCase())}</span>`;
   const stateLine = (c, bot) => c.state === "replied" ? `${dn(bot)} replied` : c.state === "handed" ? `Passed to ${dn(c.handed_to)}` : c.state === "seen" ? `Seen by ${dn(bot)}` : `Sent · waiting for ${dn(bot)}${c.bot_last_seen ? ", last active " + ago(c.bot_last_seen) : ""}`;
-  const thread = (e) => {
+  const thread = (e, since = null) => {
     const cs = C[e.id] ?? []; if (!cs.length) return "";
     return `<div class="th">${cs.map((c) => c.author === "owner"
-      ? `<div class="cm">${avatar("you")}<div><p>${esc(c.text)}</p><small>${stateLine(c, e.actor)}${c.state === "sent" ? "" : " · " + ago(c.at)}</small></div></div>`
-      : `<div class="cm">${avatar(c.author)}<div><p>${esc(c.text)}</p><small>${dn(c.author)} · ${ago(c.at)}</small>${c.needs_answer ? '<span class="tag need">Needs your answer</span> <button class="tagbtn" data-go="today">Open</button>' : ""}</div></div>`).join("")}</div>`;
+      ? `<div class="cm">${avatar("you")}<div><p class="clamp">${esc(c.text)}</p><small>${stateLine(c, e.actor)}${c.state === "sent" ? "" : " · " + ago(c.at)}</small></div></div>`
+      : `<div class="cm">${avatar(c.author)}<div><p class="clamp">${esc(c.text)}</p><small>${dn(c.author)} · ${ago(c.at)}</small>${since != null && +new Date(c.at) > since ? ' <span class="tag need">New reply</span>' : ""}${c.needs_answer ? '<span class="tag need">Needs your answer</span> <button class="tagbtn" data-go="today">Open</button>' : ""}</div></div>`).join("")}</div>`;
   };
-  const post = (e) => {
+  const post = (e, since = null) => {
     const k = rank(e), tag = TAG[k], text = String(e.payload?.text ?? ""), title = e.payload?.title ?? "", v = e._v;
-    const long = text.length > 140, body = v?.sentence ? v.sentence : `${esc(nice(e.kind))}${title && e.kind !== "daily_brief" ? ` <i>${esc(title)}</i>` : ""}`;
-    return `<article class="fp" data-post="${e.id}">${avatar(e.actor)}<div><div class="fh"><b>${dn(e.actor)}</b><span class="h">${ago(e.at)}</span></div>
-      <p class="fb">${body}${text && !v?.sentence ? `<br><span class="mut">${esc(long ? text.slice(0, 140) + "…" : text)}</span>${long ? ` <button class="more" data-full="${e.id}">Show more</button>` : ""}` : ""}</p>
-      ${v?.line ? `<p class="mut ol">${esc(v.line)}</p>` : ""}${tag ? `<span class="tag ${tag[1]}">${tag[0]}</span>` : ""}${v?.sheet ? ` <button class="tagbtn" data-openev="${e.id}">Open</button>` : ""}</div>
-      ${thread(e)}${canComment ? `<form class="rep" data-reply="${e.id}"><input maxlength="1000" placeholder="Comment to ${dn(e.actor)}" aria-label="Comment to ${dn(e.actor)}" autocomplete="off"><button type="submit">Send</button></form>` : ""}</article>`;
+    const long = text.length > 140, body = v?.sentence ? v.sentence : `${esc(nice(e.kind))}${title && e.kind !== "daily_brief" ? ` <i>${esc(title)}</i>` : / (of|on|about)$/.test(nice(e.kind)) ? " a task" : ""}`;
+    return `<article class="fp" data-post="${e.id}" tabindex="0">${avatar(e.actor)}<div><div class="fh"><b>${dn(e.actor)}</b><span class="h">${ago(e.at)}</span></div>
+      <p class="fb clamp">${body}${text && !v?.sentence ? `<br><span class="mut">${esc(text)}</span>` : ""}</p>
+      ${v?.line ? `<p class="mut ol">${esc(v.line)}</p>` : ""}${tag || v?.sheet ? `<div class="fs">${tag ? `<span class="tag ${tag[1]}">${tag[0]}</span>` : ""}${v?.sheet ? `<button class="tagbtn" data-openev="${e.id}">Open</button>` : ""}</div>` : ""}</div>
+      ${thread(e, since)}${canComment ? `<form class="rep" data-reply="${e.id}"><input maxlength="1000" placeholder="Comment to ${dn(e.actor)}" aria-label="Comment to ${dn(e.actor)}" autocomplete="off"><button type="submit">Send</button></form>` : ""}</article>`;
   };
-  const line = (e) => `<div class="rl2"><b>${dn(e.actor)}</b> ${esc(nice(e.kind))}${e.payload?.title ? ` <span class="mut">${esc(e.payload.title)}</span>` : ""}<small>${ago(e.at)}</small></div>`;
+  const line = (e) => `<div class="rl2"><b>${dn(e.actor)}</b> ${e.kind === "status" && e.payload?.result ? `changed the status${e.payload.from ? " from " + esc(plainKind(e.payload.from)) : ""} to ${esc(plainKind(e.payload.result))}` : esc(nice(e.kind))}${e.payload?.title && e.kind !== "status" ? ` <span class="mut">${esc(e.payload.title)}</span>` : ""}<small>${ago(e.at)}</small></div>`;
+  // Conversations: every post that has a comment, latest comment or reply on top; a dot marks replies that came after the owner last opened it
+  const SEEN = "convseen", seenTs = () => Number(pref(SEEN, "0")) || 0;
+  const last = (e) => Math.max(0, ...(C[e.id] ?? []).map((c) => +new Date(c.at)));
+  const unread = (e, since) => (C[e.id] ?? []).some((c) => c.author !== "owner" && +new Date(c.at) > since);
+  const loadTalk = async () => {   // commented posts older than the page already loaded
+    if (talkLoaded || demo || x.source) return; talkLoaded = true;
+    const cr = await sb.from("comments").select("event_id,created_at").order("created_at", { ascending: false }).limit(300);
+    if (cr.error) return;
+    const have = new Set(events.map((e) => e.id)), need = [...new Set(cr.data.map((c) => c.event_id))].filter((id) => !have.has(id)).slice(0, 150);
+    if (!need.length) return;
+    const er = await sb.from("events").select("id,at,actor,kind,task_id,payload").in("id", need);
+    if (!er.error && er.data.length) await take({ data: { events: er.data, next_before: null } }, true);
+  };
+  let talkLoaded = false;
+  // the post's own page (a sheet over the feed, so Back returns to the same place): full text, the task and its history, every comment
+  const detail = (e) => {
+    const v = e._v, t = e.task_id ? TASKS[e.task_id] : null, text = String(e.payload?.text ?? ""), title = e.payload?.title ?? t?.title ?? "";
+    const hist = e.task_id ? events.filter((q) => q.task_id === e.task_id && q.id !== e.id).sort((a, b) => b.id - a.id).slice(0, 15) : [];
+    const cs = C[e.id] ?? [];
+    const html = `<p class="mut">${dn(e.actor)} · ${ago(e.at)}</p><p>${v?.sentence ? v.sentence : `${esc(nice(e.kind))}${title ? ` <i>${esc(title)}</i>` : ""}`}</p>
+      ${v?.sheet?.html ?? ""}${text ? `<div class="pre">${esc(text)}</div>` : ""}
+      ${t ? `<h4>The task</h4><p><b>${esc(String(t.title ?? "").replace(/^Needs you:\s*/i, ""))}</b><br><span class="mut">Status: ${esc(plainKind(t.status))}</span></p>` : ""}
+      ${hist.length ? `<h4>History of the task</h4>${hist.map(line).join("")}` : ""}
+      <h4>Comments${cs.length ? ` (${cs.length})` : ""}</h4>${cs.length ? cs.map((c) => `<p><b>${c.author === "owner" ? "You" : dn(c.author)}</b> <span class="mut">${ago(c.at)}</span><br>${esc(c.text)}</p>`).join("") : '<p class="mut">No comments yet.</p>'}
+      ${canComment ? `<form class="rep" data-sheetreply="${e.id}"><input maxlength="1000" placeholder="Comment to ${dn(e.actor)}" aria-label="Comment to ${dn(e.actor)}" autocomplete="off"><button type="submit">Send</button></form>` : ""}`;
+    return { title: title ? String(title).replace(/^Needs you:\s*/i, "") : "Post", html, go: v?.sheet?.go };
+  };
+  // a long text is cut after about three lines with "Show more" (the same on posts and comments)
+  const clampAll = () => main.querySelectorAll(".clamp").forEach((el) => {
+    if (el.dataset.cl || el.scrollHeight <= el.clientHeight + 1) return; el.dataset.cl = "1";
+    el.insertAdjacentHTML("afterend", '<button class="more" data-clamp>Show more</button>');
+  });
   const draw = () => {
-    const list = order(events, how), cut = list.slice(0, shown); let html = "", run = [];
+    const talk = how === "talk", since = talkSince ?? seenTs();
+    const list = talk ? events.filter((e) => (C[e.id] ?? []).length).sort((a, b) => last(b) - last(a)) : order(events.filter((e) => !e._extra), how), cut = list.slice(0, shown); let html = "", run = [];
     const flush = () => { if (run.length) html += `<button class="rt" aria-expanded="false" data-fold>▸ ${run.length} routine update${run.length === 1 ? "" : "s"} (picked up, gave back, small notes)</button><div class="rb" hidden>${run.map(line).join("")}</div>`; run = []; };
-    for (const e of cut) { if (routine(e)) run.push(e); else { flush(); html += post(e); } }
+    for (const e of cut) { if (!talk && routine(e) && !(C[e.id] ?? []).length) run.push(e); else { flush(); html += post(e, talk ? since : null); } }
     flush();
-    main.innerHTML = `<div class="fseg" role="group" aria-label="Order"><button data-how="new" class="${how === "new" ? "on" : ""}">Newest first</button><button data-how="important" class="${how === "important" ? "on" : ""}">Most important first</button></div>
+    main.innerHTML = `<div class="fseg" role="group" aria-label="Order"><button data-how="new" class="${how === "new" ? "on" : ""}">Newest</button><button data-how="important" class="${how === "important" ? "on" : ""}">Important</button>${demo ? "" : `<button data-how="talk" class="${talk ? "on" : ""}" aria-label="Conversations"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg> Conversations${!talk && events.some((e) => unread(e, seenTs())) ? '<i class="dot" aria-label="new reply"></i>' : ""}</button>`}</div>
       ${demo ? '<p class="mut">Comments are off in the read-only demo.</p>' : canComment ? "" : '<p class="mut">Comments open after the next release.</p>'}
-      ${html}${list.length > shown ? `<button class="more" data-actmore>Show ${list.length - shown} more</button>` : ""}`;
+      ${talk && !list.length ? '<p class="mut">No conversations yet. Comment on any post and it will be listed here.</p>' : ""}${html}${list.length > shown ? `<button class="more" data-actmore>Show ${list.length - shown} more</button>` : nextBefore && !talk ? `<button class="more" data-actmore>Load older</button>` : ""}`;
+    clampAll();
   };
+  if (how === "talk") { talkSince = seenTs(); await loadTalk(); }
   draw();
+  if (how === "talk") setPref(SEEN, String(Date.now()));
   main._feedAbort?.abort(); const ac = (main._feedAbort = new AbortController()), opt = { signal: ac.signal };
-  main.addEventListener("click", (ev) => {
+  main.addEventListener("click", async (ev) => {
     const t = ev.target;
-    const h = t.closest("[data-how]"); if (h) { how = h.dataset.how; setPref("afeed", how); return void draw(); }
-    if (t.closest("[data-actmore]")) { shown += 30; return void draw(); }
+    const h = t.closest("[data-how]");
+    if (h) {
+      how = h.dataset.how; setPref("afeed", how); shown = 30;
+      if (how === "talk") { talkSince = seenTs(); await loadTalk(); draw(); setPref(SEEN, String(Date.now())); } else { talkSince = null; draw(); }
+      return;
+    }
+    const am = t.closest("[data-actmore]");
+    if (am) { if (order(events, how).length > shown) shown += 30; else { am.disabled = true; const r = await source(nextBefore); if (r.error) { nextBefore = null; } else await take(r); shown += 30; } return void draw(); }
     const f = t.closest("[data-fold]"); if (f) { const open = f.getAttribute("aria-expanded") !== "true"; f.setAttribute("aria-expanded", String(open)); f.textContent = f.textContent.replace(/^[▸▾]/, open ? "▾" : "▸"); f.nextElementSibling.hidden = !open; return; }
     const oe = t.closest("[data-openev]"); if (oe) { const e = events.find((q) => String(q.id) === oe.dataset.openev); if (e?._v?.sheet && x.openInfo) x.openInfo("fe" + e.id, e._v.sheet); return; }
+    const cl = t.closest("[data-clamp]"); if (cl) { cl.previousElementSibling?.classList.remove("clamp"); cl.remove(); return; }
     const m = t.closest("[data-full]"); if (m) { const e = events.find((q) => String(q.id) === m.dataset.full); const p = m.closest(".fb").querySelector(".mut"); p.textContent = String(e?.payload?.text ?? ""); m.remove(); }
+    // a tap on the post itself (not on a button, link, text box or "Show more") opens its own page
+    const art = t.closest("[data-post]");
+    if (art && !t.closest("button, a, input, textarea, form, .th") && x.openInfo && !getSelection()?.toString()) { const e = events.find((q) => String(q.id) === art.dataset.post); if (e) { const d = detail(e); x.openInfo("fp" + e.id, d); } }
   }, opt);
+  main.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && ev.target.matches?.("[data-post]") && x.openInfo) { const e = events.find((q) => String(q.id) === ev.target.dataset.post); if (e) x.openInfo("fp" + e.id, detail(e)); } }, opt);
+  // the comment box at the bottom of a post's own page (the sheet lives outside the feed)
+  globalThis.__feedSheetAc?.abort(); globalThis.__feedSheetAc = new AbortController();
+  document.addEventListener("submit", async (ev) => {
+    const form = ev.target.closest?.("[data-sheetreply]"); if (!form) return; ev.preventDefault();
+    const input = form.querySelector("input"), text = input.value.trim(); if (!text) return;
+    const id = Number(form.dataset.sheetreply); input.disabled = true;
+    const res = await sb.rpc("owner_add_comment", { p_event: id, p_text: text });
+    if (res.error) { input.disabled = false; input.value = text; input.setCustomValidity(WHY[res.error.message] ?? "Could not send the comment."); input.reportValidity(); input.oninput = () => input.setCustomValidity(""); return; }
+    const cr = await sb.rpc("owner_comments", { p_events: [id] }); if (!cr.error) C[id] = cr.data;
+    const e = events.find((q) => q.id === id); draw(); if (e) x.openInfo("fp" + id, detail(e));
+  }, { signal: globalThis.__feedSheetAc.signal });
   main.addEventListener("submit", async (ev) => {
     const form = ev.target.closest("[data-reply]"); if (!form) return; ev.preventDefault();
     const input = form.querySelector("input"), text = input.value.trim(); if (!text) return;
