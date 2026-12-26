@@ -26,16 +26,17 @@ select set_config('request.jwt.claims', '{"sub":"eeeeeeee-0000-4000-8000-0000000
 set local role authenticated;
 select public.owner_review_task((select id from public.tasks where title = 'An question for the doing project'), 'approve', 'Signed off, thanks');
 reset role;
-select is((select r->>'answer' from jsonb_array_elements(public.my_brief('cccccccc-0000-4000-8000-0000000000f7')->'my_requests') r where r->>'title' = 'An question for the doing project'), E'First: blue\n---\nSecond: green\n---\nThird: red', 'the asker reads all three notes, oldest first');
-select is((select r->>'signoff' from jsonb_array_elements(public.my_brief('cccccccc-0000-4000-8000-0000000000f7')->'my_requests') r where r->>'title' = 'An question for the doing project'), 'Signed off, thanks', 'and the sign-off line apart');
-select is((select (r->>'answer') like '%Signed off%' from jsonb_array_elements(public.my_brief('cccccccc-0000-4000-8000-0000000000f7')->'my_requests') r where r->>'title' = 'An question for the doing project'), false, 'the sign-off is not mixed into the answer');
-select is((public.my_brief('cccccccc-0000-4000-8000-0000000000f7')->'answers_back'->>'count')::int, 1, 'my_brief says one request was answered');
-select ok((public.my_brief('cccccccc-0000-4000-8000-0000000000f7')->'answers_back'->>'say') like '%my_requests%', 'in plain words that point at my_requests');
+create temp table brief73 on commit drop as select public.my_brief('cccccccc-0000-4000-8000-0000000000f7') as j;   -- an answer is shown in full once, so read the brief once
+select is((select r->>'answer' from brief73, jsonb_array_elements(j->'my_requests') r where r->>'title' = 'An question for the doing project'), E'First: blue\n---\nSecond: green\n---\nThird: red', 'the asker reads all three notes, oldest first');
+select is((select r->>'signoff' from brief73, jsonb_array_elements(j->'my_requests') r where r->>'title' = 'An question for the doing project'), 'Signed off, thanks', 'and the sign-off line apart');
+select is((select (r->>'answer') like '%Signed off%' from brief73, jsonb_array_elements(j->'my_requests') r where r->>'title' = 'An question for the doing project'), false, 'the sign-off is not mixed into the answer');
+select is((select (j->'answers_back'->>'count')::int from brief73), 1, 'my_brief says one request was answered');
+select ok((select j->'answers_back'->>'say' from brief73) like '%my_requests%', 'in plain words that point at my_requests');
 select is(public.my_brief('cccccccc-0000-4000-8000-0000000000fa')->'answers_back'->>'count', null, 'another bot is told nothing');
 select throws_ok($$select public.get_task('cccccccc-0000-4000-8000-0000000000f7', (select id from public.tasks where title = 'An question for the doing project'))$$, 'P0001', null, 'the asker still cannot open the task');
 -- a hidden task is not counted or shown
 insert into public.tasks (project_id, title, level, status, owner, asked_by, completed_at) values
   ('99999999-0000-4000-8000-0000000000f9', 'An closed question', 'project', 'done', 'an-doer', 'an-asker', now());
-select is((public.my_brief('cccccccc-0000-4000-8000-0000000000f7')->'answers_back'->>'count')::int, 1, 'a task in a private project is not counted');
+select is(public.my_brief('cccccccc-0000-4000-8000-0000000000f7')->'answers_back'->>'count', null, 'a task in a private project is not counted (the visible answer was already read)');
 select * from finish();
 rollback;

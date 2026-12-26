@@ -50,6 +50,11 @@ jobs:
           done
           cat functions.log; exit 1
 
+      - name: Size of what a bot reads at start (my_brief, get_rules) stays within its limit (first, on a clean board)
+        run: |
+          eval "$(supabase status -o env | sed 's/^/export /')"
+          node scripts/check-brief-size.mjs
+
       - name: Run the rules server checks
         run: node scripts/test-mcp.mjs
 
