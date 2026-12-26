@@ -961,7 +961,7 @@ async function drawWaiting(main) {
     const key = "w" + i.task_id, k = kindOf(i), what = i.no_reason ? "Has not said what it waits on." : esc(i.waiting_on ?? "");
     INFO[key] = { title: i.title, html: `<p class="mut">${esc(i.project ?? "No project")} · ${age(i)}${i.sent_to_chief ? " · passed to your chief of staff" : ""}</p><p><b>Waiting on:</b> ${what}</p>${i.next ? `<p><b>Next:</b> ${esc(i.next)}</p>` : ""}<p><b>What you can do:</b> ${HELP[k]}</p>`,
       acts: i.project_id ? `<div class="acts"><button class="yes" data-goto="projects/${esc(i.project_id)}">Open the project</button></div>` : "" };
-    return `<div class="row2"><button class="rt" data-info="${esc(key)}"><b>${esc(i.title)}</b><small>${esc(i.project ?? "No project")} · ${what}${i.next ? " Next: " + esc(i.next) : ""} · ${age(i)}</small></button>${infoBtn(key)}</div>`;
+    return `<div class="wrow2"><button class="rt" data-info="${esc(key)}"><b>${esc(i.title)}</b><small>${esc(i.project ?? "No project")} · ${what}${i.next ? " Next: " + esc(i.next) : ""} · ${age(i)}</small></button>${infoBtn(key)}</div>`;
   };
   const box = document.createElement("details"); box.className = "waiting"; box.open = (r.data.counts.owner ?? 0) > 0 || (r.data.counts.none ?? 0) > 0;
   box.innerHTML = `<summary class="hd ${r.data.counts.owner ? "o" : "q"}"><span aria-hidden="true">⏳</span><span>Waiting on</span><span class="n">${r.data.total}</span></summary>${G.filter(([k]) => (r.data.groups[k] ?? []).length).map(([k, t]) => `<h3>${t} (${r.data.counts[k]})</h3>${r.data.groups[k].map(row).join("")}`).join("")}`;
