@@ -394,6 +394,18 @@ const TFO = "e2e00000-0000-4000-8000-000000000003";
 sql(`insert into public.tasks (id, project_id, title, status, owner) values ('${TFO}', ${P}, 'E2E old robert task', 'next', 'e2e-one') on conflict (id) do update set level = 'project', status = 'next', owner = 'e2e-one', kind = null, asked_by = null`);
 const mv = await call(cos, "update_task", { task_id: TFO, for_owner: true });
 check(!mv.isError && sql(`select level || '/' || asked_by from public.tasks where id = '${TFO}'`).trim() === "personal/e2e-one", "the chief of staff moves a task to the owner's list, keeping who asked");
+
+// a project bot filing its first tasks suggests a done test for each; owner, ready status and the asking bot stay with the chief, and each refusal names its field
+{ const sgs = [];
+  for (let i = 1; i <= 4; i++) sgs.push(await call(one, "create_task", { project_id: P.replace(/'/g, ""), title: `E2E suggested ${i}`, details: "first filing", done_test: `E2E done test ${i}` }));
+  check(sgs.every((r) => !r.isError), "a project bot files four tasks in a row, each with a suggested done test");
+  check(sql(`select count(*) from public.tasks where title like 'E2E suggested %' and status = 'inbox' and assigned_to is null and done_test like 'E2E done test %'`).trim() === "4", "they land unassigned in the inbox with the suggestion kept");
+  check((await call(cos, "my_brief")).text.includes("suggested_done_test") || (await call(cos, "read_action", { action: "my_brief" })).text.includes("suggested_done_test"), "the chief of staff sees the suggested done test when sorting");
+  const ob = await call(one, "create_task", { project_id: P.replace(/'/g, ""), title: "E2E sneaky owner", owner_bot: "e2e-one", done_test: "x" });
+  check(ob.isError && ob.text.includes("owner_bot") && ob.text.includes("Leave owner_bot out"), "assigning is refused and the refusal names owner_bot and what to do");
+  const st = await call(one, "create_task", { project_id: P.replace(/'/g, ""), title: "E2E sneaky ready", status: "next", done_test: "x" });
+  check(st.isError && st.text.includes("status") && st.text.includes("Leave status out"), "making it ready is refused and the refusal names status and what to do");
+  check((await call(one, "create_task", { project_id: P.replace(/'/g, ""), title: "E2E sneaky asker", asked_by_bot: "e2e-cos" })).text.includes("asked_by_bot"), "naming an asking bot is refused and names asked_by_bot"); }
 sql(`update public.tasks set status = 'dropped' where title = 'E2E phone the agency';`);
 
 console.log(bad === 0 ? `PASS (${n} checks)` : `FAIL (${bad} of ${n})`);
