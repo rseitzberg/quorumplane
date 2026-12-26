@@ -327,7 +327,7 @@ async function botFaces() {
   for (const e of (m.error ? [] : m.data ?? [])) if (!(e.actor in moods) && MOODS.includes(e.payload?.mood)) moods[e.actor] = e.payload.mood;
   const auto = autoCharacters(list.slice().sort((a, b) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")) || a.name.localeCompare(b.name)).map((b) => b.name));
   const on = pref("holidays", "on") !== "off", off = new Set(String(pref("holidays_off", "")).split(",").filter(Boolean));
-  return (name, cls = "") => { const b = list.find((x) => x.name === name); return characterHtml(isCharacter(b?.avatar) ? b.avatar : auto[name], { mood: moods[name] ?? "neutral", fest: on ? festiveFor(new Date(), b?.created_at ? new Date(b.created_at) : null, off) : null }, cls); };
+  return (name, cls = "", force = null) => { const b = list.find((x) => x.name === name); return characterHtml(isCharacter(b?.avatar) ? b.avatar : auto[name], { mood: force ?? moods[name] ?? "neutral", fest: on ? festiveFor(new Date(), b?.created_at ? new Date(b.created_at) : null, off) : null }, cls); };
 }
 async function ownerMember() {
   if (DEMO) return { name: "Avery Quinn" };
@@ -354,7 +354,7 @@ export async function drawBots(main, route) {
   const me = await ownerMember(), face = await botFaces();
   const person = () => `<div class="pcard me"><span class="t1">${IC_PERSON}<b>${esc(me.name)}</b><span class="pill">Super admin</span></span><span class="s">Person · you · approves what the team proposes</span></div>`;
   const item = (b) => { const u = U[b.id];
-    return `<button class="pcard" data-open="${b.id}"><span class="t1"><span class="dot ${live(b)}"></span>${face(b.name, "tf")}${IC_BOT}<b>${esc(b.display_name || b.name)}</b><span class="pill">${esc(rn(b.role))}</span>${b.paused ? '<span class="chip r">paused</span>' : ""}</span>
+    return `<button class="pcard" data-open="${b.id}"><span class="t1"><span class="dot ${live(b)}"></span>${face(b.name, "tf", u?.warning || b.paused ? "worried" : null)}${IC_BOT}<b>${esc(b.display_name || b.name)}</b><span class="pill">${esc(rn(b.role))}</span>${b.paused ? '<span class="chip r">paused</span>' : ""}</span>
       <span class="s">${esc(b.platform ?? "")} · seen ${ago(b.last_seen)} · working on ${n[b.name] ?? 0} · ${b.lane_projects.length} project${b.lane_projects.length === 1 ? "" : "s"}</span>
       ${u ? `<span class="ubar"><i style="width:${Math.round((u.requests ?? 0) / top * 100)}%" class="${u.warning ? "w" : ""}"></i></span><span class="s"><b>${(u.requests ?? 0).toLocaleString()}</b> requests${u.bytes_out != null ? " · " + mb(u.bytes_out) + " written" : ""}${u.tasks_done != null ? " · " + u.tasks_done + " tasks done" : ""}</span>${u.warning ? `<span class="warn2">⚠ ${esc(u.warning.text ?? u.warning)}</span>` : ""}` : ""}</button>`; };
   const full = route?.id && (route.full || (route.tab && route.tab !== "overview"));   // the sheet is a preview of the overview; any other tab is the full profile
@@ -541,9 +541,11 @@ async function openBot(el, id, tab0, mode, hasUsage) {
   const pr = await sb.rpc("owner_bot_profile", { p_id: id });
   if (pr.error) { el.innerHTML = `<p class="mut"><b>Could not open this bot.</b> ${esc(pr.error.message)}</p>`; return; }
   const d = pr.data, b = d.bot;
+  // a bot with a warning (the same one its Team card shows) or a pause never looks cheerful
+  let warned = false; if (hasUsage) { const u = await sb.rpc("owner_bots_usage", { p_range: "24h" }); warned = !u.error && Array.isArray(u.data) && !!u.data.find((x) => x.id === id)?.state; }
   const TABS = [["overview", "Overview"], ["logs", "Logs"], ["knowledge", "Knowledge"], ["pad", "Scratch pad"], ["connections", "Connections"], ["tasks", "Tasks"], ...(hasUsage ? [["usage", "Usage"]] : []), ["settings", "Settings"]];
   let tab = mode !== "sheet" && TABS.some(([k]) => k === tab0) ? tab0 : "overview";
-  el.innerHTML = `<div class="phead">${mode === "page" ? '<button class="x" data-back aria-label="Back to the team">‹</button>' : ""}${(await botFaces())(b.name, "pf")}${IC_BOT}<h3>${esc(b.display_name || b.name)}</h3><span class="pill">${esc(rn(b.role))}</span>${b.paused ? '<span class="chip r">paused</span>' : ""}<span class="sp"></span>
+  el.innerHTML = `<div class="phead">${mode === "page" ? '<button class="x" data-back aria-label="Back to the team">‹</button>' : ""}${(await botFaces())(b.name, "pf", b.paused || warned ? "worried" : null)}${IC_BOT}<h3>${esc(b.display_name || b.name)}</h3><span class="pill">${esc(rn(b.role))}</span>${b.paused ? '<span class="chip r">paused</span>' : ""}<span class="sp"></span>
     ${mode === "sheet" ? '<button class="x" data-expand aria-label="Open as full page" title="Open as full page">⤢</button><button class="x" data-close aria-label="Close">×</button>' : ""}</div>
     ${mode === "sheet" ? `<div class="acts"><button class="yes" data-expand>Open full profile ›</button></div>` : `<div class="ptabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="false">${l}</button>`).join("")}</div>`}<div class="pbody"></div>`;
   const body = el.querySelector(".pbody");
