@@ -16,7 +16,8 @@ select is((select count(*)::int from public.tasks where needs_human), 0, 'a plai
 select is((public.reply_comment('cccccccc-0000-4000-8000-0000000000e5', (select id from public.comments where text = 'And the colour?'), 'Blue or green?', true)->>'needs_answer'), 'true', 'a reply that needs an answer');
 select is((select count(*)::int from public.tasks where needs_human and asked_by = 'na-quill' and owner_only), 1, 'it is a question on the owner''s list, for the owner alone');
 select is((select count(*)::int from public.comments c where c.needs_task is not null), 1, 'the reply remembers its question');
--- the daily request limit: ten questions in 24 hours, then refused and nothing written
+-- the daily request limit (with the writes limit switched on): ten questions in 24 hours, then refused and nothing written
+insert into public.deployment_settings (key, value) values ('writes_limit_on', '1') on conflict (key) do update set value = '1';
 insert into public.events (actor, kind, payload) select 'na-quill', 'needs_human', '{}' from generate_series(1, 9);
 select throws_ok($$select public.reply_comment('cccccccc-0000-4000-8000-0000000000e5', (select id from public.comments where text = 'Which image?'), 'Another question?', true)$$, 'P0001', 'needs_you_cap_reached', 'the same daily limit applies');
 select is((select count(*)::int from public.comments where author = 'na-quill'), 2, 'a refused question writes no reply');

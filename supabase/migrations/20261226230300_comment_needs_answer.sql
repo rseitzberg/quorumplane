@@ -9,7 +9,7 @@ alter table public.comments add column needs_task uuid references public.tasks (
 drop function public.reply_comment(uuid, uuid, text);
 create function public.reply_comment(p_bot uuid, p_comment uuid, p_text text, p_needs_answer boolean default false) returns jsonb
 language plpgsql security definer set search_path = '' as $$
-declare b public.bots; c public.comments; txt text := btrim(coalesce(p_text, '')); new_id uuid; asked jsonb; q uuid;
+declare b public.bots; c public.comments; txt text := btrim(coalesce(p_text, '')); new_id uuid; asked jsonb; q uuid; made integer;
 begin
   b := public._bot(p_bot);
   if char_length(txt) < 1 or char_length(txt) > 400 then raise exception 'reply_length'; end if;
@@ -17,7 +17,10 @@ begin
   if not found or (c.bot <> b.name and c.handed_to is distinct from b.name) then raise exception 'comment_not_found'; end if;
   if (select count(*) from public.comments x where x.author = b.name and x.created_at > now() - interval '1 day') >= 60 then raise exception 'comment_limit'; end if;
   if coalesce(p_needs_answer, false) then
-    -- the question goes on the owner's list first: if a limit refuses it, nothing is written
+    -- the same limits as flag_needs_human (the bot's daily number and its connection's), checked before anything is written
+    select count(*) into made from public.events where actor = b.name and kind = 'needs_human' and at > now() - interval '24 hours' and not (payload ? 'merged');
+    if made >= public._write_cap('requests', b) then raise exception 'needs_you_cap_reached'; end if;
+    if b.parent_bot is not null and public._family_count(b, 'needs_human') >= public._conn_cap('requests') then raise exception 'connection_cap_reached'; end if;
     asked := public.ask_owner(p_bot := p_bot, p_question := E'Reply to your comment "' || left(c.text, 120) || E'":\n' || txt, p_title := 'Reply to your comment: ' || left(txt, 100));
     q := (asked->>'task')::uuid;
   end if;
