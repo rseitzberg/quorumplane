@@ -62,6 +62,12 @@ const am = autoMap(nm), am2 = autoMap([...nm, "a-new-bot"]);
 check(new Set(Object.values(am)).size === nm.length && AVATARS.length >= 20, "no two of today's bots share an automatic picture");
 check(nm.every((n) => am2[n] === am[n]) && am.charlesv_x === undefined, "a bot that joins later never changes an earlier bot's picture");
 check(am["personal-crm"] === "person" && am["personal-home"] === "house" && am["personal-security"] === "shield", "a fitting shape is used when the name makes it obvious");
+// a project's automatic colour and icon follow its join order and id, never its name
+const { projectColors, projectIcons, PROJECT_COLORS } = await import("../web/app/avatars.js");
+const pids = ["11111111-aaaa", "22222222-bbbb", "33333333-cccc", "44444444-dddd", "55555555-eeee", "66666666-ffff", "77777777-0000", "88888888-1111"];
+const pc1 = projectColors(pids), pc2 = projectColors([...pids, "99999999-2222"]), pi1 = projectIcons(pids), pi2 = projectIcons([...pids, "99999999-2222"]);
+check(new Set(Object.values(pc1)).size === 8 && pids.every((i) => pc1[i] === pc2[i] && pi1[i] === pi2[i]) && PROJECT_COLORS.length === 8, "the first eight projects get eight different colours; a later project never changes an earlier one's colour or icon");
+check(JSON.stringify(projectColors(pids)) === JSON.stringify(pc1) && Object.keys(pi1).every((k) => pids.includes(k)), "they depend only on the id and the order, so a rename cannot change them");
 // bot characters, moods, festive extras and scenes (web/app/characters.js, scenes.js)
 const CH = await import("../web/app/characters.js"), { sceneHtml, SCENES } = await import("../web/app/scenes.js");
 const ca = CH.autoCharacters(nm), ca2 = CH.autoCharacters([...nm, "a-new-bot"]);

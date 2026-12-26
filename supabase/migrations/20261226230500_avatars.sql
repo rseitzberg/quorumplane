@@ -5,6 +5,21 @@
 alter table public.bots add column avatar text check (avatar is null or avatar ~ '^[a-z][a-z_]{1,23}$');
 alter table public.projects add column avatar text check (avatar is null or avatar ~ '^[a-z][a-z_]{1,23}$');
 grant select (avatar) on public.bots to authenticated;
+-- A project keeps one colour everywhere. Without a choice the app picks one from the project's join order (never its name, so a rename changes nothing).
+alter table public.projects add column color text check (color is null or color ~ '^#[0-9a-f]{6}$');
+
+create function public.owner_set_project_color(p_id uuid, p_color text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare c text := nullif(lower(btrim(coalesce(p_color, ''))), '');
+begin
+  if not public.is_owner() then raise exception 'not_owner'; end if;
+  if c is not null and c !~ '^#[0-9a-f]{6}$' then raise exception 'unknown_color'; end if;
+  update public.projects set color = c where id = p_id;
+  if not found then raise exception 'not_found'; end if;
+  return jsonb_build_object('id', p_id, 'color', c);
+end $$;
+revoke all on function public.owner_set_project_color(uuid, text) from public, anon;
+grant execute on function public.owner_set_project_color(uuid, text) to authenticated;
 
 create function public.owner_set_avatar(p_kind text, p_id uuid, p_avatar text) returns jsonb
 language plpgsql security definer set search_path = '' as $$

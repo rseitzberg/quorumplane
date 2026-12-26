@@ -1,4 +1,4 @@
-import { autoMap, pickFor, isAvatar, shapeOf } from "./avatars.js";
+import { pickFor, isAvatar, shapeOf, projectColors, projectIcons } from "./avatars.js";
 import { characterHtml, autoCharacters, isCharacter, festiveFor } from "./characters.js";
 import { sceneHtml } from "./scenes.js";
 // The Activity screen as a feed: one card per thing that happened, with a picture, a short line, a tag, and a place to comment.
@@ -116,7 +116,7 @@ export async function drawFeed(main, x) {
   // the items the posts stand for, read with the owner's own access (each one fails quietly on its own: that post is then an ordinary one)
   const get = async (q) => { try { const r = await q; return r.error ? null : r.data; } catch { return null; } };
   const [bots, projs, props, rules, joins] = await Promise.all([
-    get(sb.from("bots").select("name,display_name,role,lane_projects,avatar,created_at")).then((r) => r ?? get(sb.from("bots").select("name,display_name,role,lane_projects,created_at"))).then((r) => r ?? get(sb.from("bots").select("name,display_name,role,lane_projects"))), get(sb.from("projects").select("id,name,avatar")).then((r) => r ?? get(sb.from("projects").select("id,name"))),
+    get(sb.from("bots").select("name,display_name,role,lane_projects,avatar,created_at")).then((r) => r ?? get(sb.from("bots").select("name,display_name,role,lane_projects,created_at"))).then((r) => r ?? get(sb.from("bots").select("name,display_name,role,lane_projects"))), get(sb.from("projects").select("id,name,avatar,color,created_at")).then((r) => r ?? get(sb.from("projects").select("id,name,avatar,created_at"))).then((r) => r ?? get(sb.from("projects").select("id,name"))),
     get(sb.from("proposals").select("id,bot,title,body,kind,status,created_at,decided_at").order("created_at", { ascending: false }).limit(100)),
     get(sb.from("rule_proposals").select("id,key,reason,bot,status,created_at,decided_at").order("created_at", { ascending: false }).limit(60)),
     get(sb.from("join_requests").select("id,project_name,purpose,status,created_at,decided_at").order("created_at", { ascending: false }).limit(60))]);
@@ -145,8 +145,9 @@ export async function drawFeed(main, x) {
   if (how === "talk" && (demo)) how = "new";
   const byJoin = (xs) => xs.slice().sort((a, b) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")) || a.name.localeCompare(b.name));
   const CAUTO = autoCharacters(byJoin(bots ?? []).map((b) => b.name));
-  const PAUTO = autoMap((projs ?? []).map((p) => p.name).sort());
-  const PA = Object.fromEntries((projs ?? []).map((p) => [p.id, p.avatar]));
+  const pOrder = byJoin((projs ?? []).map((p) => ({ ...p, name: p.id }))).map((p) => p.id);   // join order, then id: never the name
+  const PAUTO = projectIcons(pOrder), PCOL = projectColors(pOrder);
+  const PA = Object.fromEntries((projs ?? []).map((p) => [p.id, p.avatar])), PC = Object.fromEntries((projs ?? []).map((p) => [p.id, p.color]));
   // a bot's picture is a character with a face: its own (approved) choice, else one picked from its name; the mood comes from what happened and the
   // festive extra from today's date (the owner can switch them off in Settings). The owner's comments keep a plain "You" disc.
   const off = new Set(String(pref("holidays_off", "")).split(",").filter(Boolean)), holidays = pref("holidays", "on") !== "off", today = new Date();
@@ -156,7 +157,7 @@ export async function drawFeed(main, x) {
     return characterHtml(key, { mood, fest: holidays ? festiveFor(today, joined, off) : null }, s);
   };
   // the project a post belongs to (its task's project, else the bot's only project), with the colour and icon the scenes use
-  const projOf = (e) => { const id = TASKS[e.task_id]?.project_id ?? (BOT[e.actor]?.lane_projects?.length === 1 ? BOT[e.actor].lane_projects[0] : null), name = id ? PN[id] : null; return name ? { name, color: color(name), icon: isAvatar(PA[id]) ? PA[id] : PAUTO[name] ?? pickFor(name) } : null; };
+  const projOf = (e) => { const id = TASKS[e.task_id]?.project_id ?? (BOT[e.actor]?.lane_projects?.length === 1 ? BOT[e.actor].lane_projects[0] : null), name = id ? PN[id] : null; return name ? { name, color: /^#[0-9a-f]{6}$/.test(PC[id] ?? "") ? PC[id] : PCOL[id] ?? color(id), icon: isAvatar(PA[id]) ? PA[id] : PAUTO[id] ?? pickFor(id) } : null; };
   const SCENE_OF = { needs_human: "question", proposal: "proposal", rule_proposed: "proposal", memory_proposed: "proposal", join_requested: "proposal", sprint_proposed: "proposal" };
   const moodOf = (e, k) => k === 2 ? (e._v?.keep ? "frustrated" : "worried") : k === 3 ? "happy" : "neutral";
   const stateLine = (c, bot) => c.state === "replied" ? `${dn(bot)} replied` : c.state === "handed" ? `Passed to ${dn(c.handed_to)}` : c.state === "seen" ? `Seen by ${dn(bot)}` : `Sent · waiting for ${dn(bot)}${c.bot_last_seen ? ", last active " + ago(c.bot_last_seen) : ""}`;

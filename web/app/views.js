@@ -4,7 +4,7 @@
 // classic screen instead, so this file can ship before the database release.
 let C, sb, esc, who, ago, DEMO, noteHtml;
 import { renderMarkdown } from "./markdown.js";
-import { avatarPicker } from "./avatars.js";
+import { avatarPicker, colorPicker } from "./avatars.js";
 import { characterPicker } from "./characters.js";
 export function init(ctx) { C = ctx; ({ sb, esc, who, ago, DEMO, noteHtml } = ctx); }
 
@@ -274,14 +274,14 @@ async function openProject(el, id, tab0, mode) {
 
 // The picture picker on a bot's or project's settings (the column arrives with the next release: before it, a short note).
 const avatarRow = async (table, id, name) => {
-  const r = await sb.from(table).select("avatar").eq("id", id).maybeSingle();
+  const r = await sb.from(table).select(table === "projects" ? "avatar,color" : "avatar").eq("id", id).maybeSingle();
   if (r.error) return '<h2>Picture</h2><p class="mut">Pictures open after the next release.</p>';
   // a bot has a character with a face; a project has a plain icon. A bot can only ask for a different one: it changes when you approve it in Approvals.
   return table === "bots"
     ? `<h2>Character</h2><p class="mut">Shown beside its posts in Activity, with a mood that follows what happened. Automatic picks one from its name. A bot can ask for a different one; you approve it in Approvals.</p>${characterPicker(r.data?.avatar ?? "", esc)}`
-    : `<h2>Picture</h2><p class="mut">The project's icon: shown in its scenes and beside its name in Activity.</p>${avatarPicker(r.data?.avatar ?? "", name, esc)}`;
+    : `<h2>Picture</h2><p class="mut">The project's icon: shown in its scenes and beside its name in Activity.</p>${avatarPicker(r.data?.avatar ?? "", name, esc)}<h2>Color</h2><p class="mut">One color everywhere in the app. Automatic follows the order projects were added, so renaming never changes it.</p>${colorPicker(r.data?.color ?? "")}`;
 };
-const setAvatar = async (t, kind, id) => { const a = t.closest("[data-avatar]"); if (!a) return false; const r = await sb.rpc("owner_set_avatar", { p_kind: kind, p_id: id, p_avatar: a.dataset.avatar }); if (!r.error) C.draw(); return true; };
+const setAvatar = async (t, kind, id) => { const pc = t.closest("[data-pcolor]"); if (pc && kind === "project") { const r = await sb.rpc("owner_set_project_color", { p_id: id, p_color: pc.dataset.pcolor }); if (!r.error) C.draw(); return true; } const a = t.closest("[data-avatar]"); if (!a) return false; const r = await sb.rpc("owner_set_avatar", { p_kind: kind, p_id: id, p_avatar: a.dataset.avatar }); if (!r.error) C.draw(); return true; };
 // Shared by project activity and bot logs: the same comment-able feed as the Activity screen, fed one page at a time by owner_project_activity / owner_bot_activity.
 async function feed(b, fetch) {
   const { drawFeed } = await import("./feed.js");

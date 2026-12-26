@@ -45,6 +45,13 @@ export function autoMap(names) {
   }
   return out;
 }
+// A project's automatic colour and icon come from its join order and its id, never its name, so renaming a project changes nothing:
+// the first eight projects get eight different colours, a later project never changes an earlier one's.
+export const projectColors = (ids) => Object.fromEntries(ids.map((id, i) => [id, COLORS[i % COLORS.length]]));
+export const projectIcons = (ids) => autoMap(ids.map(String));
+export const PROJECT_COLORS = COLORS;
+// the colour row on a project's settings; `cur` is the current choice (a hex value or empty for automatic)
+export const colorPicker = (cur) => `<div class="avpick" role="radiogroup" aria-label="Colour">${COLORS.map((c) => `<button type="button" role="radio" class="avo${c === cur ? " on" : ""}" data-pcolor="${c}" aria-checked="${c === cur}" aria-label="${c}"><span class="av" style="background:${c}"></span></button>`).join("")}<button type="button" role="radio" class="avo auto${COLORS.includes(cur) ? "" : " on"}" data-pcolor="" aria-checked="${!COLORS.includes(cur)}">Automatic</button></div>`;
 export const shapeOf = (k) => P[isAvatar(k) ? k : "compass"];
 export const isAvatar = (k) => Object.prototype.hasOwnProperty.call(P, k);
 // the picture as markup: a disc with the shape in white; `key` is the owner's choice (or empty), `name` decides the fallback
