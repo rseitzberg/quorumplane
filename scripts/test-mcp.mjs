@@ -385,5 +385,16 @@ const ai = await call(cos, "add_list_item", { list_id: "e2e00000-0000-4000-8000-
 check(!ai.isError && (await call(cos, "open_lists")).text.includes("Dog leash"), "the chief of staff adds an item to an open list and reads it back");
 await sql(`delete from public.lists where id = 'e2e00000-0000-4000-8000-0000000000f1'; delete from public.list_templates where name = 'E2E packing';`);
 
+// tasks for the owner: any bot files one with for_owner; it is the owner's own task, and the chief can move an older one there
+const fo = await call(one, "create_task", { project_id: P.replace(/'/g, ""), title: "E2E phone the agency", for_owner: true });
+check(!fo.isError && JSON.parse(fo.text).data.for_owner === true, "a project bot files a task for the owner with for_owner");
+check(sql(`select level || '/' || owner || '/' || asked_by from public.tasks where title = 'E2E phone the agency'`).trim() === "personal/robert/e2e-one", "it is on the owner's own list, labelled with the bot that asked");
+check((await call(one, "update_task", { task_id: T1, for_owner: true })).isError, "a worker cannot move tasks to the owner's list");
+const TFO = "e2e00000-0000-4000-8000-000000000003";
+sql(`insert into public.tasks (id, project_id, title, status, owner) values ('${TFO}', ${P}, 'E2E old robert task', 'next', 'e2e-one') on conflict (id) do update set level = 'project', status = 'next', owner = 'e2e-one', kind = null, asked_by = null`);
+const mv = await call(cos, "update_task", { task_id: TFO, for_owner: true });
+check(!mv.isError && sql(`select level || '/' || asked_by from public.tasks where id = '${TFO}'`).trim() === "personal/e2e-one", "the chief of staff moves a task to the owner's list, keeping who asked");
+sql(`update public.tasks set status = 'dropped' where title = 'E2E phone the agency';`);
+
 console.log(bad === 0 ? `PASS (${n} checks)` : `FAIL (${bad} of ${n})`);
 process.exit(bad === 0 ? 0 : 1);

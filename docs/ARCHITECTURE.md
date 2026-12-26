@@ -133,3 +133,7 @@ Change any of these from the project chat. Bot identity is OAuth sign-in (a per-
 A task is claimable only from `next`. A bot sees only tasks in its lane projects; personal tasks are invisible to bots.
 `flag_needs_human` creates a personal task linked by `source_task`; the server sets `asked_by`; a second flag on the same task
 joins the open item. Finishing the owner's item leaves an "Answer:" note on the source task.
+
+## Tasks for the owner
+
+A bot passes `for_owner: true` to `create_task` to put a to-do on the owner's own list (level personal, owner "robert"), with its project and `asked_by` set to the bot that asked. Finishing it wakes that bot, and the line the owner types comes back in `my_brief` (`my_requests`). The chief of staff can move an existing task there with `update_task` `for_owner: true` (the owner can undo it), and the owner can move many at once with `owner_take_tasks` (the "tasks here are for you" button on a project). A task with the owner's name on it moves to the owner's list by itself (trigger `tasks_owner_named`), unless a bot is assigned to it or is working on it. None of this is an approval, and no bot can claim such a task or see it as available work. Migration `20261226200500_tasks_for_owner.sql`.
