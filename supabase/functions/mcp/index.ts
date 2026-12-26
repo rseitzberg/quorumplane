@@ -597,7 +597,7 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     schema: { type: "object", properties: { line: { type: "string" }, project_id: { type: "string" } }, required: ["line"] },
     args: (a) => ({ p_line: a.line, p_project: a.project_id ?? null }) },
   { name: "reply_comment", rpc: "reply_comment",
-    description: "Answer a comment the owner left on your work (see comments in my_brief). Friendly chat tone, 400 characters: plain sentences, answer first, no form, do not restate the question, a next step only if there is one. A comment is never an approval; anything that spends, sends or publishes still needs submit_proposal.",
+    description: "Answer a comment the owner left on your work (see comments in my_brief). One short line, 400 characters: \"Understood: X. I will do: Y.\" or one short question if unclear. A comment is never an approval; anything that spends, sends or publishes still needs submit_proposal.",
     schema: { type: "object", properties: { comment_id: { type: "string", description: "Comment id (uuid) from my_brief comments" }, text: { type: "string" },
       needs_answer: { type: "boolean", description: "true only if you need his answer: also lists it under Bots need you (counts against your daily limit)" } }, required: ["comment_id", "text"] },
     args: (a) => ({ p_comment: a.comment_id, p_text: a.text, p_needs_answer: a.needs_answer === true }) },
