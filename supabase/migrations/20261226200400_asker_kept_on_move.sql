@@ -14,7 +14,7 @@ $$;
 revoke all on function public._done_answer(uuid) from public, anon, authenticated;
 
 do $mig$
-declare src text; old text; before_len integer;
+declare src text; before_len integer;
 begin
   select pg_get_functiondef('public.update_task(uuid, uuid, jsonb)'::regprocedure) into src;
   src := replace(src, $q$  o := t;$q$, $q$  o := t;
@@ -33,11 +33,9 @@ begin
   if (length(src) - length(replace(src, 'where x.asked_by = b.name', ''))) <> length('where x.asked_by = b.name') then raise exception 'my_brief text not as expected'; end if;
   src := replace(src, 'where x.asked_by = b.name', 'where x.asked_by = b.name and not public._task_hidden(x)');
   if length(src) = before_len then raise exception 'my_brief text not as expected'; end if;
-  old := $q$'answer', coalesce(public._latest_note(t.id)->>'text', public._latest_note(t.source_task)->>'text')
-                 order by t.created_at desc)$q$;
-  if position(old in src) = 0 then raise exception 'my_brief answer text not as expected'; end if;
-  src := replace(src, old, $q$'answer', coalesce(public._latest_note(t.id)->>'text', public._latest_note(t.source_task)->>'text',
-                         case when t.status = 'done' and not t.needs_human then public._done_answer(t.id) end)
-                 order by t.created_at desc)$q$);
+  before_len := length(src);
+  src := regexp_replace(src, $r$(public\._latest_note\(t\.source_task\)->>'text')\)\)(\s+order by t\.created_at desc\))$r$,
+    $r$\1, case when t.status = 'done' and not t.needs_human then public._done_answer(t.id) end))\2$r$);
+  if length(src) = before_len then raise exception 'my_brief answer text not as expected'; end if;
   execute src;
 end $mig$;
