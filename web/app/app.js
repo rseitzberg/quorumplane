@@ -961,7 +961,7 @@ async function drawWaiting(main, B) {
   const row = (i) => {
     // a wait on the owner opens the question itself (it is on this screen already), so it can be answered right there
     const q = k0(i) === "owner" ? (B?.reqs ?? []).find((x) => x.source_task === i.task_id || x.id === i.task_id) : null;
-    if (q && INFO["q" + q.id]) return `<div class="wrow2"><button class="rt" data-info="q${esc(q.id)}"><b>${esc(i.title)}</b><small>${esc(i.project ?? "No project")} · ${esc(i.waiting_on ?? "")}${i.next ? " Next: " + esc(i.next) : ""} · ${age(i)} · tap to answer</small></button>${infoBtn("q" + q.id)}</div>`;
+    if (q && INFO["q" + q.id]) { INFO["wq" + q.id] = INFO["q" + q.id]; return `<div class="wrow2"><button class="rt" data-info="wq${esc(q.id)}"><b>${esc(i.title)}</b><small>${esc(i.project ?? "No project")} · ${esc(i.waiting_on ?? "")}${i.next ? " Next: " + esc(i.next) : ""} · ${age(i)} · tap to answer</small></button>${infoBtn("wq" + q.id)}</div>`; }
     const key = "w" + i.task_id, k = kindOf(i), what = i.no_reason ? "Has not said what it waits on." : esc(i.waiting_on ?? "");
     INFO[key] = { title: i.title, html: `<p class="mut">${esc(i.project ?? "No project")} · ${age(i)}${i.sent_to_chief ? " · passed to your chief of staff" : ""}</p><p><b>Waiting on:</b> ${what}</p>${i.next ? `<p><b>Next:</b> ${esc(i.next)}</p>` : ""}<p><b>What you can do:</b> ${HELP[k]}</p>`,
       acts: i.project_id ? `<div class="acts"><button class="yes" data-goto="projects/${esc(i.project_id)}">Open the project</button></div>` : "" };
