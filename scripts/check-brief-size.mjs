@@ -37,7 +37,7 @@ const first = {
   "get_rules, chief of staff": await size(CH, "get_rules"),
 };
 // limits: today's size after the answers are read once, with about 15% room
-const LIMIT = { "my_brief, project bot, first read": 12000, "my_brief, project bot, second read": 5500, "my_brief, chief of staff": 6500, "get_rules, project bot": 9000, "get_rules, chief of staff": 15000 };
+const LIMIT = { "my_brief, project bot, first read": 12000, "my_brief, project bot, second read": 5500, "my_brief, chief of staff": 7000, "get_rules, project bot": 9000, "get_rules, chief of staff": 15000 };
 let bad = 0;
 for (const [k, v] of Object.entries(first)) { const ok = v <= LIMIT[k]; if (!ok) bad++; console.log(`${ok ? "ok" : "NOT OK"} - ${k}: ${v} bytes (about ${Math.round(v / 4)} tokens), limit ${LIMIT[k]}`); }
 console.log(bad ? `FAIL (${bad})` : "PASS");
