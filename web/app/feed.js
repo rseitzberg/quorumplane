@@ -44,7 +44,7 @@ export async function drawFeed(main, x) {
   const thread = (e) => {
     const cs = C[e.id] ?? []; if (!cs.length) return "";
     return `<div class="th">${cs.map((c) => c.author === "owner"
-      ? `<div class="cm">${avatar("you")}<div><p>${esc(c.text)}</p><small>${stateLine(c, e.actor)} · ${ago(c.at)}</small></div></div>`
+      ? `<div class="cm">${avatar("you")}<div><p>${esc(c.text)}</p><small>${stateLine(c, e.actor)}${c.state === "sent" ? "" : " · " + ago(c.at)}</small></div></div>`
       : `<div class="cm">${avatar(c.author)}<div><p>${esc(c.text)}</p><small>${who(c.author)} · ${ago(c.at)}</small></div></div>`).join("")}</div>`;
   };
   const post = (e) => {
