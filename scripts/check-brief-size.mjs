@@ -40,7 +40,7 @@ const first = {
 // limits: today's size after the answers are read once, with about 15% room
 const LIMIT = { "my_brief, project bot, first read": 12000, "my_brief, project bot, second read": 5500, "my_brief, chief of staff": 7000, "get_rules, project bot": 9000, "get_rules, chief of staff": 15000 };
 // leave the board as found: the test bots stop, and the chief of staff that was active is active again
-sql(`update public.bots set paused = true where name like 'sz-%';` + (chiefs ? ` update public.bots set paused = false where id::text in (${chiefs});` : ""));
+sql(`update public.projects set state = 'closed' where name like 'sz-%'; update public.tasks set private = true where project_id in (select id from public.projects where name like 'sz-%'); update public.bots set paused = true where name like 'sz-%';` + (chiefs ? ` update public.bots set paused = false where id::text in (${chiefs});` : ""));
 let bad = 0;
 for (const [k, v] of Object.entries(first)) { const ok = v <= LIMIT[k]; if (!ok) bad++; console.log(`${ok ? "ok" : "NOT OK"} - ${k}: ${v} bytes (about ${Math.round(v / 4)} tokens), limit ${LIMIT[k]}`); }
 console.log(bad ? `FAIL (${bad})` : "PASS");
