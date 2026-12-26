@@ -151,6 +151,8 @@ async function draw() {
 // (row security hides everything from it), and an owner whose screen is simply empty. Say which one it is.
 let OWNER = null;
 async function isOwner() { if (DEMO) return true; if (OWNER === null) { const r = await sb.rpc("is_owner"); OWNER = r.data === true; } return OWNER; }
+// a post's "Open" sheet (used by the Activity screen and by the feed on project and bot pages)
+function feedInfo(k, d) { INFO[k] = { title: d.title, html: d.html, acts: d.go ? `<div class="acts"><button class="yes" data-go="${d.go}">${d.go === "today" ? "Go to Today" : "Go to Approvals"}</button></div>` : "" }; openSheet(k); }
 async function stateMsg(main, r, what, empty) {
   if (r.error) return (main.innerHTML = `<p class="mut"><b>Could not load ${what}.</b> ${esc(String(r.error.message ?? r.error).slice(0, 140))}. Reload the page; if it keeps happening, sign out and sign in again.</p>`);
   if (!(await isOwner())) return (main.innerHTML = `<p class="mut">You are signed in, but not as this project's owner, so nothing shows here. Sign out and sign in with the owner login.</p>`);
@@ -168,7 +170,7 @@ function parseHash() {
 }
 function go(h) { history.pushState(null, "", "#" + h); parseHash(); nav(); draw(); }
 L.init({ sb, esc, DEMO, go, draw: () => draw(), getNavLists: () => [], setNavLists: () => {} });   // open lists are no longer shown in the menu
-V.init({ sb, esc, who, ago, DEMO, noteHtml, go, draw: () => draw(), manage: (v) => { sub[v] = "manage"; go(v); }, routeTab: (t) => { if (route) route.tab = t; },
+V.init({ sb, esc, who, ago, DEMO, noteHtml, feedCtx: () => ({ names: NAMES, stateMsg, openInfo: feedInfo }), go, draw: () => draw(), manage: (v) => { sub[v] = "manage"; go(v); }, routeTab: (t) => { if (route) route.tab = t; },
   drawCapabilities: (el) => drawCapabilities(el), connectTexts });
 addEventListener("popstate", () => { parseHash(); nav(); draw(); });
 
@@ -832,8 +834,7 @@ async function drawView() {
       <h2>No movement in 14 days (${idle.length})</h2>${list(idle.slice(0, 15))}
       <h2>Activity per actor, last 7 days</h2>${Object.keys(by).length ? `<table><tr><th>Actor</th><th>Events</th><th>Last</th></tr>${Object.entries(by).sort((a, b) => b[1].n - a[1].n).map(([k, v]) => `<tr><td>${who(k)}</td><td>${v.n}</td><td>${ago(v.last)}</td></tr>`).join("")}</table>` : '<p class="mut">No activity in the last 7 days.</p>'}`;
   } else {
-    await (await import("./feed.js")).drawFeed(main, { sb, esc, who, ago, nice: V.nice, demo: DEMO, pref: (k, d) => { try { return localStorage.getItem("qp_" + k) ?? d; } catch { return d; } }, setPref: (k, v) => { try { localStorage.setItem("qp_" + k, v); } catch { /* private mode */ } }, names: NAMES, stateMsg,
-      openInfo: (k, d) => { INFO[k] = { title: d.title, html: d.html, acts: d.go ? `<div class="acts"><button class="yes" data-go="${d.go}">${d.go === "today" ? "Go to Today" : "Go to Approvals"}</button></div>` : "" }; openSheet(k); } });
+    await (await import("./feed.js")).drawFeed(main, { sb, esc, who, ago, nice: V.nice, demo: DEMO, pref: (k, d) => { try { return localStorage.getItem("qp_" + k) ?? d; } catch { return d; } }, setPref: (k, v) => { try { localStorage.setItem("qp_" + k, v); } catch { /* private mode */ } }, names: NAMES, stateMsg, openInfo: feedInfo });
   }
 }
 

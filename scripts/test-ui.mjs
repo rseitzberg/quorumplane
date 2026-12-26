@@ -262,6 +262,8 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   check(pre + "back button leaves the page", !p.url().includes("/full/"), p.url());
   await p.goto(BASE + `#projects/${wk.id}/full/activity`); await p.reload(); await p.waitForSelector("#pp .phead");
   check(pre + "direct link to a full page tab works", (await p.locator("#pp .phead").innerText()).includes(`Work - Launch site ${dname}`));
+  await p.waitForSelector("#pp .fp, #pp .rt, #pp .fseg", { timeout: 8000 }).catch(() => {});
+  check(pre + "project Activity tab uses the feed posts", (await p.locator("#pp .fseg").count()) > 0 || (await p.locator("#pp").innerText()).includes("Nothing yet"));
   await p.goto(BASE + `#projects/${wk.id}`); await p.reload(); await p.waitForSelector(".sheet[data-route] .phead");
   check(pre + "direct link to the sheet works", (await p.locator(".pcard, .prow").count()) > 0);
   await p.tap(".sheet [data-close]"); await settle(p);
