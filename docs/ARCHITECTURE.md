@@ -27,7 +27,7 @@ Every write appends to `events`, which cannot be edited. Tasks with history cann
 | --- | --- | --- |
 | Work | `projects`, `project_sections`, `sprints`, `sprint_reports`, `tasks`, `events`, `proposals` | Projects and their sections, sprints and bots' end-of-sprint reports, every task (personal and project, repeating tasks, subtasks), the append-only log, and changes waiting for the owner |
 | Bots | `bots`, `join_requests`, `bot_plans` | One row per bot or connection (project bots sit under their connection), projects asking to join, and each bot's one-line plan for today |
-| Usage and alerts | `bot_usage_hourly`, `bot_usage_daily`, `bot_usage_live`, `bot_usage_sigs`, `bot_usage_episodes` | What each bot did, its normal level, repeated-call detection, and alert episodes with the owner's answer |
+| Usage and alerts | `bot_usage_hourly`, `bot_usage_daily`, `bot_usage_live`, `bot_usage_sigs`, `bot_usage_sorts`, `bot_usage_episodes` | What each bot did, its normal level, repeated-call detection, real task sorting counted as progress, and alert episodes with the owner's answer |
 | Waking | `bot_wake`, `wake_log` | The wake setting per project bot (the address and token themselves live only in Supabase Vault) and one row per wake sent |
 | Knowledge and memory | `entries`, `memory_notes`, `memory_proposals` | Structured records with a trust level, notes in three scopes (bot, project, system), and project-note changes waiting for the chief of staff |
 | Rules | `rule_history`, `rule_proposals` | Versions of the owner-approved rulebook bots fetch each session, and changes bots proposed |

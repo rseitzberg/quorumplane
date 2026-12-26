@@ -821,7 +821,10 @@ async function usageRecord(bot: string, tool: string, args: Json, res: unknown, 
     const out = await rpc("usage_record", { p_bot: bot, p_tool: tool, p_mode: tool === "list_actions" ? "read" : mode(tool), p_refused: refused, p_in: bytesIn, p_out: text.length,
       p_tasks: add[0], p_notes: add[1], p_entries: add[2], p_finished: !refused && tool === "set_status" && (args.to === "review" || args.to === "done") ? 1 : 0,
       p_claim: !refused && tool === "claim_task" ? 1 : 0, p_release: !refused && tool === "release_task" ? 1 : 0,
-      p_sig: (await sha256(tool + ":" + canon(rest))).slice(0, 12) });
+      p_sig: (await sha256(tool + ":" + canon(rest))).slice(0, 12),
+      // a sort of the owner's tasks (update_task) is progress; the key is what was asked plus what the task became, so the same call again adds nothing
+      ...(!refused && tool === "update_task" && typeof args.task_id === "string" && /^[0-9a-f-]{36}$/i.test(args.task_id)
+        ? { p_sort_task: args.task_id, p_sort_key: (await sha256("sort:" + canon(rest) + text)).slice(0, 32) } : {}) });
     const ping = (out.data as Json | null)?.ping;
     if (typeof ping === "string" && USAGE_PING[ping]) await notifyOwner({ kind: "usage", title: USAGE_PING[ping] }, "grok-usage", 20);
   } catch { /* counting must never break a call */ }
