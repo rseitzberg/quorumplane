@@ -1,7 +1,7 @@
 -- How a bot handles a comment: a comment wakes its bot; a bot passes one it should not handle to the chief of staff; one unseen for 2 hours
 -- goes to the chief once; the chief sees what is handed to it; a bot can send only its own finished task back. (made-up data)
 begin;
-select plan(17);
+select plan(16);
 insert into public.owners (user_id) values ('aaaaaaaa-0000-4000-8000-000000000001');
 insert into public.projects (id, name, state) values ('dddddddd-0000-4000-8000-0000000000f2', 'ch-proj', 'focus'), ('dddddddd-0000-4000-8000-0000000000f3', 'ch-other', 'focus');
 insert into public.bots (id, name, platform, role, token_hash, lane_projects) values
