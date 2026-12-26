@@ -182,7 +182,7 @@ jobs:
       - name: Database from before snooze (the web code ships before the database release)
         run: |
           mkdir -p /tmp/snoozed
-          for f in supabase/migrations/*.sql; do [[ "$(basename "$f")" > "20261226200200" || "$(basename "$f")" == "20261226200200_snooze.sql" ]] && mv "$f" /tmp/snoozed/; done
+          for f in supabase/migrations/*.sql; do [[ "$(basename "$f")" > "20261226200410" || "$(basename "$f")" == "20261226200410_snooze.sql" ]] && mv "$f" /tmp/snoozed/; done
           supabase db reset
           eval "$(supabase status -o env | grep '^[A-Z_]*=' | sed 's/^/export /')"
           OLD_DB=1 API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-snooze-ui.mjs
