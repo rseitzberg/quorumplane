@@ -25,11 +25,17 @@ const rpcAs = (fn, args) => fetch(`${API}/rest/v1/rpc/${fn}`, { method: "POST", 
 
 // ---- static server for web/ ----
 const root = path.resolve("web");
+// Only files that exist under web/ at start are served, looked up by name, so a request can never name a path of its own.
+const files = new Map();
+const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else files.set("/" + path.relative(root, f).split(path.sep).join("/"), f); } };
+walk(root);
+const TYPES = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".txt": "text/plain", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
 const server = http.createServer((q, s) => {
   if (serveProjects(q, s)) return;
-  let f = path.join(root, decodeURIComponent(q.url.split("?")[0])); if (f.endsWith("/")) f += "index.html";
-  if (f !== root && !f.startsWith(root + path.sep)) { s.writeHead(403); return s.end(); }   // never serve a path outside web/
-  fs.readFile(f, (e, d) => { if (e) { s.writeHead(404); return s.end(); } s.writeHead(200, { "Content-Type": { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".txt": "text/plain" }[path.extname(f)] ?? "application/octet-stream" }); s.end(d); });
+  let u = decodeURIComponent(q.url.split("?")[0]); if (u.endsWith("/")) u += "index.html";
+  const f = files.get(u);
+  if (!f) { s.writeHead(404); return s.end(); }
+  s.writeHead(200, { "Content-Type": TYPES[path.extname(f)] ?? "application/octet-stream" }); s.end(fs.readFileSync(f));
 }).listen(0);
 const BASE = `http://127.0.0.1:${server.address().port}/app/index.html`;
 
