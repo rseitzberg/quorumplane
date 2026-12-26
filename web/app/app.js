@@ -73,7 +73,7 @@ function shell() {
     if (act) return void sheetAct(act);
     if (info) return openSheet(info.dataset.info);
     if (goEl && goEl.dataset.go in ICO) { closeSheet(); go(goEl.dataset.go); return; }
-    const gt = t.closest("[data-goto]"); if (gt) return void go(gt.dataset.goto);
+    const gt = t.closest("[data-goto]"); if (gt) { closeSheet(); return void go(gt.dataset.goto); }
     const op = t.closest("[data-open]"); if (op && !t.closest(".sheet")) return void go(`${view}/${op.dataset.open}`);
     if (t.closest("[data-connect]")) return void openConnect();
     const pv = t.closest("[data-pv]"); if (pv) { try { localStorage.setItem("qp_pv", pv.dataset.pv); } catch { /* private mode */ } return void draw(); }
@@ -950,7 +950,19 @@ async function drawWaiting(main) {
   const r = await sb.rpc("owner_waiting_on");
   if (r.error || !r.data?.groups || !r.data.total) return;
   const G = [["owner", "On you"], ["project", "On another project"], ["person", "On someone else"], ["date", "On a date"], ["none", "No reason given yet"]];
-  const row = (i) => `<div class="t wrow"><div><b>${esc(i.title)}</b><div class="mut">${esc(i.project ?? "No project")}</div><div>${i.no_reason ? "Has not said what it waits on." : esc(i.waiting_on ?? "")}${i.next ? ` <span class="mut">Next: ${esc(i.next)}</span>` : ""}</div><small>${i.days === 0 ? "since today" : i.days === 1 ? "1 day" : i.days + " days"}${i.sent_to_chief ? " · passed to your chief of staff" : ""}</small></div></div>`;
+  const HELP = { owner: "A bot needs something from you. Look for it under Requests from bots on this screen and answer it there; the bot carries on once you do.",
+    project: "Another project has to finish something first. Open that project to see where it stands. You can ask your chief of staff to chase it.",
+    person: "Someone outside has to reply. You can nudge them yourself, or tell the project what they said so it can carry on.",
+    date: "Nothing to do until that date. If the date has passed, open the project and tell the bot to carry on.",
+    none: "The project has not said what it waits on. Your chief of staff has been told to ask it; opening the project shows its notes." };
+  const age = (i) => (i.days === 0 ? "since today" : i.days === 1 ? "1 day" : i.days + " days");
+  const kindOf = (i) => { for (const [k] of G) if ((r.data.groups[k] ?? []).includes(i)) return k; return "none"; };
+  const row = (i) => {
+    const key = "w" + i.task_id, k = kindOf(i), what = i.no_reason ? "Has not said what it waits on." : esc(i.waiting_on ?? "");
+    INFO[key] = { title: i.title, html: `<p class="mut">${esc(i.project ?? "No project")} · ${age(i)}${i.sent_to_chief ? " · passed to your chief of staff" : ""}</p><p><b>Waiting on:</b> ${what}</p>${i.next ? `<p><b>Next:</b> ${esc(i.next)}</p>` : ""}<p><b>What you can do:</b> ${HELP[k]}</p>`,
+      acts: i.project_id ? `<div class="acts"><button class="yes" data-goto="projects/${esc(i.project_id)}">Open the project</button></div>` : "" };
+    return `<div class="wrow2"><button class="rt" data-info="${esc(key)}"><b>${esc(i.title)}</b><small>${esc(i.project ?? "No project")} · ${what}${i.next ? " Next: " + esc(i.next) : ""} · ${age(i)}</small></button>${infoBtn(key)}</div>`;
+  };
   const box = document.createElement("details"); box.className = "waiting"; box.open = (r.data.counts.owner ?? 0) > 0 || (r.data.counts.none ?? 0) > 0;
   box.innerHTML = `<summary class="hd ${r.data.counts.owner ? "o" : "q"}"><span aria-hidden="true">⏳</span><span>Waiting on</span><span class="n">${r.data.total}</span></summary>${G.filter(([k]) => (r.data.groups[k] ?? []).length).map(([k, t]) => `<h3>${t} (${r.data.counts[k]})</h3>${r.data.groups[k].map(row).join("")}`).join("")}`;
   const anchor = main.querySelector('.hd[data-go="tasks"]');
