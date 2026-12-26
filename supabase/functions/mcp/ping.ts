@@ -4,7 +4,7 @@
 export type PingResult = { ok: boolean; status: number; attempts: number };
 
 export type PingInfo = { kind: "approval" | "blocked" | "review_overdue" | "usage" | "needs" | "review" | "question" | "tasks" | "sprint" | "security" | "limit" | "reminder"; project?: string | null; title?: string | null; count?: number; hidden?: boolean };
-const LABEL = { limit: "A bot is near a limit", approval: "Approval needed", blocked: "Work blocked", review_overdue: "Review waiting over a day", usage: "A bot needs checking", needs: "Needs you", review: "Work ready for review", question: "Question to answer or pass on", tasks: "Tasks to sort", sprint: "Sprint update", security: "Security alert", reminder: "Snoozed task is back" } as const;
+const LABEL = { limit: "A bot is near a limit", approval: "Approval needed", blocked: "Work blocked", review_overdue: "Review waiting over a day", usage: "A bot needs checking", needs: "Needs you", review: "Work ready for review", question: "Question to answer or pass on", tasks: "Tasks to sort", sprint: "Sprint update", security: "Security alert", reminder: "Snoozed item is back" } as const;
 const clean = (t: string, max: number) => t.replace(/[\u0000-\u001f\u007f<>`]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 
 // What the ping says. Short and capped. Anything that touches recovery is never described: the

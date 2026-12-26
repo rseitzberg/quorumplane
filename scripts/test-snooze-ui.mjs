@@ -62,6 +62,11 @@ if (process.env.OLD_DB === "1") {   // a database from before snooze: the screen
   check("no Snooze button without the column", (await page.locator('.sheet [data-act="t-snooze"]').count()) === 0 && (await page.locator(".sheet [data-act]").count()) > 0);
   await page.goto(BASE + "#tasks"); await page.reload(); await page.waitForTimeout(1500);
   check("Tasks still lists the task", /Call the temp agencies/.test(await page.locator("#main").innerText()));
+  await rest("tasks", "POST", { level: "personal", status: "inbox", owner: "robert", needs_human: true, asked_by: "quill-tidepool", title: "Needs you: Which supplier should we pay first?" });
+  await page.goto(BASE + "#approvals"); await page.reload(); await page.waitForTimeout(1500);
+  check("Approvals still lists a bot's question", /Which supplier/.test(await page.locator("#main").innerText()));
+  await page.locator('[data-info]', { hasText: "Which supplier" }).first().click(); await page.waitForTimeout(400);
+  check("and its sheet has no Snooze button", (await page.locator('.sheet [data-act="t-snooze"]').count()) === 0 && (await page.locator(".sheet [data-act]").count()) > 0);
   check("no script errors", page.errors.length === 0, page.errors.join("; "));
   await browser.close(); server.close(); process.exit(fails.length ? 1 : 0);
 }
@@ -109,6 +114,43 @@ check("a snooze an hour away keeps it off Today", !(await page.locator('#main .r
 await rest(`tasks?id=eq.${agency.id}`, "PATCH", { snoozed_until: new Date(Date.now() - 60e3).toISOString() });
 await page.reload(); await page.waitForTimeout(1500);
 check("when the time has passed it is back on Today", (await page.locator('#main .row2', { hasText: "Call the temp agencies" }).count()) === 1);
+
+// ---- second step: a bot's question, an urgent question, and a Someday idea ----
+const ask = { level: "personal", status: "inbox", owner: "robert", needs_human: true, asked_by: "quill-tidepool" };
+const [q1] = await rest("tasks", "POST", { ...ask, title: "Needs you: Which supplier should we pay first?", details: "Two quotes came in for the espresso machine." });
+const [q2] = await rest("tasks", "POST", { ...ask, title: "Needs you: Is the server down?", priority: 3 });
+const [idea] = await rest("tasks", "POST", { title: "Learn to weld", level: "personal", status: "someday", owner: "robert" });
+await page.goto(BASE + "#approvals"); await page.reload(); await page.waitForTimeout(1500);
+await page.locator('[data-info]', { hasText: "Is the server down" }).first().click(); await page.waitForTimeout(400);
+check("an urgent question has no Snooze button", (await page.locator('.sheet [data-act="t-snooze"]').count()) === 0 && (await page.locator(".sheet [data-act]").count()) > 0);
+await page.locator(".sheet [data-close]").first().click(); await page.waitForTimeout(300);
+await page.locator('[data-info]', { hasText: "Which supplier" }).first().click(); await page.waitForTimeout(400);
+await shot(page, "snooze-6-question-sheet");
+await page.locator('.sheet [data-act="t-snooze"]').click(); await page.waitForTimeout(500);
+check("the picker says the bot keeps waiting", /The bot keeps waiting until you answer/.test(await page.locator(".sheet").last().innerText()));
+await shot(page, "snooze-7-question-picker");
+await page.locator('.sheet [data-sz]', { hasText: "Tomorrow morning" }).click(); await page.waitForTimeout(1200);
+let qrow = (await rest(`tasks?id=eq.${q1.id}&select=status,needs_human,snoozed_until`))[0];
+check("the question is snoozed and otherwise untouched", qrow.status === "inbox" && qrow.needs_human === true && !!qrow.snoozed_until, JSON.stringify(qrow));
+text = await page.locator("#main").innerText();
+check("it leaves Approvals and says the bot keeps waiting", !/Which supplier/.test(text) && /1 question snoozed\. The bot keeps waiting/.test(text), text.slice(0, 500));
+await shot(page, "snooze-8-approvals-after");
+await rest(`tasks?id=eq.${q1.id}`, "PATCH", { snoozed_until: new Date(Date.now() - 60e3).toISOString() });
+await page.reload(); await page.waitForTimeout(1500);
+check("when the time has passed the question is back", /Which supplier/.test(await page.locator("#main").innerText()));
+// the Someday idea, from its task sheet
+await page.goto(BASE + "#tasks"); await page.reload(); await page.waitForTimeout(1500);
+for (const b of await page.locator("#main [data-detail]").all()) { const t = await b.evaluate((e) => e.closest(".tk").innerText); if (/Learn to weld/.test(t)) { await b.click(); break; } }
+await page.waitForTimeout(600);
+await page.locator("[data-snooze]").click(); await page.waitForTimeout(500);
+check("the picker says an idea comes back to the Inbox", /comes back to your Inbox/.test(await page.locator(".sheet").last().innerText()));
+await shot(page, "snooze-9-idea-picker");
+await page.locator('.sheet [data-sz]', { hasText: "Monday morning" }).click(); await page.waitForTimeout(1200);
+await rest(`tasks?id=eq.${idea.id}`, "PATCH", { snoozed_until: new Date(Date.now() - 60e3).toISOString() });
+const due = await (await fetch(`${API}/rest/v1/rpc/snooze_due`, { method: "POST", headers: sk, body: JSON.stringify({ p_limit: 10 }) })).json();
+const got = due.find((d) => d.id === idea.id);
+check("the server hands out the idea as an idea", got?.kind === "idea" && got.title === "Learn to weld", JSON.stringify(due));
+check("and it is back in the Inbox", (await rest(`tasks?id=eq.${idea.id}&select=status`))[0].status === "inbox");
 check("no script errors", page.errors.length === 0, page.errors.join("; "));
 await browser.close(); server.close();
 if (fails.length) { console.log(`\n${fails.length} FAILED`); process.exit(1); }

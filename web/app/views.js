@@ -625,7 +625,7 @@ export function openSnooze(id, title, after, note = "") {
     <div class="acts"><button class="yes" data-szgo>Snooze</button></div><p class="mut" data-msg></p>`;
   const go = async (iso) => {
     const r = await sb.rpc("owner_snooze_task", { p_id: id, p_until: iso });
-    if (r.error) { el.querySelector("[data-msg]").textContent = missing(r.error) ? "Snooze is not available in this database yet." : r.error.message === "snooze_time" ? "Pick a time in the future." : r.error.message; return; }
+    if (r.error) { el.querySelector("[data-msg]").textContent = missing(r.error) ? "Snooze is not available in this database yet." : r.error.message === "snooze_time" ? "Pick a time in the future." : r.error.message === "urgent_not_snoozable" ? "An urgent question cannot be snoozed." : r.error.message; return; }
     const s = el.closest(".sheet"); document.querySelector(`.dim[data-l="${s.dataset.l}"]`)?.remove(); s.remove();
     after?.(iso);
   };
@@ -656,12 +656,16 @@ export async function taskDetail(id, after) {
     docKeys = [...found].slice(0, 5);
   }
   const personal = t.level === "personal", sub = kids.data ?? [], PRI = ["none", "low", "medium", "high"];
+  // a bot's question or approval can be snoozed too (the bot keeps waiting), unless urgent; a Someday idea comes back to the Inbox
+  const urgentAsk = !!t.needs_human && ((t.priority ?? 0) >= 3 || (!!t.due && t.due <= ymd(0)));
+  const snoozeNote = t.needs_human ? "The bot keeps waiting until you answer. This only hides the question from you until then." : "";
+  const snoozeHint = urgentAsk ? "An urgent question cannot be snoozed." : t.needs_human ? "The bot keeps waiting until you answer." : t.status === "someday" ? "It comes back to your Inbox then." : "Hides it from Today until then; the due date stays.";
   el.innerHTML = `<div class="phead"><h3>Task</h3><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>
     ${t.status === "review" ? `<div class="rvbox"><p class="mut">Waiting for your review</p>${t.done_test ? `<p><span class="mut">Done when:</span> ${esc(t.done_test)}</p>` : ""}${noteHtml(nrows)}<label class="fld">If sending back, what should the bot change? (optional)<textarea data-rvc rows="2"></textarea></label><div class="acts"><button data-rv="send_back">Send back</button><button class="yes" data-rv="approve">Approve</button></div></div>` : ""}
     <label class="fld">Title <input data-f="title" value="${esc(t.title)}" maxlength="200"></label>
     <div class="fld">Due <span class="seg qdue" role="group"><button data-qd="0" aria-pressed="${t.due === ymd(0)}">Today</button><button data-qd="1" aria-pressed="${t.due === ymd(1)}">Tomorrow</button><button data-qd="none" aria-pressed="${!t.due}">No date</button></span>
       <label class="fld dpick">Pick a date <input type="date" data-f="due" value="${esc(t.due ?? "")}"></label></div>
-    ${personal && t.status !== "done" && "snoozed_until" in t ? `<div class="fld" data-snz>${snoozeOn(t) ? `Snoozed until ${esc(snoozeWhen(t.snoozed_until))} <button data-unsnooze>End snooze</button>` : '<button data-snooze>Snooze…</button>'}<span class="mut"> Hides it from Today until then; the due date stays.</span></div>` : ""}
+    ${personal && t.status !== "done" && "snoozed_until" in t ? `<div class="fld" data-snz>${snoozeOn(t) ? `Snoozed until ${esc(snoozeWhen(t.snoozed_until))} <button data-unsnooze>End snooze</button>` : urgentAsk ? "" : '<button data-snooze>Snooze…</button>'}<span class="mut"> ${snoozeHint}</span></div>` : ""}
     <label class="fld">Project <select data-f="project_id"><option value="">None: stays in your Inbox</option>${projs.map((p) => `<option value="${p.id}" ${p.id === t.project_id ? "selected" : ""}>${esc(p.name)}${p.private ? " 🔒" : ""}</option>`).join("")}</select></label>
     <p class="mut pnote">A task in a project can be seen by the bots that work on that project. Without one it stays in your Inbox, which only your chief of staff can see. Private hides it from every bot.</p>
     <label class="fld">Notes <textarea data-f="details" rows="3" placeholder="Notes">${esc(t.details ?? "")}</textarea></label>${linksIn(t.details, esc)}
@@ -690,7 +694,7 @@ export async function taskDetail(id, after) {
     if (q("[data-open-doc]")) return void openDoc(t.project_id, q("[data-open-doc]").dataset.openDoc);
     if (q("[data-rv]")) { const r = await sb.rpc("owner_review_task", { p_id: id, p_decision: q("[data-rv]").dataset.rv, p_comment: el.querySelector("[data-rvc]").value.trim() || null }); if (r.error) err(r.error); else closeMe(); }
     else if (q("[data-qd]")) { const k = q("[data-qd]").dataset.qd, d = k === "none" ? "" : ymd(Number(k)); if (await upd({ due: d })) { el.querySelector("[data-f=due]").value = d; el.querySelectorAll("[data-qd]").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.qd === "none" ? "" : ymd(Number(b.dataset.qd))) === d))); } }
-    else if (q("[data-snooze]")) { openSnooze(id, t.title, () => { closeMe(); taskDetail(id, after); }); }
+    else if (q("[data-snooze]")) { openSnooze(id, t.title, () => { closeMe(); taskDetail(id, after); }, snoozeNote || (t.status === "someday" ? "It comes back to your Inbox at that time." : "")); }
     else if (q("[data-unsnooze]")) { if (await unsnooze(id)) { closeMe(); taskDetail(id, after); } }
     else if (q("[data-f=private]")) { const on = q("[data-f=private]").getAttribute("aria-checked") !== "true"; if (await upd({ private: on })) q("[data-f=private]").setAttribute("aria-checked", String(on)); }
     else if (q("[data-who]")) { const bot = q("[data-who]").dataset.who === "bot"; el.querySelectorAll("[data-who]").forEach((b) => b.setAttribute("aria-pressed", String(b === q("[data-who]")))); el.querySelector("[data-assign]").hidden = !bot;
