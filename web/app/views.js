@@ -4,8 +4,12 @@
 // classic screen instead, so this file can ship before the database release.
 let C, sb, esc, who, ago, DEMO, noteHtml;
 import { renderMarkdown } from "./markdown.js";
+<<<<<<< HEAD
 import { avatarPicker, colorPicker } from "./avatars.js";
 import { characterPicker } from "./characters.js";
+=======
+import { poll } from "./live.js";
+>>>>>>> origin/main
 export function init(ctx) { C = ctx; ({ sb, esc, who, ago, DEMO, noteHtml } = ctx); }
 
 // Only http(s) addresses found in a task's notes become links (a textarea cannot hold one); anything else is never linked.
@@ -198,7 +202,8 @@ async function openProject(el, id, tab0, mode) {
     body.innerHTML = '<p class="mut">Loading…</p>';
     await TAB[tab](body);
   }
-  const taskRows = async (status) => { const r = await sb.rpc("owner_project_tasks", { p_id: id, p_status: status, p_limit: 500 }); if (r.error) { body.innerHTML = `<p class="mut">${esc(r.error.message)}</p>`; return null; } return r.data.tasks; };
+  const taskRows = async (status) => { const r = await sb.rpc("owner_project_tasks", { p_id: id, p_status: status, p_limit: 500 }); if (r.error && quiet) return null; if (r.error) { body.innerHTML = `<p class="mut">${esc(r.error.message)}</p>`; return null; } return r.data.tasks; };
+  let boardSig = "", quiet = false;
   const TAB = {
     overview: async (b) => {
       const cnt = o.counts ?? {}, n = (k) => cnt[k] ?? 0;
@@ -224,6 +229,9 @@ async function openProject(el, id, tab0, mode) {
     },
     board: async (b) => {
       const ts = await taskRows("all"); if (!ts) return;
+      const sig = JSON.stringify(ts.map((t) => [t.id, t.status, t.title, t.claimed_by, t.completed_at, t.due]));
+      if (quiet && sig === boardSig) return;
+      boardSig = sig;
       const COL = [["inbox", "Inbox"], ["next", "Next"], ["doing", "Doing"], ["review", "Review"], ["blocked", "Blocked"], ["waiting", "Waiting"], ["someday", "Someday"], ["done", "Done"]];
       const colOf = (t) => t.status;
       const wk = Date.now() - 14 * 864e5;
@@ -247,6 +255,14 @@ async function openProject(el, id, tab0, mode) {
         ${pic}<p class="mut" style="margin-top:1rem">How often its bots start, and setting up their starting, are on the Overview tab. Which bots work here is set on each bot's page.</p>`;
     },
   };
+  // Keep the board current: every 20 s while this tab is showing, and when the page returns to the front (shared rules in live.js: not while
+  // hidden, offline, in a sheet or typing). It repaints only if a task changed, and keeps the scroll position.
+  poll(async () => {
+    if (tab !== "board") return;
+    const y = scrollY, x0 = body.querySelector(".kb")?.scrollLeft ?? 0;
+    quiet = true; try { await TAB.board(body); } finally { quiet = false; }
+    const kb = body.querySelector(".kb"); if (kb) kb.scrollLeft = x0; if (scrollY !== y) scrollTo(0, y);
+  }, 20000, () => el.isConnected && body.isConnected);
   el.onclick = async (e) => {
     const t = e.target, q = (s) => t.closest(s);
     if (await setAvatar(t, "project", id)) return;

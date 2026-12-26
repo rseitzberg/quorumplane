@@ -911,6 +911,14 @@ async function auth() {
     } catch { /* offline: try again next time */ }
   };
   checkBuild(); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkBuild(); });
+  // Coming back to the front after a minute or more away: re-read Today, Approvals, Inbox and Activity so they are not stale.
+  // Only when it cannot disturb anything (scrolled to the top, no sheet open, no text box in use; rules in live.js).
+  let hiddenAt = 0;
+  document.addEventListener("visibilitychange", async () => {
+    if (document.visibilityState === "hidden") return void (hiddenAt = Date.now());
+    const away = hiddenAt ? Date.now() - hiddenAt : 0; hiddenAt = 0;
+    if (away > 60000 && ["today", "approvals", "inbox", "activity"].includes(view) && scrollY < 30 && (await import("./live.js")).idle()) draw();
+  });
   if (!DEMO && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 })();
 
