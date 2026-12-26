@@ -1,6 +1,6 @@
 -- "Waiting on": a waiting task states what it waits on; one list for the chief, the standup and the owner; one reminder, then the chief.
 begin;
-select plan(22);
+select plan(23);
 insert into auth.users (id, instance_id, aud, role, email) values
   ('eeeeeeee-0000-4000-8000-0000000000a1', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'own76@example.test'),
   ('eeeeeeee-0000-4000-8000-0000000000a2', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'not76@example.test');
@@ -64,6 +64,8 @@ insert into public.wake_log (bot_id, at, waiting, http_status, ok) values ('cccc
 select is((select kind from public._waiting_rows() where task_id = 'aaaaaaaa-0000-4000-8000-000000000081'), 'none', 'woken 45 minutes ago, nothing written, task unclaimed: no reason given');
 select is((select count(*)::int from public._waiting_rows() where task_id = 'aaaaaaaa-0000-4000-8000-000000000082'), 0, 'a bot that was never woken is not blamed');
 select ok((public.waiting_check())->>'asked' = '1', 'the check asks that bot once');
+insert into public.events (actor, kind, payload) values ('wo-worker', 'refused', '{"tool":"add_note","code":"out_of_lane"}');
+select is((select kind from public._waiting_rows() where task_id = 'aaaaaaaa-0000-4000-8000-000000000081'), 'none', 'a refused call does not count as working');
 insert into public.events (actor, kind, task_id, payload) values ('wo-worker', 'note', 'aaaaaaaa-0000-4000-8000-000000000081', '{"text":"Waiting on: the owner: photos. Next: build the page"}');
 select is((select kind from public._waiting_rows() where task_id = 'aaaaaaaa-0000-4000-8000-000000000081'), null::text, 'once the bot writes on the board it is no longer counted as silent');
 select * from finish();
