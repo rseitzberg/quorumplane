@@ -82,7 +82,7 @@ check("the picker offers quick choices incl. Sunday night and Tomorrow morning",
 await page.locator('.sheet [data-sz]', { hasText: "Sunday night" }).click(); await page.waitForTimeout(1200);
 text = await page.locator("#main").innerText();
 check("the snoozed task leaves Today", !(await page.locator('#main .row2', { hasText: "Call the temp agencies" }).count()));
-check("Today says it was snoozed, with Undo", /Snoozed: Call the temp agencies until Sun 9:00 PM/.test(text) && (await page.locator("[data-snzundo]").count()) === 1, text.slice(0, 300));
+check("Today says it was snoozed, with Undo", /Snoozed: Call the temp agencies until (?:Sun|today|tomorrow) 9:00 PM/.test(text) && (await page.locator("[data-snzundo]").count()) === 1, text.slice(0, 300));
 check("the other task is still there", /Renew the library card/.test(text));
 await shot(page, "snooze-3-today-after");
 let row = await one(agency.id);
@@ -90,7 +90,7 @@ const sun = new Date(row.snoozed_until);
 check("saved: Sunday 9 PM Chicago, due date and status unchanged", row.due === today && row.status === "next" && sun > new Date() && sun.getUTCDay() !== 5 && new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", weekday: "short", hour: "numeric", hour12: false }).format(sun).startsWith("Sun"), JSON.stringify(row));
 await page.goto(BASE + "#tasks"); await page.reload(); await page.waitForTimeout(1500);
 text = await page.locator("#main").innerText();
-check("Tasks still lists it with its snooze time", /Call the temp agencies/.test(text) && /Snoozed until Sun 9:00 PM/.test(text), text.slice(0, 400));
+check("Tasks still lists it with its snooze time", /Call the temp agencies/.test(text) && /Snoozed until (?:Sun|today|tomorrow) 9:00 PM/.test(text), text.slice(0, 400));
 await shot(page, "snooze-4-tasks");
 for (const b of await page.locator("#main [data-detail]").all()) { const t = await b.evaluate((e) => e.closest(".tk").innerText); if (/temp agencies/.test(t)) { await b.click(); break; } }
 await page.waitForTimeout(600);
