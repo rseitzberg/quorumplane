@@ -139,7 +139,7 @@ export async function drawFeed(main, x) {
     const long = text.length > 140, body = v?.sentence ? v.sentence : `${esc(nice(e.kind))}${title && e.kind !== "daily_brief" ? ` <i>${esc(title)}</i>` : ""}`;
     return `<article class="fp" data-post="${e.id}">${avatar(e.actor)}<div><div class="fh"><b>${dn(e.actor)}</b><span class="h">${ago(e.at)}</span></div>
       <p class="fb">${body}${text && !v?.sentence ? `<br><span class="mut">${esc(long ? text.slice(0, 140) + "…" : text)}</span>${long ? ` <button class="more" data-full="${e.id}">Show more</button>` : ""}` : ""}</p>
-      ${v?.line ? `<p class="mut ol">${esc(v.line)}</p>` : ""}${tag ? `<span class="tag ${tag[1]}">${tag[0]}</span>` : ""}${v?.sheet ? ` <button class="tagbtn" data-openev="${e.id}">Open</button>` : ""}</div>
+      ${v?.line ? `<p class="mut ol">${esc(v.line)}</p>` : ""}${tag || v?.sheet ? `<div class="fs">${tag ? `<span class="tag ${tag[1]}">${tag[0]}</span>` : ""}${v?.sheet ? `<button class="tagbtn" data-openev="${e.id}">Open</button>` : ""}</div>` : ""}</div>
       ${thread(e)}${canComment ? `<form class="rep" data-reply="${e.id}"><input maxlength="1000" placeholder="Comment to ${dn(e.actor)}" aria-label="Comment to ${dn(e.actor)}" autocomplete="off"><button type="submit">Send</button></form>` : ""}</article>`;
   };
   const line = (e) => `<div class="rl2"><b>${dn(e.actor)}</b> ${esc(nice(e.kind))}${e.payload?.title ? ` <span class="mut">${esc(e.payload.title)}</span>` : ""}<small>${ago(e.at)}</small></div>`;

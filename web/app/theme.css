@@ -392,3 +392,5 @@ main details.waiting h3{font-size:.95rem;margin:.9rem 0 .3rem;color:var(--mute)}
 .rb{margin:-.2rem 0 .5rem;padding:.2rem .8rem;border-left:3px solid var(--line)}.rl2{padding:.25rem 0;font-size:.9rem}.rl2 small{display:block;color:var(--mute)}
 .fseg{display:flex;gap:.3rem;margin:.3rem 0}.fseg button{min-height:40px;flex:1;border:1px solid var(--line);background:none;color:var(--ink);border-radius:99px;font:inherit;font-size:.9rem;cursor:pointer}.fseg .on{background:var(--chip);font-weight:600}
 .fp .ol{margin:.25rem 0 0}
+
+.fs{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;margin-top:.4rem}.fs .tag,.fs .tagbtn{margin:0}
