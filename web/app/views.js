@@ -4,6 +4,8 @@
 // classic screen instead, so this file can ship before the database release.
 let C, sb, esc, who, ago, DEMO, noteHtml;
 import { renderMarkdown } from "./markdown.js";
+import { avatarPicker, colorPicker } from "./avatars.js";
+import { characterPicker } from "./characters.js";
 import { poll } from "./live.js";
 export function init(ctx) { C = ctx; ({ sb, esc, who, ago, DEMO, noteHtml } = ctx); }
 
@@ -242,11 +244,12 @@ async function openProject(el, id, tab0, mode) {
       b.innerHTML = knowledge(r.data, id);
     },
     settings: async (b) => {
+      const pic = await avatarRow("projects", id, p.name);
       b.innerHTML = `<div class="sw2"><span>Private (hidden from every bot)</span>${lockToggle(p.private, 'data-set="private"', "Private: hidden from every bot")}</div>
         <div class="sw2"><span>${p.state === "closed" ? "This project is closed. Nothing starts and bots cannot work on it." : "Close this project when it is finished. You can reopen it later."}</span><button data-close-proj="${p.state === "closed" ? "reopen" : "close"}">${p.state === "closed" ? "Reopen project" : "Close project"}</button></div>
         <h2>Sections</h2>${o.sections.map((s) => `<div class="sw2"><span>${esc(s.name)} <span class="s">${s.open} open</span></span><button data-delsec="${s.id}">Delete</button></div>`).join("") || '<p class="mut">No sections yet. Sections group the breakdown.</p>'}
         <div class="bar2"><input id="newsec" maxlength="60" placeholder="New section name"><button data-addsec>Add</button></div>
-        <p class="mut" style="margin-top:1rem">How often its bots start, and setting up their starting, are on the Overview tab. Which bots work here is set on each bot's page.</p>`;
+        ${pic}<p class="mut" style="margin-top:1rem">How often its bots start, and setting up their starting, are on the Overview tab. Which bots work here is set on each bot's page.</p>`;
     },
   };
   // Keep the board current: every 20 s while this tab is showing, and when the page returns to the front (shared rules in live.js: not while
@@ -259,6 +262,7 @@ async function openProject(el, id, tab0, mode) {
   }, 20000, () => el.isConnected && body.isConnected);
   el.onclick = async (e) => {
     const t = e.target, q = (s) => t.closest(s);
+    if (await setAvatar(t, "project", id)) return;
     if (q("[data-tab]")) { const tb = q("[data-tab]").dataset.tab; if (mode === "sheet") return void C.go(hashFor("projects", id, true, tb)); tab = tb; return void paint(); }
     if (q("[data-expand]")) return void C.go(hashFor("projects", id, true, tab));
     if (q("[data-back]")) return void C.go("projects");
@@ -283,6 +287,16 @@ async function openProject(el, id, tab0, mode) {
   paint();
 }
 
+// The picture picker on a bot's or project's settings (the column arrives with the next release: before it, a short note).
+const avatarRow = async (table, id, name) => {
+  const r = await sb.from(table).select(table === "projects" ? "avatar,color" : "avatar").eq("id", id).maybeSingle();
+  if (r.error) return '<h2>Picture</h2><p class="mut">Pictures open after the next release.</p>';
+  // a bot has a character with a face; a project has a plain icon. A bot can only ask for a different one: it changes when you approve it in Approvals.
+  return table === "bots"
+    ? `<h2>Character</h2><p class="mut">Shown beside its posts in Activity, with a mood that follows what happened. Automatic picks one from its name. A bot can ask for a different one; you approve it in Approvals.</p>${characterPicker(r.data?.avatar ?? "", esc)}`
+    : `<h2>Picture</h2><p class="mut">The project's icon: shown in its scenes and beside its name in Activity.</p>${avatarPicker(r.data?.avatar ?? "", name, esc)}<h2>Color</h2><p class="mut">One color everywhere in the app. Automatic follows the order projects were added, so renaming never changes it.</p>${colorPicker(r.data?.color ?? "")}`;
+};
+const setAvatar = async (t, kind, id) => { const pc = t.closest("[data-pcolor]"); if (pc && kind === "project") { const r = await sb.rpc("owner_set_project_color", { p_id: id, p_color: pc.dataset.pcolor }); if (!r.error) C.draw(); return true; } const a = t.closest("[data-avatar]"); if (!a) return false; const r = await sb.rpc("owner_set_avatar", { p_kind: kind, p_id: id, p_avatar: a.dataset.avatar }); if (!r.error) C.draw(); return true; };
 // Shared by project activity and bot logs: the same comment-able feed as the Activity screen, fed one page at a time by owner_project_activity / owner_bot_activity.
 async function feed(b, fetch) {
   const { drawFeed } = await import("./feed.js");
@@ -579,19 +593,20 @@ async function openBot(el, id, tab0, mode, hasUsage) {
         if (l) { const q = await sb.rpc("owner_lift_block", { p_episode: l.dataset.lift }); if (q.error) err(q.error); else C.draw(); } };
     },
     settings: async (x) => {
-      const pj = await sb.from("projects").select("id,name").order("name");
+      const pj = await sb.from("projects").select("id,name").order("name"), pic = await avatarRow("bots", id, b.name);
       x.innerHTML = `<div class="sw2"><span>Paused</span><button class="switch" role="switch" aria-checked="${!!b.paused}" data-pause="${b.paused ? "0" : "1"}"><span class="track"></span></button></div>
         ${b.role === "chief_of_staff" ? '<p class="mut">This bot is the chief of staff.</p>' : `<label class="fld">Role <select data-role>${(b.parent_bot ? ["worker", "reviewer", "scout", "observer"] : ["worker", "reviewer", "scout"]).map((r) => `<option ${r === b.role ? "selected" : ""}>${r}</option>`).join("")}</select></label>${b.role === "observer" ? '<p class="mut">Observer: can read everything except private items and recovery, changes nothing. Use it for a bot that only watches and reports.</p>' : ""}`}
         ${b.role !== "chief_of_staff" && !b.parent_bot ? '<p><button data-chief>Make chief of staff</button></p>' : ""}<p class="mut warnkeep" data-chiefmsg></p>
         <label class="fld">Name you will recognise <input data-rename value="${esc(b.display_name ?? "")}" maxlength="40" placeholder="${esc(b.name)}"></label>
         ${b.daily_create_cap !== undefined ? `<h2>Limits</h2><label class="fld">New tasks per day (0 to 200)<input type="number" min="0" max="200" data-cap="daily_create_cap" value="${Number(b.daily_create_cap)}"></label>
           <label class="fld">Tasks at once (1 to 20)<input type="number" min="1" max="20" data-cap="doing_cap" value="${Number(b.doing_cap)}"></label>` : ""}
-        <h2>Projects it works on</h2>${(pj.data ?? []).map((p) => `<label class="chk"><input type="checkbox" data-lane value="${p.id}" ${d.projects.some((q) => q.id === p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("")}`;
+        ${pic}<h2>Projects it works on</h2>${(pj.data ?? []).map((p) => `<label class="chk"><input type="checkbox" data-lane value="${p.id}" ${d.projects.some((q) => q.id === p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("")}`;
     },
   };
   const save = async (changes) => { const r = await sb.rpc("owner_update_bot", { p_target: id, p_changes: changes }); if (r.error) err(r.error); else C.draw(); };
   el.onclick = (e) => {
     const t = e.target, q = (s) => t.closest(s);
+    if (t.closest("[data-avatar]")) { setAvatar(t, "bot", id); return; }
     if (q("[data-tab]")) { const tb = q("[data-tab]").dataset.tab; if (mode === "sheet") return void C.go(hashFor("bots", id, true, tb)); tab = tb; return void paint(); }
     if (q("[data-expand]")) return void C.go(hashFor("bots", id, true, tab));
     if (q("[data-back]")) return void C.go("bots");

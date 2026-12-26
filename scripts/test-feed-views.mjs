@@ -56,4 +56,28 @@ check(by(12).sentence === null, "an old proposal event with no item and no title
 check(ev.every((e) => !e._v?.sentence || !/[a-z]+_[a-z]+/.test(e._v.sentence)), "no raw event names in any sentence");
 const top = order(ev, "important", now).slice(0, 4).map((e) => e.id).sort((a, b) => a - b);
 check(top.join() === "1,2,4,10", "Most important first lists the open items for the owner first (the four of them), finished ones fall out of the top group (" + top + ")");
+const { autoMap, AVATARS } = await import("../web/app/avatars.js");
+const nm = ["grok-chief", "system-bot-coordination", "personal-websites", "personal-crm", "hvac-notebook", "personal-social-media-strategy", "personal-home", "personal-security", "personal-filing", "personal-language-learning", "personal-finance", "personal-hvac-business-plan", "charlesv-websites"];
+const am = autoMap(nm), am2 = autoMap([...nm, "a-new-bot"]);
+check(new Set(Object.values(am)).size === nm.length && AVATARS.length >= 20, "no two of today's bots share an automatic picture");
+check(nm.every((n) => am2[n] === am[n]) && am.charlesv_x === undefined, "a bot that joins later never changes an earlier bot's picture");
+check(am["personal-crm"] === "person" && am["personal-home"] === "house" && am["personal-security"] === "shield", "a fitting shape is used when the name makes it obvious");
+// a project's automatic colour and icon follow its join order and id, never its name
+const { projectColors, projectIcons, PROJECT_COLORS } = await import("../web/app/avatars.js");
+const pids = ["11111111-aaaa", "22222222-bbbb", "33333333-cccc", "44444444-dddd", "55555555-eeee", "66666666-ffff", "77777777-0000", "88888888-1111"];
+const pc1 = projectColors(pids), pc2 = projectColors([...pids, "99999999-2222"]), pi1 = projectIcons(pids), pi2 = projectIcons([...pids, "99999999-2222"]);
+check(new Set(Object.values(pc1)).size === 8 && pids.every((i) => pc1[i] === pc2[i] && pi1[i] === pi2[i]) && PROJECT_COLORS.length === 8, "the first eight projects get eight different colours; a later project never changes an earlier one's colour or icon");
+check(JSON.stringify(projectColors(pids)) === JSON.stringify(pc1) && Object.keys(pi1).every((k) => pids.includes(k)), "they depend only on the id and the order, so a rename cannot change them");
+// bot characters, moods, festive extras and scenes (web/app/characters.js, scenes.js)
+const CH = await import("../web/app/characters.js"), { sceneHtml, SCENES } = await import("../web/app/scenes.js");
+const ca = CH.autoCharacters(nm), ca2 = CH.autoCharacters([...nm, "a-new-bot"]);
+check(CH.KEYS.length >= 24 && new Set(Object.values(ca)).size === nm.length && nm.every((n) => ca2[n] === ca[n]), "at least 24 characters; today's bots get different ones; a later bot never changes an earlier one");
+check(CH.KEYS.every((k) => /^[a-z][a-z_]{1,23}$/.test(k)) && CH.KEYS.every((k) => CH.CHARACTERS[k].parts.every((q) => /^[MmLlHhVvCcSsQqTtAaZz0-9 .,\-]+$/.test(q.d) && q.d.length < 700)), "every character key fits the database check and every path uses only drawing commands");
+const svgs = CH.KEYS.flatMap((k) => CH.MOODS.map((m) => CH.characterSvg(k, { mood: m })));
+check(svgs.every((x) => !/<script|on\w+=|href|<image|<foreignObject/i.test(x)) && CH.MOODS.length === 4, "characters draw with fixed tags only (no script, link, image or event attribute) in four moods");
+const D = (y, m, d) => new Date(y, m - 1, d);
+check(CH.festiveFor(D(2027, 1, 1)) === "newyear" && CH.festiveFor(D(2026, 12, 20)) === "winter" && CH.festiveFor(D(2026, 10, 31)) === "halloween" && CH.festiveFor(D(2027, 2, 14)) === "valentine" && CH.festiveFor(D(2027, 5, 5)) === null, "festive extras follow the date, and none on an ordinary day");
+check(CH.festiveFor(D(2027, 2, 12), D(2026, 2, 12)) === "birthday" && CH.festiveFor(D(2026, 2, 12), D(2026, 2, 12)) !== "birthday", "a bot's join anniversary counts from the next year");
+check(CH.festiveFor(D(2026, 12, 20), null, new Set(["winter"])) === null && CH.festiveFor(D(2026, 12, 20), null, "all") === null, "each festive extra, and all of them, can be switched off");
+check(SCENES.length === 5 && SCENES.every((k) => /^<div class="scene"/.test(sceneHtml(k, "#0f766e", "leaf")) && !/<script|on\w+=|href/i.test(sceneHtml(k, "#0f766e", "leaf"))) && sceneHtml("nonsense", "#0f766e", "leaf") === "", "a scene for each big moment, fixed tags only; an unknown kind draws nothing");
 console.log(bad ? `FAIL (${bad} of ${n})` : `ok: ${n} feed view checks`); process.exit(bad ? 1 : 0);
