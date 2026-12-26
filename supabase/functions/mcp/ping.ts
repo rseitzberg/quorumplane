@@ -3,8 +3,8 @@
 // also runs under Node in tests. Never throws.
 export type PingResult = { ok: boolean; status: number; attempts: number };
 
-export type PingInfo = { kind: "approval" | "blocked" | "review_overdue" | "usage" | "needs" | "review" | "question" | "tasks" | "sprint" | "security" | "limit" | "reminder"; project?: string | null; title?: string | null; count?: number; hidden?: boolean };
-const LABEL = { limit: "A bot is near a limit", approval: "Approval needed", blocked: "Work blocked", review_overdue: "Review waiting over a day", usage: "A bot needs checking", needs: "Needs you", review: "Work ready for review", question: "Question to answer or pass on", tasks: "Tasks to sort", sprint: "Sprint update", security: "Security alert", reminder: "Snoozed item is back" } as const;
+export type PingInfo = { kind: "approval" | "blocked" | "review_overdue" | "usage" | "needs" | "review" | "question" | "tasks" | "sprint" | "security" | "limit" | "reminder" | "waiting"; project?: string | null; title?: string | null; count?: number; hidden?: boolean };
+const LABEL = { limit: "A bot is near a limit", approval: "Approval needed", blocked: "Work blocked", review_overdue: "Review waiting over a day", usage: "A bot needs checking", needs: "Needs you", review: "Work ready for review", question: "Question to answer or pass on", tasks: "Tasks to sort", sprint: "Sprint update", security: "Security alert", reminder: "Snoozed item is back", waiting: "A project waits and has not said on what" } as const;
 const clean = (t: string, max: number) => t.replace(/[\u0000-\u001f\u007f<>`]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 
 // What the ping says. Short and capped. Anything that touches recovery is never described: the
@@ -16,7 +16,7 @@ export const isRecovery = (info?: PingInfo) => !!info && (info.hidden === true |
 // (questions, review hand-ins, task sorting, sprint updates) and only tells the owner what it passes on.
 // The routine treats a missing or odd value as "yes". What to do for each kind lives in the chief's
 // role rule (get_rules), so a new kind never needs the routine text changed.
-const NO_NOTIFY = new Set(["question", "review", "tasks", "sprint"]);
+const NO_NOTIFY = new Set(["question", "review", "tasks", "sprint", "waiting"]);
 export function describe(info?: PingInfo): { kind: string; project: string | null; title: string | null; message: string; notify: "yes" | "no" } {
   const generic = { kind: "needs_you", project: null, title: null, message: "Something needs you in Quorumplane.", notify: "yes" as const };
   if (!info) return generic;

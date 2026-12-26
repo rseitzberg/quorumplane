@@ -233,6 +233,13 @@ function demoRpc(D, fn, a) {
       { key: "role:worker", version: 2, body: "Claim one task at a time, write down what you did when you finish, and hand it to a reviewer.", changed_by: "owner", at: new Date(Date.now() - 9 * 864e5).toISOString() },
       { key: "role:reviewer", version: 1, body: "Check the work against the task. Approve small things yourself; send anything public to the owner.", changed_by: "owner", at: new Date(Date.now() - 9 * 864e5).toISOString() },
       { key: "role:chief_of_staff", version: 1, body: "Sort the Inbox, keep the projects moving, and ask the owner when unsure.", changed_by: "owner", at: new Date(Date.now() - 9 * 864e5).toISOString() }] });
+    case "owner_waiting_on": {   // fictional sample: what the demo projects wait on
+      const it = (project, title, what, next, days, none) => ({ task_id: "w-" + title, project, title, status: "blocked", waiting_on: what, next, since: at(-days), days, no_reason: !!none, sent_to_chief: false });
+      const g = { owner: [it("Product launch", "Confirm what ships in 2.0", "The owner: decide whether single sign-on makes the release.", "Quill writes the announcement.", 2)],
+        project: [it("Sales deck", "Design the slide template", "The design project: updated logo files.", "Marlow builds the template.", 1)], person: [], date: [it("Product launch", "Book the webinar room", "The venue replies by 2027-01-08.", "Confirm the date with the team.", 3)],
+        none: [it("Product launch", "Draft the press note", null, null, 1, true)] };
+      return ok({ total: 4, counts: { owner: 1, project: 1, person: 0, date: 1, none: 1 }, groups: g });
+    }
     case "owner_get_daily_limits": return ok({ tasks: { per_bot: 10, shared: 40, used_today: 31 }, entries: { per_bot: 20, shared: 60, used_today: 17 }, requests: { per_bot: 10, shared: 30, used_today: 6 } });
     case "owner_lists_overview": return ok(LISTS_DEMO.overview());
     case "owner_get_template": return LISTS_DEMO.template(a.p_id);
