@@ -6,7 +6,7 @@ instructions say which one it is, and every call it makes passes `as: "<name>"`.
 
 ## How it works
 - A project bot belongs to one connection (the connector's bot). It has no key of its own.
-- Only Robert (Bots screen, "Add a project bot") or the chief of staff (`create_sub_bot`) can create one. Never as the
+- Only Robert (Team page, "Add a project bot") or the chief of staff (`create_sub_bot`) can create one. Never as the
   chief of staff.
 - The server accepts `as` only when that name is a sub-bot of the calling connection and the connection is not paused.
   Another connection's bot, the chief of staff, or a name that does not exist all get the same refusal and nothing runs.
@@ -54,7 +54,7 @@ served. Asking again never makes a duplicate. You can edit the brief and bot nam
 bot (for a renamed project or one added by hand), approve several at once, or decline. Names, purposes and briefs are
 untrusted text: cleaned, shown escaped, and never sent in the ping to the chief of staff (the ping only says a project
 asked to join). Names containing "recover" are refused, and a request that matches a private project looks the same to
-the project as any other. A project bot added by hand (Bots screen) keeps working with its older text below.
+the project as any other. A project bot added by hand (Team page) keeps working with its older text below.
 
 At least some Claude projects can see their own name (a project-settings tool returned it); that is not documented for
 every kind of project, so the text says: use the name you can see, ask only if you cannot, never guess.

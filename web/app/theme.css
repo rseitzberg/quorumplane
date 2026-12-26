@@ -414,3 +414,5 @@ main details.waiting h3{font-size:.95rem;margin:.9rem 0 .3rem;color:var(--mute)}
 .scene .sym svg{width:16px;height:16px;fill:none;stroke:var(--ink2);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .pi{display:inline-grid;place-items:center;width:15px;height:15px;border-radius:50%;vertical-align:-3px;margin-right:.25rem}.pi svg{width:10px;height:10px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .av.ch svg{width:86%;height:86%}
+
+.who-ico{flex:none;color:var(--mute);vertical-align:-3px}.pcard.me{cursor:default}
