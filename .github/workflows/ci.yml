@@ -69,10 +69,16 @@ jobs:
           node scripts/check-connect-text.mjs
           node scripts/check-rules-seed.mjs
           node scripts/check-architecture.mjs
+          node scripts/check-migrations.mjs
           node scripts/test-markdown.mjs
 
       - name: Run the whole start flow as a Claude-like and a Grok-like client
         run: node scripts/test-flow.mjs
+
+      - name: One owner comment from start to finish (wake, reply, chief hand-off)
+        run: |
+          eval "$(supabase status -o env | sed 's/^/export /')"
+          node scripts/test-comment-flow.mjs
 
       - name: Lists as bots use them (chief adds while the owner ticks; template limits)
         run: node scripts/test-lists-bots.mjs
