@@ -1,7 +1,7 @@
 -- An answered request is shown in full once; after that only its id and title, and it no longer wakes the asker.
 begin;
 update public.deployment_settings set value = '1' where key in ('writes_limit_on', 'starts_limit_on');
-select plan(12);
+select plan(14);
 insert into auth.users (id, instance_id, aud, role, email) values
   ('eeeeeeee-0000-4000-8000-0000000000fe', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'own84@example.test');
 insert into public.owners (user_id) values ('eeeeeeee-0000-4000-8000-0000000000fe');
@@ -35,5 +35,10 @@ select ok((select (j->'my_requests'->0->>'title') = 'Ro question' from b2), 'onl
 select ok((select (j->'answers_back'->>'count') is null from b2), 'answers_back no longer mentions it');
 select ok((select count(*) from public.bots b where b.name = 'ro-asker' and public._wake_waiting(b, now() - interval '1 hour') >= 1) = 0, 'a read answer no longer wakes the asker');
 select ok((select j::text not like '%say on the board%' from b1), 'the brief does not ask the bot to report that it read an answer');
+-- a request closed without any note from anyone else is not an answer and does not wake the asker
+insert into public.tasks (project_id, title, level, status, owner, asked_by, completed_at) values
+  ('99999999-0000-4000-8000-0000000000ff', 'Ro closed in silence', 'project', 'done', 'ro-doer', 'ro-asker', now());
+select ok((select count(*) from public.bots b where b.name = 'ro-asker' and public._wake_waiting(b, now() - interval '1 hour') >= 1) = 0, 'a request closed without a word does not wake the asker');
+select ok((public.my_brief('cccccccc-0000-4000-8000-0000000000fe')->'answers_back'->>'count') is null, 'and is not counted as an answer');
 select * from finish();
 rollback;
