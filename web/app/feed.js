@@ -40,7 +40,7 @@ export async function drawFeed(main, x) {
   }
   let how = pref("afeed", "new"), shown = 30;
   const avatar = (n, s = "") => `<span class="av ${s}" style="background:${color(n)}" aria-hidden="true">${esc(String(x.names?.[n] || n || "?").slice(0, 1).toUpperCase())}</span>`;
-  const stateLine = (c, bot) => c.state === "replied" ? `${who(bot)} replied` : c.state === "seen" ? `Seen by ${who(bot)}` : `Sent · waiting for ${who(bot)}${c.bot_last_seen ? ", last active " + ago(c.bot_last_seen) : ""}`;
+  const stateLine = (c, bot) => c.state === "replied" ? `${who(bot)} replied` : c.state === "handed" ? `Passed to ${who(c.handed_to)}` : c.state === "seen" ? `Seen by ${who(bot)}` : `Sent · waiting for ${who(bot)}${c.bot_last_seen ? ", last active " + ago(c.bot_last_seen) : ""}`;
   const thread = (e) => {
     const cs = C[e.id] ?? []; if (!cs.length) return "";
     return `<div class="th">${cs.map((c) => c.author === "owner"
