@@ -90,10 +90,24 @@ async function securityTick(): Promise<Response> {
   } catch { /* nothing to do: the events stay in the log */ }
   return json({ ok: true, sent });
 }
+// Snoozed tasks whose time has come (the owner's own reminder): one alert each, with the task's title unless it is private.
+// Run by the minute timer (the five-minute tick repeats it as a backup); each snooze is handed out once by the database.
+async function snoozeTick(): Promise<number> {
+  let sent = 0;
+  try {
+    const d = await rpc("snooze_due", { p_limit: 5 });
+    if (d.ok && Array.isArray(d.data)) {
+      let n = 0;
+      for (const it of d.data as Json[]) if (await notifyOwner({ kind: "reminder", title: it.title ? String(it.title) : null }, "grok-snooze-" + (n++), 0)) sent++;
+    }
+  } catch { /* the snooze was marked as handed out; the owner sees it back on Today anyway */ }
+  return sent;
+}
 // Every 5 minutes: the second ask for a warning nobody answered, ending quiet episodes, rolling old hours into days.
 async function usageTick(): Promise<Response> {
   let sent = 0;
   await securityTick();
+  sent += await snoozeTick();
   try {
     const t = await rpc("usage_tick", {});
     if (t.ok && Array.isArray(t.data)) {
@@ -142,6 +156,7 @@ const WAKE_URL_RE = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/
 const WAKE_TEXT = "There is waiting work in Quorumplane.";
 async function wakeTick(): Promise<Response> {
   let sent = 0;
+  await snoozeTick();   // the owner's snoozed tasks that came due this minute
   try {
     await rpc("wake_leftovers", { p_hours: 2 });   // assigned work still waiting for a bot that was not woken again
     const due = await rpc("wake_claim", { p_limit: 5 });
