@@ -164,6 +164,7 @@ async function wakeTick(): Promise<Response> {
   try {
     const wc = await rpc("waiting_check", {});   // waiting tasks with no reason: ask the bot once, then tell the chief once
     if (wc.ok && Number((wc.data as Json | null)?.to_chief ?? 0) > 0) await pingChief({ kind: "waiting", count: Number((wc.data as Json).to_chief) }, "grok-waiting", 0);
+    await rpc("comments_sweep", { p_hours: 2 });   // an owner comment unseen for 2 hours goes to the chief of staff
     await rpc("wake_leftovers", { p_hours: 2 });   // assigned work still waiting for a bot that was not woken again
     const due = await rpc("wake_claim", { p_limit: 5 });
     if (due.ok && Array.isArray(due.data)) {
@@ -295,6 +296,11 @@ const WHY: Record<string, string> = {
   status_change_not_allowed_here: "this tool can set inbox, next, waiting, someday or dropped, and not from doing, review or done; those follow the claim and review paths",
   priority_must_be_0_to_3: "priority is a whole number from 0 (none) to 3 (high)",
   comment_not_found: "no comment with that id on your own work; answer only the comment_id values shown in my_brief comments",
+  already_handed_off: "that comment was already passed to the chief of staff",
+  no_chief_of_staff: "there is no active chief of staff to pass it to; answer it yourself or ask_owner",
+  chief_cannot_hand_off: "you are the chief of staff: answer it with reply_comment or raise it with ask_owner",
+  not_finished: "only a finished task (not a repeating one) can be sent back",
+  not_your_task: "you can send back only a task you did or were assigned",
   reply_length: "a reply is 1 to 400 characters",
   comment_limit: "you reached the daily limit for replies; the rest wait for your next session",
   status_path_refused: "that status change is not allowed for your role on this path",
@@ -594,6 +600,14 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     description: "Answer a comment the owner left on your work (see comments in my_brief). One short line, 400 characters: \"Understood: X. I will do: Y.\" or one short question if unclear. A comment is never an approval; anything that spends, sends or publishes still needs submit_proposal.",
     schema: { type: "object", properties: { comment_id: { type: "string", description: "Comment id (uuid) from my_brief comments" }, text: { type: "string" } }, required: ["comment_id", "text"] },
     args: (a) => ({ p_comment: a.comment_id, p_text: a.text }) },
+  { name: "hand_off_comment", rpc: "hand_off_comment",
+    description: "A comment the owner left on your work that is NOT about your work: pass it to the chief of staff with one line why. Not for comments you can answer yourself.",
+    schema: { type: "object", properties: { comment_id: { type: "string", description: "Comment id (uuid) from my_brief comments" }, note: { type: "string" } }, required: ["comment_id"] },
+    args: (a) => ({ p_comment: a.comment_id, p_note: a.note ?? null }) },
+  { name: "reopen_task", rpc: "reopen_task",
+    description: "Send a task of your own that is done back to next, when a comment from the owner asks for more work on it. Only your own finished task in your lane. Then do the work and say so in your reply_comment.",
+    schema: { type: "object", properties: { task_id: uuid, reason: { type: "string" } }, required: ["task_id"] },
+    args: (a) => ({ p_task: a.task_id, p_reason: a.reason ?? null }) },
   { name: "ask_owner", rpc: "ask_owner",
     description: "Ask the owner something not about a task. Related questions together, numbered. kind: information (a fact or choice only) or permission.",
     schema: { type: "object", properties: { question: { type: "string" }, title: { type: "string" }, project_id: { type: "string" }, kind: { type: "string", enum: ["information", "permission"] } }, required: ["question"] },
