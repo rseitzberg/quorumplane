@@ -4,12 +4,9 @@
 // classic screen instead, so this file can ship before the database release.
 let C, sb, esc, who, ago, DEMO, noteHtml;
 import { renderMarkdown } from "./markdown.js";
-<<<<<<< HEAD
 import { avatarPicker, colorPicker } from "./avatars.js";
 import { characterPicker } from "./characters.js";
-=======
 import { poll } from "./live.js";
->>>>>>> origin/main
 export function init(ctx) { C = ctx; ({ sb, esc, who, ago, DEMO, noteHtml } = ctx); }
 
 // Only http(s) addresses found in a task's notes become links (a textarea cannot hold one); anything else is never linked.
