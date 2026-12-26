@@ -25,7 +25,7 @@ select set_config('request.jwt.claims', '{"sub":"eeeeeeee-0000-4000-8000-0000000
 set local role authenticated;
 select public.owner_review_task((select id from public.tasks where title = 'Ac long question'), 'approve', null);
 reset role;
-create temp table ans on commit drop as select public._done_answer((select id from public.tasks where title = 'Ac long question')) as a;   -- the brief shows only a snippet (migration 231100); the whole round is what get_task and the cap work on
+create temp table ans on commit drop as select public._done_answer((select id from public.tasks where title = 'Ac long question')) as a;   -- the brief shows only a snippet (migration 231400); the whole round is what get_task and the cap work on
 select ok((select a from ans) like 'Aaaa%', 'the answer starts with the first note');
 select ok((select a from ans) like '%Answer cut at 8000 characters%', 'and says plainly that it was cut and how to get the rest');
 select ok((select length(a) from ans) < 8300, 'it stays near 8000 characters');
