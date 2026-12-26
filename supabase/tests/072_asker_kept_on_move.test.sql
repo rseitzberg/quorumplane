@@ -2,7 +2,7 @@
 -- answer on that one task. Private tasks stay closed. Only the chief can set or clear the asker.
 begin;
 update public.deployment_settings set value = '1' where key in ('writes_limit_on', 'starts_limit_on');
-select plan(12);
+select plan(13);
 insert into auth.users (id, instance_id, aud, role, email) values
   ('eeeeeeee-0000-4000-8000-0000000000e1', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'own72@example.test');
 insert into public.owners (user_id) values ('eeeeeeee-0000-4000-8000-0000000000e1');
@@ -30,6 +30,7 @@ select public.claim_task('cccccccc-0000-4000-8000-0000000000e2', (select id from
 select public.add_note('cccccccc-0000-4000-8000-0000000000e2', (select id from public.tasks where title = 'Ak question for the other project'), 'The answer is blue');
 select public.set_status('cccccccc-0000-4000-8000-0000000000e2', (select id from public.tasks where title = 'Ak question for the other project'), 'review');
 select is((select pending_since is null from public.bot_wake where bot_id = 'cccccccc-0000-4000-8000-0000000000e1'), true, 'the asker is not woken at review');
+select is((select r->>'answer' from jsonb_array_elements(public.my_brief('cccccccc-0000-4000-8000-0000000000e1')->'my_requests') r where r->>'title' = 'Ak question for the other project'), null, 'before sign-off the asker sees no answer');
 select set_config('request.jwt.claims', '{"sub":"eeeeeeee-0000-4000-8000-0000000000e1","role":"authenticated"}', true);
 set local role authenticated;
 select public.owner_review_task((select id from public.tasks where title = 'Ak question for the other project'), 'approve', null);

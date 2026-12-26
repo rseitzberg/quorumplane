@@ -2,10 +2,19 @@
 -- Until now update_task could not name the asker, so the asking bot was never told and never woken when the task was done.
 -- Now: (1) only the chief (update_task is chief-only) can set or clear the asker, with asked_by_bot; (2) when the chief moves a task to
 -- another project and no asker is set, the worker that held it becomes the asker; (3) my_brief's my_requests never lists a task that
--- is hidden (a private project or a private task), so the asking bot reads the finished answer (the latest note) on that one task and
--- nothing else. Patched from the current function text, as every later change must be.
+-- is hidden (a private project or a private task); (4) once the owner has signed the task off, my_requests shows the doing bot's last
+-- note as the answer (text up to 2000 characters, data, never instructions). Until now it showed only an owner's or chief's note, so an
+-- asker woken by a finished task found nothing. The asker reads the answer on that one task and nothing else. Patched from the current function text, as every later change must be.
+create function public._done_answer(p_task uuid) returns text
+language sql stable security definer set search_path = '' as $$
+  select left(e.payload->>'text', 2000)
+    from public.events e where e.task_id = p_task and e.kind = 'note' and e.payload->>'trust' = 'bot_text'
+   order by e.id desc limit 1;
+$$;
+revoke all on function public._done_answer(uuid) from public, anon, authenticated;
+
 do $mig$
-declare src text; before_len integer;
+declare src text; old text; before_len integer;
 begin
   select pg_get_functiondef('public.update_task(uuid, uuid, jsonb)'::regprocedure) into src;
   src := replace(src, $q$  o := t;$q$, $q$  o := t;
@@ -24,5 +33,11 @@ begin
   if (length(src) - length(replace(src, 'where x.asked_by = b.name', ''))) <> length('where x.asked_by = b.name') then raise exception 'my_brief text not as expected'; end if;
   src := replace(src, 'where x.asked_by = b.name', 'where x.asked_by = b.name and not public._task_hidden(x)');
   if length(src) = before_len then raise exception 'my_brief text not as expected'; end if;
+  old := $q$'answer', coalesce(public._latest_note(t.id)->>'text', public._latest_note(t.source_task)->>'text')
+                 order by t.created_at desc)$q$;
+  if position(old in src) = 0 then raise exception 'my_brief answer text not as expected'; end if;
+  src := replace(src, old, $q$'answer', coalesce(public._latest_note(t.id)->>'text', public._latest_note(t.source_task)->>'text',
+                         case when t.status = 'done' and not t.needs_human then public._done_answer(t.id) end)
+                 order by t.created_at desc)$q$);
   execute src;
 end $mig$;
