@@ -18,7 +18,7 @@ const lock = `<span class="lock" title="Private" role="img" aria-label="Private"
 // a two-state lock button: open lock = not private (the default), closed lock = private; CSS shows the right one from aria-checked
 const lockToggle = (on, attr, label) => `<button class="lk" role="switch" aria-checked="${!!on}" aria-label="${label}" ${attr}><span class="lk-o">${OPEN}</span><span class="lk-c">${LOCKED}</span></button>`;
 const STATUS = { inbox: "Inbox", next: "Next", doing: "Doing", review: "Review", blocked: "Blocked", waiting: "Waiting", someday: "Someday", done: "Done" };
-const NICE = { owner_task_added: "added a task", owner_task_edited: "edited a task", note: "left a note on", claim: "picked up", claimed: "picked up", release: "gave back", released: "gave back", status: "changed the status of", done: "finished", created: "added a task", create_task: "added a task", entry: "filed a record", proposal: "proposed", daily_brief: "wrote the daily brief", flag_needs_human: "asked the owner about", ask_owner: "asked the owner", heartbeat: "checked in", review: "sent for review" };
+const NICE = { owner_task_added: "added a task", owner_task_edited: "edited a task", owner_task_snoozed: "snoozed a task", owner_task_unsnoozed: "ended a snooze on", note: "left a note on", claim: "picked up", claimed: "picked up", release: "gave back", released: "gave back", status: "changed the status of", done: "finished", created: "added a task", create_task: "added a task", entry: "filed a record", proposal: "proposed", daily_brief: "wrote the daily brief", flag_needs_human: "asked the owner about", ask_owner: "asked the owner", heartbeat: "checked in", review: "sent for review" };
 const rn = (r) => String(r ?? "").replace(/_/g, " ");
 export const nice = (k) => NICE[k] ?? String(k ?? "").replace(/^owner_/, "").replace(/_/g, " ");
 // The owner's own calendar day (not UTC), as YYYY-MM-DD; n days from today.
@@ -160,6 +160,21 @@ export async function drawProjects(main, route) {
   return true;
 }
 
+// Tasks a bot wrote for the owner, filed as the bot's own ("Robert: ..."). One button moves them all to the owner's own list.
+async function takeBanner(b, projectId, again) {
+  const box = b.querySelector("#takebox"); if (!box) return;
+  const r = await sb.from("tasks").select("id").eq("project_id", projectId).eq("level", "project").in("status", ["inbox", "next"]).is("claimed_by", null).is("assigned_to", null).is("parent_id", null).ilike("title", "Robert:%").limit(200);
+  const ids = (r.data ?? []).map((x) => x.id); if (r.error || !ids.length) return;
+  box.innerHTML = `<div class="t"><b>${ids.length} ${ids.length === 1 ? "task here is" : "tasks here are"} for you</b><div class="mut">A bot filed ${ids.length === 1 ? "it" : "them"} under its own name. Move ${ids.length === 1 ? "it" : "them"} to your own list: the "Robert:" at the start is dropped, and the bot is told when you finish one.</div><div class="acts"><button class="yes" data-take>Move ${ids.length === 1 ? "it" : "all " + ids.length} to my list</button></div><p class="mut" data-takemsg></p></div>`;
+  box.querySelector("[data-take]").onclick = async (e) => {
+    e.target.disabled = true;
+    const m = await sb.rpc("owner_take_tasks", { p_ids: ids, p_strip: "Robert:" });
+    if (m.error) { box.querySelector("[data-takemsg]").textContent = missing(m.error) ? "Needs the latest database update." : m.error.message; e.target.disabled = false; return; }
+    box.querySelector("[data-takemsg]").textContent = `Moved ${m.data.moved}. They are on your Tasks list now.`;
+    setTimeout(again, 900);
+  };
+}
+
 async function openProject(el, id, tab0, mode) {
   el.innerHTML = '<p class="mut">Loading…</p>';
   const ov = await sb.rpc("owner_project_overview", { p_id: id });
@@ -182,13 +197,14 @@ async function openProject(el, id, tab0, mode) {
     overview: async (b) => {
       const cnt = o.counts ?? {}, n = (k) => cnt[k] ?? 0;
       b.innerHTML = `${o.active_sprint ? `<div class="t"><span class="mut">SPRINT GOAL</span><div>${esc(o.active_sprint.goal)}</div><div id="sprep"></div><div class="acts"><button data-closesprint="${o.active_sprint.id}">Close sprint</button></div></div>` : ""}
-        <div id="pacebox"></div>
+        <div id="pacebox"></div><div id="takebox"></div>
         <div class="stats">${["inbox", "next", "doing", "review", "blocked", "waiting", "someday", "done"].map((k) => { const c = n(k); return c ? `<button class="stat ${k === "blocked" ? "r" : k === "review" ? "a" : ""}" data-tab="board"><b>${c}</b> ${STATUS[k]}</button>` : ""; }).join("") || '<span class="mut">Nothing open yet.</span>'}</div>
         <h2>Working on it</h2>${o.bots.length ? o.bots.map((x) => `<button class="rowb" data-bot="${x.id}"><b>${esc(x.display_name || x.name)}</b><span class="s">${esc(x.platform ?? "")} · ${esc(rn(x.role))}${x.paused ? " · paused" : ""} · seen ${ago(x.last_seen)}</span></button>`).join("") : '<p class="mut">Just you. No bot works on this project.</p>'}
         ${o.sections.length ? `<h2>Sections</h2>${o.sections.map((s) => `<button class="rowb" data-tab="breakdown"><b>${esc(s.name)}</b><span class="s">${s.open} open</span></button>`).join("")}` : ""}
         <h2>Knowledge</h2><button class="rowb" data-tab="knowledge"><b>${o.knowledge.entries} records, ${o.knowledge.notes} notes</b><span class="s">Last activity ${ago(o.last_event_at)}</span></button>
         ${o.brief ? `<p class="mut">Project brief v${o.brief.version}, last changed by ${who(o.brief.changed_by)} ${ago(o.brief.at)}.</p>` : ""}`;
       paceBox(b.querySelector("#pacebox"), id);
+      if (!DEMO) takeBanner(b, id, () => paint());
       if (o.active_sprint) sb.from("sprint_reports").select("sprint_id,bot,done,not_done,blocked,learned,proposed_next").eq("sprint_id", o.active_sprint.id).then((r) => { const e = b.querySelector("#sprep"); if (!e || r.error) return;
         e.innerHTML = (r.data ?? []).map((x) => `<div class="mut"><b>${who(x.bot)}</b> finished ${(x.done ?? []).length}. ${x.not_done ? `Not done: ${esc(x.not_done)} ` : ""}${x.blocked ? `Blocked: ${esc(x.blocked)}. ` : ""}${x.learned ? `Learned: ${esc(x.learned)} ` : ""}${x.proposed_next ? `Next: ${esc(x.proposed_next)}` : ""}</div>`).join("") || '<div class="mut">No reports yet.</div>'; });
     },
@@ -583,6 +599,59 @@ async function openBot(el, id, tab0, mode, hasUsage) {
   paint();
 }
 
+// ---------- snooze (put a task away until a chosen date and time, like Gmail) ----------
+// Needs the snooze column (the release after this one reaches the database); on an older database every snooze control stays hidden.
+let snz = null;
+export async function snoozeSupported() {
+  if (DEMO) return false;
+  if (snz !== null) return snz;
+  try { const r = await sb.from("tasks").select("snoozed_until").limit(1); if (!r.error) return (snz = true); if (missing(r.error)) return (snz = false); } catch { /* offline: try again next time */ }
+  return false;
+}
+export const snoozeOn = (t) => !!t?.snoozed_until && new Date(t.snoozed_until) > new Date();
+// "tomorrow 8:00 AM", "Sun 9:00 PM", "Jan 4 8:00 AM": the owner's own clock.
+export function snoozeWhen(iso) {
+  const d = new Date(iso), t0 = new Date(); t0.setHours(0, 0, 0, 0);
+  const n = Math.round((new Date(d).setHours(0, 0, 0, 0) - t0) / 864e5);
+  const day = n === 0 ? "today" : n === 1 ? "tomorrow" : n > 1 && n < 7 ? d.toLocaleDateString("en-US", { weekday: "short" }) : d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(d.getFullYear() !== t0.getFullYear() ? { year: "numeric" } : {}) });
+  return `${day} ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+}
+export function snoozeChoices(now = new Date()) {
+  const at = (days, h) => { const d = new Date(now); d.setDate(d.getDate() + days); d.setHours(h, 0, 0, 0); return d; };
+  const out = [], dow = now.getDay();
+  const later = new Date(now.getTime() + 3 * 36e5); later.setMinutes(Math.ceil(later.getMinutes() / 15) * 15, 0, 0);
+  if (later.getDate() === now.getDate()) out.push(["Later today", later]);
+  if (now.getHours() < 17) out.push(["This evening", at(0, 18)]);
+  out.push(["Tomorrow morning", at(1, 8)]);
+  let sun = at((7 - dow) % 7, 21); if (sun <= now) sun = at(((7 - dow) % 7) + 7, 21);
+  out.push(["Sunday night", sun]);
+  const toMon = (8 - dow) % 7 || 7;
+  if (toMon !== 1) out.push(["Monday morning", at(toMon, 8)]);
+  return out;
+}
+const localInput = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+// The picker sheet. `after(untilIso)` runs once the snooze is saved. `note` is extra words under the title (for a question: the bot keeps waiting).
+export function openSnooze(id, title, after, note = "") {
+  const el = layer({ cls: "short" });
+  const ch = snoozeChoices(), dflt = new Date(ch.find((c) => c[0] === "Tomorrow morning")[1]);
+  el.innerHTML = `<div class="phead"><h3>Snooze</h3><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="mut">${esc(title)}</p>${note ? `<p class="mut">${esc(note)}</p>` : ""}
+    ${ch.map(([l, d]) => `<button class="rowb" data-sz="${d.toISOString()}"><b>${esc(l)}</b><small class="mut">${esc(snoozeWhen(d))}</small></button>`).join("")}
+    <label class="fld">Pick a date and time <input type="datetime-local" data-szp value="${localInput(dflt)}" min="${localInput(new Date())}"></label>
+    <div class="acts"><button class="yes" data-szgo>Snooze</button></div><p class="mut" data-msg></p>`;
+  const go = async (iso) => {
+    const r = await sb.rpc("owner_snooze_task", { p_id: id, p_until: iso });
+    if (r.error) { el.querySelector("[data-msg]").textContent = missing(r.error) ? "Snooze is not available in this database yet." : r.error.message === "snooze_time" ? "Pick a time in the future." : r.error.message === "urgent_not_snoozable" ? "An urgent question cannot be snoozed." : r.error.message; return; }
+    const s = el.closest(".sheet"); document.querySelector(`.dim[data-l="${s.dataset.l}"]`)?.remove(); s.remove();
+    after?.(iso);
+  };
+  el.onclick = (e) => {
+    const b = e.target.closest("[data-sz]"); if (b) return void go(b.dataset.sz);
+    if (e.target.closest("[data-szgo]")) { const v = el.querySelector("[data-szp]").value; const d = v ? new Date(v) : null; if (!d || isNaN(d)) return void (el.querySelector("[data-msg]").textContent = "Pick a date and time."); go(d.toISOString()); }
+  };
+}
+export async function unsnooze(id) { const r = await sb.rpc("owner_unsnooze_task", { p_id: id }); if (r.error) err(r.error); return !r.error; }
+
 // ---------- one task, as a sheet (used by the project page, bot page and Tasks) ----------
 export async function taskDetail(id, after) {
   const el = layer({ cls: "short" });
@@ -602,12 +671,17 @@ export async function taskDetail(id, after) {
     for (const n of kr.data?.notes ?? []) if (/[-_.]/.test(n.key) && n.key.length >= 5 && !/recover/i.test(n.key) && new RegExp(`[^a-z0-9_.-]${n.key.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9_-])`).test(low)) found.add(n.key);
     docKeys = [...found].slice(0, 5);
   }
-  const personal = t.level === "personal", sub = kids.data ?? [], PRI = ["none", "low", "medium", "high"];
+  const personal = t.level === "personal" || t.owner === "robert", sub = kids.data ?? [], PRI = ["none", "low", "medium", "high"];
+  // a bot's question or approval can be snoozed too (the bot keeps waiting), unless urgent; a Someday idea comes back to the Inbox
+  const urgentAsk = !!t.needs_human && ((t.priority ?? 0) >= 3 || (!!t.due && t.due <= ymd(0)));
+  const snoozeNote = t.needs_human ? "The bot keeps waiting until you answer. This only hides the question from you until then." : "";
+  const snoozeHint = urgentAsk ? "An urgent question cannot be snoozed." : t.needs_human ? "The bot keeps waiting until you answer." : t.status === "someday" ? "It comes back to your Inbox then." : "Hides it from Today until then; the due date stays.";
   el.innerHTML = `<div class="phead"><h3>Task</h3><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>
     ${t.status === "review" ? `<div class="rvbox"><p class="mut">Waiting for your review</p>${t.done_test ? `<p><span class="mut">Done when:</span> ${esc(t.done_test)}</p>` : ""}${noteHtml(nrows)}<label class="fld">If sending back, what should the bot change? (optional)<textarea data-rvc rows="2"></textarea></label><div class="acts"><button data-rv="send_back">Send back</button><button class="yes" data-rv="approve">Approve</button></div></div>` : ""}
     <label class="fld">Title <input data-f="title" value="${esc(t.title)}" maxlength="200"></label>
     <div class="fld">Due <span class="seg qdue" role="group"><button data-qd="0" aria-pressed="${t.due === ymd(0)}">Today</button><button data-qd="1" aria-pressed="${t.due === ymd(1)}">Tomorrow</button><button data-qd="none" aria-pressed="${!t.due}">No date</button></span>
       <label class="fld dpick">Pick a date <input type="date" data-f="due" value="${esc(t.due ?? "")}"></label></div>
+    ${personal && t.status !== "done" && "snoozed_until" in t ? `<div class="fld" data-snz>${snoozeOn(t) ? `Snoozed until ${esc(snoozeWhen(t.snoozed_until))} <button data-unsnooze>End snooze</button>` : urgentAsk ? "" : '<button data-snooze>Snooze…</button>'}<span class="mut"> ${snoozeHint}</span></div>` : ""}
     <label class="fld">Project <select data-f="project_id"><option value="">None: stays in your Inbox</option>${projs.map((p) => `<option value="${p.id}" ${p.id === t.project_id ? "selected" : ""}>${esc(p.name)}${p.private ? " 🔒" : ""}</option>`).join("")}</select></label>
     <p class="mut pnote">A task in a project can be seen by the bots that work on that project. Without one it stays in your Inbox, which only your chief of staff can see. Private hides it from every bot.</p>
     <label class="fld">Notes <textarea data-f="details" rows="3" placeholder="Notes">${esc(t.details ?? "")}</textarea></label>${linksIn(t.details, esc)}
@@ -618,7 +692,7 @@ export async function taskDetail(id, after) {
     <div class="sw2"><span>Private <span class="s">(no bot can see it)</span></span>${lockToggle(t.private, 'data-f="private"', "Private: no bot can see it")}</div>
     <h2>Subtasks</h2>${sub.map((s) => `<div class="brow"><span class="st s-${esc(s.status)}">${esc(STATUS[s.status] ?? s.status)}</span><button class="rt" data-open-task="${s.id}"><b>${esc(s.title)}</b></button></div>`).join("")}
     <div class="bar2"><input data-newsub maxlength="200" placeholder="Add a subtask"><button data-addsub>Add</button></div>
-    ${personal && t.needs_human && t.source_task && t.status !== "done" ? '<label class="fld">Answer for the bot (optional) <textarea data-ans rows="2" maxlength="2000"></textarea></label>' : ""}<div class="acts">${t.parent_id ? '<button data-ind="out">⇤ Outdent</button>' : ""}<button data-ind="in">⇥ Indent</button>${personal && t.status !== "done" ? '<button class="yes" data-complete>Mark done</button>' : ""}<button data-drop>Drop</button></div><p class="mut" data-msg></p>`;
+    ${personal && t.asked_by && t.kind === "owner_todo" ? `<p class="mut">Asked by ${esc(who(t.asked_by))}. It is told when you finish this.</p>` : ""}${personal && ((t.needs_human && t.source_task) || (t.kind === "owner_todo" && t.asked_by)) && t.status !== "done" ? '<label class="fld">Answer for the bot (optional) <textarea data-ans rows="2" maxlength="2000"></textarea></label>' : ""}<div class="acts">${t.parent_id ? '<button data-ind="out">⇤ Outdent</button>' : ""}<button data-ind="in">⇥ Indent</button>${personal && t.status !== "done" ? '<button class="yes" data-complete>Mark done</button>' : ""}<button data-drop>Drop</button></div><p class="mut" data-msg></p>`;
   const msg = (m) => { el.querySelector("[data-msg]").textContent = m; };
   const upd = async (changes) => { const r = await sb.rpc("owner_update_task", { p_id: id, p_changes: changes }); if (r.error) { err(r.error); return false; } msg("Saved."); after?.(); return true; };
   const closeMe = () => { const s = el.closest(".sheet"); document.querySelector(`.dim[data-l="${s.dataset.l}"]`)?.remove(); s.remove(); after?.(); };
@@ -636,6 +710,8 @@ export async function taskDetail(id, after) {
     if (q("[data-open-doc]")) return void openDoc(t.project_id, q("[data-open-doc]").dataset.openDoc);
     if (q("[data-rv]")) { const r = await sb.rpc("owner_review_task", { p_id: id, p_decision: q("[data-rv]").dataset.rv, p_comment: el.querySelector("[data-rvc]").value.trim() || null }); if (r.error) err(r.error); else closeMe(); }
     else if (q("[data-qd]")) { const k = q("[data-qd]").dataset.qd, d = k === "none" ? "" : ymd(Number(k)); if (await upd({ due: d })) { el.querySelector("[data-f=due]").value = d; el.querySelectorAll("[data-qd]").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.qd === "none" ? "" : ymd(Number(b.dataset.qd))) === d))); } }
+    else if (q("[data-snooze]")) { openSnooze(id, t.title, () => { closeMe(); taskDetail(id, after); }, snoozeNote || (t.status === "someday" ? "It comes back to your Inbox at that time." : "")); }
+    else if (q("[data-unsnooze]")) { if (await unsnooze(id)) { closeMe(); taskDetail(id, after); } }
     else if (q("[data-f=private]")) { const on = q("[data-f=private]").getAttribute("aria-checked") !== "true"; if (await upd({ private: on })) q("[data-f=private]").setAttribute("aria-checked", String(on)); }
     else if (q("[data-who]")) { const bot = q("[data-who]").dataset.who === "bot"; el.querySelectorAll("[data-who]").forEach((b) => b.setAttribute("aria-pressed", String(b === q("[data-who]")))); el.querySelector("[data-assign]").hidden = !bot;
       if (!bot) { const r = await sb.rpc("owner_assign_task", { p_id: id, p_bot: null }); if (r.error) err(r.error); else { msg("Assigned to you."); after?.(); } } }
@@ -650,10 +726,11 @@ export async function taskDetail(id, after) {
 // ---------- tasks (Reminders style) ----------
 let selected = null, lastGroup = "", inboxAll = false, quickPrivate = false, doneOpen = new Set(), collapsed = new Set(JSON.parse(pref("tcol", "[]")));
 export async function drawTasks(main) {
+  const withSnz = await snoozeSupported();
   const [tr, pr, bt] = await Promise.all([
-    sb.from("tasks").select("id,title,status,due,priority,project_id,private,completed_at,needs_human,parent_id,sort_order,assigned_to,created_at").eq("level", "personal").neq("status", "dropped").limit(600),
+    sb.from("tasks").select("id,title,status,due,priority,project_id,private,completed_at,needs_human,kind,asked_by,source_task,parent_id,sort_order,assigned_to,created_at" + (withSnz ? ",snoozed_until" : "")).or("level.eq.personal,owner.eq.robert").neq("status", "dropped").limit(600),   // a task with the owner's name on it is the owner's, whatever bot or note put it there
     sb.from("projects").select("id,name,private").order("name"),
-    sb.from("tasks").select("project_id").eq("level", "project").not("status", "in", "(done,dropped,someday)").limit(1000)]);
+    sb.from("tasks").select("project_id").eq("level", "project").or("owner.is.null,owner.neq.robert").not("status", "in", "(done,dropped,someday)").limit(1000)]);
   const botOpen = {}; for (const t of (bt?.data ?? [])) botOpen[t.project_id] = (botOpen[t.project_id] ?? 0) + 1;
   if (tr.error) return missing(tr.error) ? false : (main.innerHTML = `<p class="mut"><b>Could not load your tasks.</b> ${esc(String(tr.error.message ?? "").slice(0, 140))}. Reload the page; if it keeps happening, sign out and sign in again. (Signed in with the wrong login? Use the owner login.)</p>`, true);
   if (pr.error) return false;
@@ -672,7 +749,7 @@ export async function drawTasks(main) {
   // Finished tasks wait behind one quiet line at the end of each list, as in Reminders.
   const doneBlock = (g) => { const d = doneIn(g); if (!d.length) return ""; const o = doneOpen.has(gk(g));
     return `<button class="cmp" data-donefold="${gk(g)}" aria-expanded="${o}">Completed · ${d.length} <span class="chev">${o ? "▾" : "▸"}</span></button>${o ? d.map((t) => row(t, 0)).join("") : ""}`; };
-  const meta = (t) => t.status === "done" ? "" : [fmtDue(t.due), t.assigned_to ? "bot: " + who(t.assigned_to) : "", t.needs_human ? "asked by a bot" : ""].filter(Boolean).join(" · ");
+  const meta = (t) => t.status === "done" ? "" : [fmtDue(t.due), snoozeOn(t) ? `Snoozed until ${esc(snoozeWhen(t.snoozed_until))}` : "", t.assigned_to ? "bot: " + who(t.assigned_to) : "", t.needs_human ? "asked by a bot" : "", t.kind === "owner_todo" && t.asked_by ? "from " + who(t.asked_by) : ""].filter(Boolean).join(" · ");
   const row = (t, lvl) => `<div class="tk ${t.status === "done" ? "done" : ""} ${selected === t.id ? "sel" : ""}" data-id="${t.id}" data-pid="${t.project_id ?? ""}" style="margin-left:${lvl * 26}px">
     <button class="ck ${t.status === "done" ? "on" : ""}" data-check="${t.id}" aria-label="${t.status === "done" ? "Done, tap to reopen" : "Mark done"}"></button>
     <button class="rt" data-select="${t.id}"><b>${esc(t.title)}</b>${t.private ? lock : ""}<small>${meta(t)}</small></button>
