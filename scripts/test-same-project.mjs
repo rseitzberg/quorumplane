@@ -13,6 +13,7 @@ const wakeOk = (list) => list.forEach((w) => sql(`begin; set local role service_
 let bad = 0; const check = (ok, l) => { console.log(`${ok ? "ok" : "NOT OK"} - ${l}`); if (!ok) bad++; };
 const P = ["dddddddd-0000-4000-8000-0000000000f1", "dddddddd-0000-4000-8000-0000000000f2"];
 sql(`create table if not exists public._sp_paused as select id from public.bots where false; truncate public._sp_paused;
+ update public.deployment_settings set value = '0' where key in ('wake_delay_seconds', 'wake_gap_seconds', 'wake_floor_seconds'); update public.deployment_settings set value = '100' where key = 'wake_global_daily_cap';
  insert into public._sp_paused select id from public.bots where role = 'chief_of_staff' and not paused; update public.bots set paused = true where id in (select id from public._sp_paused);
  insert into auth.users (id, instance_id, aud, role, email) values ('${OWN}','00000000-0000-0000-0000-000000000000','authenticated','authenticated','sp@example.test') on conflict do nothing;
  insert into public.owners (user_id) values ('${OWN}') on conflict do nothing;
