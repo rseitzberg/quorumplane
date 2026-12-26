@@ -40,7 +40,7 @@ check(/Accepted by chief/.test(by(8).line), "a project note later accepted shows
 check(rank(ev[9]) === 1 && /Websites/.test(by(10).sentence), "a pending join request is Needs you");
 check(rank(ev[10]) === 4 && /Rejected by you/.test(by(11).line), "a decided rule change shows its outcome");
 check(by(12).sentence === null, "an old proposal event with no item and no title stays an ordinary post");
-check(ev.every((e) => !e._v?.sentence || !/[a-z]+_[a-z]+/.test(e._v.sentence.replace(/<[^>]+>/g, ""))), "no raw event names in any sentence");
+check(ev.every((e) => !e._v?.sentence || !/[a-z]+_[a-z]+/.test(e._v.sentence)), "no raw event names in any sentence");
 const top = order(ev, "important", now).slice(0, 3).map((e) => e.id).sort((a, b) => a - b);
 check(top.join() === "2,4,10", "Most important first lists the open items for the owner first, finished ones fall out of the top group (" + top + ")");
 console.log(bad ? `FAIL (${bad} of ${n})` : `ok: ${n} feed view checks`); process.exit(bad ? 1 : 0);
