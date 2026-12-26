@@ -16,7 +16,7 @@ minutes and kept 3 hours; the inputs themselves are never stored. No request or 
 | Calls refused in a row | 15 | 100 |
 | Tasks picked up and given back | 8 claims and 8 releases in an hour | |
 | Calls in the last hour (sliding) | 150 (chief 300; a connection with project bots 500) | 400 (chief 800; connection 1200) |
-| Over 5 times its own normal hour with nothing finished in 2 hours | yes (needs a week of history and 100+ calls) | |
+| Over 5 times its own normal hour with nothing finished in 2 hours | yes (needs a week of history and 100+ calls) | Sorting counts as finishing: 3 or more different tasks really changed by the chief of staff (a new project, owner, status or detail) in 2 hours. The same change repeated, one task changed over and over, or refused calls do not count (setting `usage_sort_progress`). |
 
 The numbers come from what normal work looks like: one task is about 20 to 30 calls, a heartbeat adds up to 12 an hour, an hourly
 check-in 2 or 3, a very busy worker hour about 100 and a chief's review sweep over 17 projects 100 to 150. Warning is 1.5 times a very
