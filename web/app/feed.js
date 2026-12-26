@@ -87,7 +87,7 @@ export function makeViews(events, L, h) {
       const retried = res === "blocked" && pl.from === "review", own = res === "blocked" && pl.from !== "review";
       const sentence = res === "done" ? `finished ${name}` : retried ? `could not finish ${name}: review sent it back more than twice, so it is blocked` : own ? `marked ${name} as blocked: it cannot go on until something changes` : res === "review" ? `sent ${name} for review` : res === "next" ? `sent ${name} back for another try` : `moved ${name}${pl.from && res ? ` from ${plainKind(pl.from)} to ${plainKind(res)}` : ""}`;
       const why = retried ? "Blocked: review sent it back more than twice, so it waits for a decision. Open the project's Board to look at it, then re-plan it or close it." : own ? "The bot marked its own task as blocked. Open the task on the project's Board to see what it is waiting for." : "";
-      v = { sentence, rank: retried ? 2 : res === "done" ? 3 : 4, keep: retried || own, line: retried ? "Sent back more than twice, now blocked" : own ? "Blocked until something changes" : "", sheet: why ? sheet(clean(t) || "Blocked task", who, e.at, "Blocked", why, null) : null };
+      v = { sentence, rank: retried ? 2 : res === "done" ? 3 : 4, keep: retried || own, line: "", sheet: why ? sheet(clean(t) || "Blocked task", who, e.at, "Blocked", why, null) : null };
     }
     else if (e.kind === "memory_accepted" || e.kind === "memory_rejected") {
       const ok = e.kind === "memory_accepted", by = pl.by ? ` from ${dn(pl.by)}` : "";
@@ -156,7 +156,7 @@ export async function drawFeed(main, x) {
       ${v?.line ? `<p class="mut ol">${esc(v.line)}</p>` : ""}${tag || v?.sheet ? `<div class="fs">${tag ? `<span class="tag ${tag[1]}">${tag[0]}</span>` : ""}${v?.sheet ? `<button class="tagbtn" data-openev="${e.id}">Open</button>` : ""}</div>` : ""}</div>
       ${thread(e, since)}${canComment ? `<form class="rep" data-reply="${e.id}"><input maxlength="1000" placeholder="Comment to ${dn(e.actor)}" aria-label="Comment to ${dn(e.actor)}" autocomplete="off"><button type="submit">Send</button></form>` : ""}</article>`;
   };
-  const line = (e) => `<div class="rl2"><b>${dn(e.actor)}</b> ${esc(nice(e.kind))}${e.payload?.title ? ` <span class="mut">${esc(e.payload.title)}</span>` : ""}<small>${ago(e.at)}</small></div>`;
+  const line = (e) => `<div class="rl2"><b>${dn(e.actor)}</b> ${e.kind === "status" && e.payload?.result ? `changed the status${e.payload.from ? " from " + esc(plainKind(e.payload.from)) : ""} to ${esc(plainKind(e.payload.result))}` : esc(nice(e.kind))}${e.payload?.title && e.kind !== "status" ? ` <span class="mut">${esc(e.payload.title)}</span>` : ""}<small>${ago(e.at)}</small></div>`;
   // Conversations: every post that has a comment, latest comment or reply on top; a dot marks replies that came after the owner last opened it
   const SEEN = "convseen", seenTs = () => Number(pref(SEEN, "0")) || 0;
   const last = (e) => Math.max(0, ...(C[e.id] ?? []).map((c) => +new Date(c.at)));
@@ -180,13 +180,14 @@ export async function drawFeed(main, x) {
       ${v?.sheet?.html ?? ""}${text ? `<div class="pre">${esc(text)}</div>` : ""}
       ${t ? `<h4>The task</h4><p><b>${esc(String(t.title ?? "").replace(/^Needs you:\s*/i, ""))}</b><br><span class="mut">Status: ${esc(plainKind(t.status))}</span></p>` : ""}
       ${hist.length ? `<h4>History of the task</h4>${hist.map(line).join("")}` : ""}
-      <h4>Comments${cs.length ? ` (${cs.length})` : ""}</h4>${cs.length ? cs.map((c) => `<p><b>${c.author === "owner" ? "You" : dn(c.author)}</b> <span class="mut">${ago(c.at)}</span><br>${esc(c.text)}</p>`).join("") : '<p class="mut">No comments yet. Write one under the post.</p>'}`;
+      <h4>Comments${cs.length ? ` (${cs.length})` : ""}</h4>${cs.length ? cs.map((c) => `<p><b>${c.author === "owner" ? "You" : dn(c.author)}</b> <span class="mut">${ago(c.at)}</span><br>${esc(c.text)}</p>`).join("") : '<p class="mut">No comments yet.</p>'}
+      ${canComment ? `<form class="rep" data-sheetreply="${e.id}"><input maxlength="1000" placeholder="Comment to ${dn(e.actor)}" aria-label="Comment to ${dn(e.actor)}" autocomplete="off"><button type="submit">Send</button></form>` : ""}`;
     return { title: title ? String(title).replace(/^Needs you:\s*/i, "") : "Post", html, go: v?.sheet?.go };
   };
   // a long text is cut after about three lines with "Show more" (the same on posts and comments)
   const clampAll = () => main.querySelectorAll(".clamp").forEach((el) => {
     if (el.dataset.cl || el.scrollHeight <= el.clientHeight + 1) return; el.dataset.cl = "1";
-    el.insertAdjacentHTML("afterend", '<button class="more" data-clamp>… Show more</button>');
+    el.insertAdjacentHTML("afterend", '<button class="more" data-clamp>Show more</button>');
   });
   const draw = () => {
     const talk = how === "talk", since = talkSince ?? seenTs();
@@ -222,6 +223,17 @@ export async function drawFeed(main, x) {
     if (art && !t.closest("button, a, input, textarea, form, .th") && x.openInfo && !getSelection()?.toString()) { const e = events.find((q) => String(q.id) === art.dataset.post); if (e) { const d = detail(e); x.openInfo("fp" + e.id, d); } }
   }, opt);
   main.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && ev.target.matches?.("[data-post]") && x.openInfo) { const e = events.find((q) => String(q.id) === ev.target.dataset.post); if (e) x.openInfo("fp" + e.id, detail(e)); } }, opt);
+  // the comment box at the bottom of a post's own page (the sheet lives outside the feed)
+  globalThis.__feedSheetAc?.abort(); globalThis.__feedSheetAc = new AbortController();
+  document.addEventListener("submit", async (ev) => {
+    const form = ev.target.closest?.("[data-sheetreply]"); if (!form) return; ev.preventDefault();
+    const input = form.querySelector("input"), text = input.value.trim(); if (!text) return;
+    const id = Number(form.dataset.sheetreply); input.disabled = true;
+    const res = await sb.rpc("owner_add_comment", { p_event: id, p_text: text });
+    if (res.error) { input.disabled = false; input.value = text; input.setCustomValidity(WHY[res.error.message] ?? "Could not send the comment."); input.reportValidity(); input.oninput = () => input.setCustomValidity(""); return; }
+    const cr = await sb.rpc("owner_comments", { p_events: [id] }); if (!cr.error) C[id] = cr.data;
+    const e = events.find((q) => q.id === id); draw(); if (e) x.openInfo("fp" + id, detail(e));
+  }, { signal: globalThis.__feedSheetAc.signal });
   main.addEventListener("submit", async (ev) => {
     const form = ev.target.closest("[data-reply]"); if (!form) return; ev.preventDefault();
     const input = form.querySelector("input"), text = input.value.trim(); if (!text) return;
