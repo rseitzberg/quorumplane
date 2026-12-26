@@ -25,7 +25,7 @@ update public.bot_wake set pending_since = null, last_wake_at = now() - interval
 select is(public.wake_leftovers(2), 1, 'an unread comment counts as waiting work, so the sweep queues the bot');
 -- hand off
 select throws_ok($$select public.hand_off_comment('cccccccc-0000-4000-8000-0000000000e2', (select id from public.comments where event_id = 910002), 'x')$$, 'P0001', 'comment_not_found', 'another bot cannot hand it off');
-select throws_ok($$select public.hand_off_comment('cccccccc-0000-4000-8000-0000000000e3', (select id from public.comments where event_id = 910002), 'x')$$, 'P0001', 'comment_not_found', 'the chief cannot hand off a comment on another bot''s work');
+select throws_ok($$select public.hand_off_comment('cccccccc-0000-4000-8000-0000000000e3', (select id from public.comments where event_id = 910002), 'x')$$, 'P0001', 'chief_cannot_hand_off', 'the chief cannot hand off a comment');
 select is((public.hand_off_comment('cccccccc-0000-4000-8000-0000000000e1', (select id from public.comments where event_id = 910002 and author = 'owner'), 'not about my work')->>'handed_to'), 'ch-chief', 'the bot passes it to the chief of staff');
 select throws_ok($$select public.hand_off_comment('cccccccc-0000-4000-8000-0000000000e1', (select id from public.comments where event_id = 910002 and author = 'owner'), 'again')$$, 'P0001', 'already_handed_off', 'only once');
 select is((select count(*)::int from public.comments where event_id = 910002 and author = 'ch-quill' and text like 'Passed to%'), 1, 'a one-line reply under the comment says it was passed on');
