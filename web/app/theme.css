@@ -374,3 +374,5 @@ main .hd.m{--c:var(--mine);--pillink:var(--mineink)}
 .md a{color:inherit;text-decoration:underline}.md .md-img{color:var(--mute);font-style:italic}
 button.ev.rowb{display:block;width:100%;text-align:left}
 .md h2,.md h3,.md h4,.md h5,.md h6{text-transform:none;letter-spacing:0;color:inherit}
+main details.waiting>summary{list-style:none}main details.waiting>summary::-webkit-details-marker{display:none}
+main details.waiting h3{font-size:.95rem;margin:.9rem 0 .3rem;color:var(--mute)}main details.waiting .wrow small{color:var(--mute)}
