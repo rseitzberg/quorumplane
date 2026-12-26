@@ -416,3 +416,5 @@ main details.waiting h3{font-size:.95rem;margin:.9rem 0 .3rem;color:var(--mute)}
 .av.ch svg{width:86%;height:86%}
 
 .who-ico{flex:none;color:var(--mute);vertical-align:-3px}.pcard.me{cursor:default}
+
+.pcard .av.tf{width:46px;height:46px}.pcard .av.tf svg,.phead .av.pf svg{width:100%;height:100%}.phead .av.pf{width:56px;height:56px}
