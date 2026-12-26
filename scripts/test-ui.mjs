@@ -258,6 +258,20 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   await shot(p, `${dname}-project-page`);
   await p.tap('#pp [data-tab="board"]'); await settle(p);
   check(pre + "board shows a review column with the task", (await p.locator("#pp .kcol", { hasText: "Review" }).innerText()).includes(`Draft pricing page ${dname}`));
+  // the board keeps itself current (live.js): a task a bot adds shows when the page comes back to the front, never while a sheet is open, and a failed read leaves the board alone
+  const lateTitle = `Late arrival ${dname}`, lateTitle2 = `Second arrival ${dname}`;
+  await rest("tasks", "POST", { project_id: wk.id, title: lateTitle, level: "project", status: "next" });
+  await p.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); await p.waitForTimeout(1200);
+  check(pre + "the board shows a task added since it was drawn, without a reload", (await p.locator("#pp .kcard", { hasText: lateTitle }).count()) === 1);
+  await p.locator("#pp .kcard").first().click(); await p.waitForSelector(".sheet");
+  await rest("tasks", "POST", { project_id: wk.id, title: lateTitle2, level: "project", status: "next" });
+  await p.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); await p.waitForTimeout(1200);
+  check(pre + "an open sheet is left alone while the board would refresh", (await p.locator(".sheet").count()) > 0 && (await p.locator("#pp .kcard", { hasText: lateTitle2 }).count()) === 0);
+  await p.tap(".sheet [data-close]"); await settle(p);
+  await p.context().setOffline(true);
+  await p.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); await p.waitForTimeout(800);
+  check(pre + "offline, the board stays as it was (no error text replaces it)", (await p.locator("#pp .kcard").count()) > 0);
+  await p.context().setOffline(false);
   await p.goBack(); await settle(p);
   check(pre + "back button leaves the page", !p.url().includes("/full/"), p.url());
   await p.goto(BASE + `#projects/${wk.id}/full/activity`); await p.reload(); await p.waitForSelector("#pp .phead");
