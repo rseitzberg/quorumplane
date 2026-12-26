@@ -37,7 +37,7 @@ select ok(public.usage_overview('cccccccc-0000-4000-8000-0000000000f6', '24h')::
 create function pg_temp.refused_not_owner(q text) returns boolean language plpgsql as $f$ begin execute q; return false; exception when others then return sqlerrm = 'not_owner'; end $f$;
 select ok(pg_temp.refused_not_owner($q$select public.owner_lift_block('00000000-0000-0000-0000-000000000000')$q$) and pg_temp.refused_not_owner($q$select public.owner_set_usage_limits('{"usage_brake_on":0}')$q$)
   and pg_temp.refused_not_owner($q$select public.owner_usage_answer('00000000-0000-0000-0000-000000000000', 'leave')$q$), 'without the owner signed in, lifting a block, changing limits or answering as the owner is refused (not_owner)');
-select ok(not has_function_privilege('authenticated', 'public.usage_record(uuid, text, text, boolean, integer, integer, integer, integer, integer, integer, integer, integer, text)', 'execute')
+select ok(not has_function_privilege('authenticated', 'public.usage_record(uuid, text, text, boolean, integer, integer, integer, integer, integer, integer, integer, integer, text, uuid, text)', 'execute')
   and not has_function_privilege('authenticated', 'public.usage_gate(uuid, uuid)', 'execute') and not has_function_privilege('authenticated', 'public.usage_tick()', 'execute'), 'a signed-in person cannot write usage numbers');
 -- 3. splitting calls over sub-bots does not dodge the limit: four sub-bots, each below its own warning, together over the connection's
 do $$ begin for i in 1..135 loop
