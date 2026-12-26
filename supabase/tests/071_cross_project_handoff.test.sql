@@ -2,7 +2,7 @@
 begin;
 -- the limits are switched off after a release (migration 20261225000000); these tests check them
 update public.deployment_settings set value = '1' where key in ('writes_limit_on', 'starts_limit_on');
-select plan(13);
+select plan(12);
 insert into auth.users (id, instance_id, aud, role, email) values
   ('eeeeeeee-0000-4000-8000-0000000000d1', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'own71@example.test');
 insert into public.owners (user_id) values ('eeeeeeee-0000-4000-8000-0000000000d1');
