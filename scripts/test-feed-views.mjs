@@ -30,6 +30,10 @@ const L = { chief: "chief", projects: { pr1: "Social" },
   props: [{ id: "p-pending", bot: "bot-a", title: "Send it", body: "b", kind: "send", status: "pending", created_at: at(13) }, { id: "p-done", bot: "bot-a", title: "System note: rules", body: "b", kind: "memory", status: "approved", created_at: at(14), decided_at: at(2) }],
   rules: [{ id: "r1", key: "general", reason: "why", status: "rejected", created_at: at(20), decided_at: at(3) }],
   joins: [{ id: "j1", project_name: "Websites", purpose: "x", status: "pending", created_at: at(18) }] };
+const st = [{ id: 90, at: at(1), actor: "bot-a", kind: "status", task_id: "t-open", payload: { from: "review", requested: "next", result: "blocked" } }, { id: 91, at: at(1), actor: "bot-a", kind: "status", task_id: "nope", payload: { result: "done" } }];
+makeViews(st, { tasks: { "t-open": { id: "t-open", title: "Import contacts" } } }, h);
+check(/Import contacts/.test(st[0]._v.sentence) && rank(st[0]) === 2 && st[0]._v.sheet, "a task that ended up blocked names the task, is a Problem and can be opened");
+check(/a task/.test(st[1]._v.sentence) && rank(st[1]) === 3, "a status change with no task found still reads as a full sentence");
 makeViews(ev, L, h);
 const by = (id) => ev.find((e) => e.id === id)._v;
 check(rank(ev[0]) === 1 && by(1).sentence.includes("Pick a time"), "a question asked by the chief of staff, still open, is Needs you (it is on Today, so it is here)");

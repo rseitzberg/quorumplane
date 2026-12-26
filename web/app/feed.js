@@ -120,9 +120,10 @@ export async function drawFeed(main, x) {
     return esc(nm); };
   const views = () => makeViews(events, { chief: (bots ?? []).find((b) => b.role === "chief_of_staff")?.name, projects: PN, props: props ?? [], rules: rules ?? [], joins: joins ?? [], tasks: Object.fromEntries(Object.values(TASKS).map((t) => [t.id, { ...t, snoozed: !!t.snoozed_until && new Date(t.snoozed_until) > new Date() }])) }, { esc, ago, dn, nice });
   // take in a page of events: hide the noise, read their comments and the tasks they mention, work out each post's state
-  const take = async (res) => {
+  const take = async (res, extra = false) => {
     const batch = (res.data.events ?? []).filter((e) => !HIDE.has(e.kind)).map((e) => (e.payload?.title || !e.task_title ? e : { ...e, payload: { ...(e.payload ?? {}), title: e.task_title } }));
-    nextBefore = res.data.next_before ?? null;
+    if (!extra) nextBefore = res.data.next_before ?? null;
+    if (extra) for (const e of batch) e._extra = true;
     if (!demo) {
       const cr = await sb.rpc("owner_comments", { p_events: batch.map((e) => e.id) });
       if (!cr.error) { canComment = true; for (const c of cr.data) (C[c.event_id] ??= []).push(c); }
@@ -134,7 +135,8 @@ export async function drawFeed(main, x) {
     events.push(...batch); views();
   };
   await take(first);
-  let how = pref("afeed", "new"), shown = 30;
+  let how = pref("afeed", "new"), shown = 30, talkSince = null;
+  if (how === "talk" && (demo)) how = "new";
   const avatar = (n, s = "") => `<span class="av ${s}" style="background:${color(n)}" aria-hidden="true">${esc(String(n === "you" ? "You" : (BOT[n]?.display_name || (BOT[n]?.lane_projects?.length === 1 ? PN[BOT[n].lane_projects[0]] : null) || x.names?.[n] || n || "?")).slice(0, 1).toUpperCase())}</span>`;
   const stateLine = (c, bot) => c.state === "replied" ? `${dn(bot)} replied` : c.state === "handed" ? `Passed to ${dn(c.handed_to)}` : c.state === "seen" ? `Seen by ${dn(bot)}` : `Sent · waiting for ${dn(bot)}${c.bot_last_seen ? ", last active " + ago(c.bot_last_seen) : ""}`;
   const thread = (e) => {
@@ -152,20 +154,42 @@ export async function drawFeed(main, x) {
       ${thread(e)}${canComment ? `<form class="rep" data-reply="${e.id}"><input maxlength="1000" placeholder="Comment to ${dn(e.actor)}" aria-label="Comment to ${dn(e.actor)}" autocomplete="off"><button type="submit">Send</button></form>` : ""}</article>`;
   };
   const line = (e) => `<div class="rl2"><b>${dn(e.actor)}</b> ${esc(nice(e.kind))}${e.payload?.title ? ` <span class="mut">${esc(e.payload.title)}</span>` : ""}<small>${ago(e.at)}</small></div>`;
-  const draw = () => {
-    const list = order(events, how), cut = list.slice(0, shown); let html = "", run = [];
-    const flush = () => { if (run.length) html += `<button class="rt" aria-expanded="false" data-fold>▸ ${run.length} routine update${run.length === 1 ? "" : "s"} (picked up, gave back, small notes)</button><div class="rb" hidden>${run.map(line).join("")}</div>`; run = []; };
-    for (const e of cut) { if (routine(e)) run.push(e); else { flush(); html += post(e); } }
-    flush();
-    main.innerHTML = `<div class="fseg" role="group" aria-label="Order"><button data-how="new" class="${how === "new" ? "on" : ""}">Newest first</button><button data-how="important" class="${how === "important" ? "on" : ""}">Most important first</button></div>
-      ${demo ? '<p class="mut">Comments are off in the read-only demo.</p>' : canComment ? "" : '<p class="mut">Comments open after the next release.</p>'}
-      ${html}${list.length > shown ? `<button class="more" data-actmore>Show ${list.length - shown} more</button>` : nextBefore ? `<button class="more" data-actmore>Load older</button>` : ""}`;
+  // Conversations: every post that has a comment, latest comment or reply on top; a dot marks replies that came after the owner last opened it
+  const SEEN = "convseen", seenTs = () => Number(pref(SEEN, "0")) || 0;
+  const last = (e) => Math.max(0, ...(C[e.id] ?? []).map((c) => +new Date(c.at)));
+  const unread = (e, since) => (C[e.id] ?? []).some((c) => c.author !== "owner" && +new Date(c.at) > since);
+  const loadTalk = async () => {   // commented posts older than the page already loaded
+    if (talkLoaded || demo || x.source) return; talkLoaded = true;
+    const cr = await sb.from("comments").select("event_id,created_at").order("created_at", { ascending: false }).limit(300);
+    if (cr.error) return;
+    const have = new Set(events.map((e) => e.id)), need = [...new Set(cr.data.map((c) => c.event_id))].filter((id) => !have.has(id)).slice(0, 150);
+    if (!need.length) return;
+    const er = await sb.from("events").select("id,at,actor,kind,task_id,payload").in("id", need);
+    if (!er.error && er.data.length) await take({ data: { events: er.data, next_before: null } }, true);
   };
+  let talkLoaded = false;
+  const draw = () => {
+    const talk = how === "talk", since = talkSince ?? seenTs();
+    const list = talk ? events.filter((e) => (C[e.id] ?? []).length).sort((a, b) => last(b) - last(a)) : order(events.filter((e) => !e._extra), how), cut = list.slice(0, shown); let html = "", run = [];
+    const flush = () => { if (run.length) html += `<button class="rt" aria-expanded="false" data-fold>▸ ${run.length} routine update${run.length === 1 ? "" : "s"} (picked up, gave back, small notes)</button><div class="rb" hidden>${run.map(line).join("")}</div>`; run = []; };
+    for (const e of cut) { if (!talk && routine(e) && !(C[e.id] ?? []).length) run.push(e); else { flush(); html += (talk && unread(e, since) ? '<span class="tag need nr">New reply</span>' : "") + post(e); } }
+    flush();
+    main.innerHTML = `<div class="fseg" role="group" aria-label="Order"><button data-how="new" class="${how === "new" ? "on" : ""}">Newest</button><button data-how="important" class="${how === "important" ? "on" : ""}">Important</button>${demo ? "" : `<button data-how="talk" class="${talk ? "on" : ""}" aria-label="Conversations"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg> Conversations${!talk && events.some((e) => unread(e, seenTs())) ? '<i class="dot" aria-label="new reply"></i>' : ""}</button>`}</div>
+      ${demo ? '<p class="mut">Comments are off in the read-only demo.</p>' : canComment ? "" : '<p class="mut">Comments open after the next release.</p>'}
+      ${talk && !list.length ? '<p class="mut">No conversations yet. Comment on any post and it will be listed here.</p>' : ""}${html}${list.length > shown ? `<button class="more" data-actmore>Show ${list.length - shown} more</button>` : nextBefore && !talk ? `<button class="more" data-actmore>Load older</button>` : ""}`;
+  };
+  if (how === "talk") { talkSince = seenTs(); await loadTalk(); }
   draw();
+  if (how === "talk") setPref(SEEN, String(Date.now()));
   main._feedAbort?.abort(); const ac = (main._feedAbort = new AbortController()), opt = { signal: ac.signal };
   main.addEventListener("click", async (ev) => {
     const t = ev.target;
-    const h = t.closest("[data-how]"); if (h) { how = h.dataset.how; setPref("afeed", how); return void draw(); }
+    const h = t.closest("[data-how]");
+    if (h) {
+      how = h.dataset.how; setPref("afeed", how); shown = 30;
+      if (how === "talk") { talkSince = seenTs(); await loadTalk(); draw(); setPref(SEEN, String(Date.now())); } else { talkSince = null; draw(); }
+      return;
+    }
     const am = t.closest("[data-actmore]");
     if (am) { if (order(events, how).length > shown) shown += 30; else { am.disabled = true; const r = await source(nextBefore); if (r.error) { nextBefore = null; } else await take(r); shown += 30; } return void draw(); }
     const f = t.closest("[data-fold]"); if (f) { const open = f.getAttribute("aria-expanded") !== "true"; f.setAttribute("aria-expanded", String(open)); f.textContent = f.textContent.replace(/^[▸▾]/, open ? "▾" : "▸"); f.nextElementSibling.hidden = !open; return; }
