@@ -92,29 +92,39 @@ const WHY = { post_not_found: "This post cannot be commented on.", comment_lengt
 
 export async function drawFeed(main, x) {
   const { sb, esc, who, ago, nice, demo, pref, setPref, stateMsg } = x;
-  const r = await sb.from("events").select("id,at,actor,kind,payload").order("id", { ascending: false }).limit(120);
-  if (r.error || !r.data.length) return stateMsg(main, r, "activity", "Nothing has happened yet. Every pickup, note, approval and change will be listed here as it happens.");
-  const events = r.data.filter((e) => !HIDE.has(e.kind));
-  const ids = events.map((e) => e.id);
-  let canComment = false, C = {};
-  if (!demo) {
-    const cr = await sb.rpc("owner_comments", { p_events: ids });
-    if (!cr.error) { canComment = true; for (const c of cr.data) (C[c.event_id] ??= []).push(c); } else if (!missing(cr.error)) canComment = false;
-  }
+  // where the posts come from: the whole log (Activity screen) or one page of it (a project's or a bot's own log)
+  const source = x.source ?? (async (before) => {
+    let q = sb.from("events").select("id,at,actor,kind,payload").order("id", { ascending: false }).limit(120); if (before) q = q.lt("id", before);
+    const r = await q; return r.error ? r : { data: { events: r.data, next_before: r.data.length >= 120 ? r.data[r.data.length - 1].id : null } };
+  });
+  const first = await source(null);
+  if (first.error || !(first.data.events ?? []).length) return stateMsg(main, first, "activity", x.empty ?? "Nothing has happened yet. Every pickup, note, approval and change will be listed here as it happens.");
+  const events = []; let nextBefore = null, canComment = false; const C = {}, TASKS = {};
   // the items the posts stand for, read with the owner's own access (each one fails quietly on its own: that post is then an ordinary one)
   const get = async (q) => { try { const r = await q; return r.error ? null : r.data; } catch { return null; } };
-  const tid = [...new Set(events.filter((e) => e.kind === "needs_human" && e.payload?.new_task).map((e) => e.payload.new_task))];
-  const [bots, projs, props, rules, joins, tasks] = await Promise.all([
+  const [bots, projs, props, rules, joins] = await Promise.all([
     get(sb.from("bots").select("name,display_name,role,lane_projects")), get(sb.from("projects").select("id,name")),
     get(sb.from("proposals").select("id,bot,title,body,kind,status,created_at,decided_at").order("created_at", { ascending: false }).limit(100)),
     get(sb.from("rule_proposals").select("id,key,reason,bot,status,created_at,decided_at").order("created_at", { ascending: false }).limit(60)),
-    get(sb.from("join_requests").select("id,project_name,purpose,status,created_at,decided_at").order("created_at", { ascending: false }).limit(60)),
-    tid.length ? get(sb.from("tasks").select("id,title,details,status,level,needs_human,chief_state,completed_at,snoozed_until").in("id", tid)).then((r) => r ?? get(sb.from("tasks").select("id,title,details,status,level,needs_human,chief_state,completed_at").in("id", tid))) : Promise.resolve([])]);
+    get(sb.from("join_requests").select("id,project_name,purpose,status,created_at,decided_at").order("created_at", { ascending: false }).limit(60))]);
   const PN = Object.fromEntries((projs ?? []).map((p) => [p.id, p.name])), BOT = Object.fromEntries((bots ?? []).map((b) => [b.name, b]));
   // a readable name: the display name; else the project the bot works on (a project bot is named after its project); else the id with spaces
   const dn = (n) => { const b = BOT[n]; const nm = x.names?.[n] || b?.display_name || (b?.lane_projects?.length === 1 ? PN[b.lane_projects[0]] : null) || String(n ?? "").replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
     return esc(nm); };
-  makeViews(events, { chief: (bots ?? []).find((b) => b.role === "chief_of_staff")?.name, projects: PN, props: props ?? [], rules: rules ?? [], joins: joins ?? [], tasks: Object.fromEntries((tasks ?? []).map((t) => [t.id, { ...t, snoozed: !!t.snoozed_until && new Date(t.snoozed_until) > new Date() }])) }, { esc, ago, dn, nice });
+  const views = () => makeViews(events, { chief: (bots ?? []).find((b) => b.role === "chief_of_staff")?.name, projects: PN, props: props ?? [], rules: rules ?? [], joins: joins ?? [], tasks: Object.fromEntries(Object.values(TASKS).map((t) => [t.id, { ...t, snoozed: !!t.snoozed_until && new Date(t.snoozed_until) > new Date() }])) }, { esc, ago, dn, nice });
+  // take in a page of events: hide the noise, read their comments and the tasks they mention, work out each post's state
+  const take = async (res) => {
+    const batch = (res.data.events ?? []).filter((e) => !HIDE.has(e.kind)).map((e) => (e.payload?.title || !e.task_title ? e : { ...e, payload: { ...(e.payload ?? {}), title: e.task_title } }));
+    nextBefore = res.data.next_before ?? null;
+    if (!demo) {
+      const cr = await sb.rpc("owner_comments", { p_events: batch.map((e) => e.id) });
+      if (!cr.error) { canComment = true; for (const c of cr.data) (C[c.event_id] ??= []).push(c); }
+    }
+    const tid = [...new Set(batch.filter((e) => e.kind === "needs_human" && e.payload?.new_task).map((e) => e.payload.new_task))];
+    if (tid.length) for (const t of (await get(sb.from("tasks").select("id,title,details,status,level,needs_human,chief_state,completed_at,snoozed_until").in("id", tid)) ?? await get(sb.from("tasks").select("id,title,details,status,level,needs_human,chief_state,completed_at").in("id", tid)) ?? [])) TASKS[t.id] = t;
+    events.push(...batch); views();
+  };
+  await take(first);
   let how = pref("afeed", "new"), shown = 30;
   const avatar = (n, s = "") => `<span class="av ${s}" style="background:${color(n)}" aria-hidden="true">${esc(String(n === "you" ? "You" : (BOT[n]?.display_name || (BOT[n]?.lane_projects?.length === 1 ? PN[BOT[n].lane_projects[0]] : null) || x.names?.[n] || n || "?")).slice(0, 1).toUpperCase())}</span>`;
   const stateLine = (c, bot) => c.state === "replied" ? `${dn(bot)} replied` : c.state === "handed" ? `Passed to ${dn(c.handed_to)}` : c.state === "seen" ? `Seen by ${dn(bot)}` : `Sent · waiting for ${dn(bot)}${c.bot_last_seen ? ", last active " + ago(c.bot_last_seen) : ""}`;
@@ -140,14 +150,15 @@ export async function drawFeed(main, x) {
     flush();
     main.innerHTML = `<div class="fseg" role="group" aria-label="Order"><button data-how="new" class="${how === "new" ? "on" : ""}">Newest first</button><button data-how="important" class="${how === "important" ? "on" : ""}">Most important first</button></div>
       ${demo ? '<p class="mut">Comments are off in the read-only demo.</p>' : canComment ? "" : '<p class="mut">Comments open after the next release.</p>'}
-      ${html}${list.length > shown ? `<button class="more" data-actmore>Show ${list.length - shown} more</button>` : ""}`;
+      ${html}${list.length > shown ? `<button class="more" data-actmore>Show ${list.length - shown} more</button>` : nextBefore ? `<button class="more" data-actmore>Load older</button>` : ""}`;
   };
   draw();
   main._feedAbort?.abort(); const ac = (main._feedAbort = new AbortController()), opt = { signal: ac.signal };
-  main.addEventListener("click", (ev) => {
+  main.addEventListener("click", async (ev) => {
     const t = ev.target;
     const h = t.closest("[data-how]"); if (h) { how = h.dataset.how; setPref("afeed", how); return void draw(); }
-    if (t.closest("[data-actmore]")) { shown += 30; return void draw(); }
+    const am = t.closest("[data-actmore]");
+    if (am) { if (order(events, how).length > shown) shown += 30; else { am.disabled = true; const r = await source(nextBefore); if (r.error) { nextBefore = null; } else await take(r); shown += 30; } return void draw(); }
     const f = t.closest("[data-fold]"); if (f) { const open = f.getAttribute("aria-expanded") !== "true"; f.setAttribute("aria-expanded", String(open)); f.textContent = f.textContent.replace(/^[▸▾]/, open ? "▾" : "▸"); f.nextElementSibling.hidden = !open; return; }
     const oe = t.closest("[data-openev]"); if (oe) { const e = events.find((q) => String(q.id) === oe.dataset.openev); if (e?._v?.sheet && x.openInfo) x.openInfo("fe" + e.id, e._v.sheet); return; }
     const m = t.closest("[data-full]"); if (m) { const e = events.find((q) => String(q.id) === m.dataset.full); const p = m.closest(".fb").querySelector(".mut"); p.textContent = String(e?.payload?.text ?? ""); m.remove(); }

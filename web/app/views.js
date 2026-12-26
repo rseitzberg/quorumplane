@@ -268,18 +268,10 @@ async function openProject(el, id, tab0, mode) {
   paint();
 }
 
-// Shared by project activity and bot logs: a paged list of events.
+// Shared by project activity and bot logs: the same comment-able feed as the Activity screen, fed one page at a time by owner_project_activity / owner_bot_activity.
 async function feed(b, fetch) {
-  let before = null; b.innerHTML = '<div class="feed"></div><div class="mut" data-state></div>';
-  const box = b.querySelector(".feed"), st = b.querySelector("[data-state]");
-  const load = async () => {
-    const r = await fetch(before); if (r.error) { st.textContent = r.error.message; return; }
-    box.insertAdjacentHTML("beforeend", (r.data.events ?? []).map((v) => `<div class="ev"><b>${who(v.actor)}</b> ${esc(nice(v.kind))}${v.task_title ? ` <i>${esc(v.task_title)}</i>` : ""}<small>${ago(v.at)}${v.payload?.text ? " · " + esc(String(v.payload.text).slice(0, 200)) : ""}</small></div>`).join(""));
-    before = r.data.next_before ?? null;
-    st.innerHTML = before ? '<button data-more>Load more</button>' : (box.children.length ? "" : "Nothing yet.");
-    const m = st.querySelector("[data-more]"); if (m) m.onclick = load;
-  };
-  await load();
+  const { drawFeed } = await import("./feed.js");
+  await drawFeed(b, { ...C.feedCtx(), sb, esc, who, ago, nice, demo: DEMO, pref, setPref, source: fetch, empty: "Nothing yet." });
 }
 // A project note shown as a formatted page. The text comes from bots, so it goes through the safe reader (no HTML, safe links, no images).
 export async function openDoc(projectId, key) {
