@@ -13,16 +13,42 @@ const P = {   // 24x24 line drawings, stroke only
   moon: '<path d="M19 14.5A7.5 7.5 0 0 1 9.5 5 7.5 7.5 0 1 0 19 14.5z"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/>',
   hive: '<path d="M12 3l7 4v6l-7 4-7-4V7z"/><path d="M12 11l3.5-2M12 11l-3.5-2M12 11v4"/>',
+  house: '<path d="M4 11l8-7 8 7"/><path d="M6 10v9h12v-9M10 19v-5h4v5"/>',
+  wrench: '<path d="M14.5 6.5a4 4 0 0 0 4.7 5l-8.7 8.7a2 2 0 0 1-3-3l8.7-8.7a4 4 0 0 0-1.7-2z"/>',
+  globe: '<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c-3 3-3 13 0 16M12 4c3 3 3 13 0 16"/>',
+  person: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-4 3.5-6 7-6s7 2 7 6"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+  folder: '<path d="M3 7h7l2 2h9v10H3z"/>',
+  shield: '<path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/>',
+  chart: '<path d="M4 20V4M4 20h16M8 16v-4M12 16V8M16 16v-6"/>',
+  camera: '<path d="M4 8h4l2-3h4l2 3h4v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  mail: '<rect x="3.5" y="6" width="17" height="12" rx="1.5"/><path d="M4 7l8 6 8-6"/>',
 };
 export const AVATARS = Object.keys(P);
 const COLORS = ["#2456d6", "#0f766e", "#9a5b00", "#7a3e9d", "#a8442a", "#3b6b2f", "#8a3b5c", "#34607a"];
 const hash = (n) => { let h = 0; for (const c of String(n ?? "")) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
 export const colorFor = (name) => COLORS[hash(name) % COLORS.length];
 export const pickFor = (name) => AVATARS[(hash(name) >>> 3) % AVATARS.length];
+// A fitting shape when the name makes it obvious
+const FIT = [[/home|house/, "house"], [/website|web|site/, "globe"], [/crm|contact|people|relationship/, "person"], [/secur/, "shield"], [/filing|file|docs?|inbox|archive/, "folder"],
+  [/hvac|repair|notebook|field/, "wrench"], [/social|media|post/, "chat"], [/financ|money|bill|budget/, "chart"], [/photo|picture|video/, "camera"], [/mail/, "mail"],
+  [/learn|language|book|read/, "book"], [/coordinat|system|rules/, "hive"], [/plan|roadmap|strategy/, "compass"], [/chief|staff/, "key"]];
+const fit = (name) => FIT.find(([re]) => re.test(String(name).toLowerCase()))?.[1];
+// Automatic pictures for a list of names given in the order they joined: each gets a fitting shape if that one is still free, otherwise the first free shape
+// from a spot picked by its name; only when every shape is taken are they shared. A later arrival never changes an earlier one.
+export function autoMap(names) {
+  const out = {}, used = new Set();
+  for (const n of names) {
+    let k = fit(n);
+    if (!k || used.has(k)) { const start = hash(n) >>> 3; k = null; for (let i = 0; i < AVATARS.length && !k; i++) { const c = AVATARS[(start + i) % AVATARS.length]; if (!used.has(c)) k = c; } }
+    k ??= pickFor(n); used.add(k); out[n] = k;
+  }
+  return out;
+}
 export const isAvatar = (k) => Object.prototype.hasOwnProperty.call(P, k);
 // the picture as markup: a disc with the shape in white; `key` is the owner's choice (or empty), `name` decides the fallback
-export function avatarHtml(key, name, cls = "", esc = (s) => s) {
-  const k = isAvatar(key) ? key : pickFor(name);
+export function avatarHtml(key, name, cls = "", esc = (s) => s, auto = null) {
+  const k = isAvatar(key) ? key : auto?.[name] ?? fit(name) ?? pickFor(name);
   return `<span class="av ${esc(cls)}" style="background:${colorFor(name)}" aria-hidden="true"><svg viewBox="0 0 24 24" width="62%" height="62%" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${P[k]}</svg></span>`;
 }
 // a row of all pictures to choose from (used in settings); `cur` is the current choice
