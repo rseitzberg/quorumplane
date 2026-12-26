@@ -94,7 +94,7 @@ state (`_wake_state`): on the bot's Wake box in the app and in `observer_overvie
 
 ## Owner screens
 
-Today (what needs you, the daily standup, bots needing attention), Projects, Bots (profile tabs including the bot's scratch pad
+Today (what needs you, the daily standup, bots needing attention), Projects, Team (profile tabs including the bot's scratch pad
 and wake setup), Tasks (inbox, sections, subtasks, repeating tasks), Approvals, Knowledge, Rules, Activity, Dashboards and
 Settings (look, daily limits, notifications). `web/demo/` is a view-only copy with fictional data bundled in the page.
 

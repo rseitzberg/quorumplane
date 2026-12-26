@@ -398,3 +398,5 @@ main details.waiting h3{font-size:.95rem;margin:.9rem 0 .3rem;color:var(--mute)}
 .fseg button{white-space:nowrap;padding:0 .4rem;display:inline-flex;align-items:center;justify-content:center;gap:.3rem;font-size:.85rem}.fseg .dot{margin-left:0}
 .clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.fp[data-post]{cursor:pointer}.fp .clamp+.more{display:block;margin-top:.15rem}.pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .fp .clamp+.more{min-height:0;padding:0;margin:.1rem 0 .2rem;line-height:1.3}
+
+.who-ico{flex:none;color:var(--mute);vertical-align:-3px}.pcard.me{cursor:default}
