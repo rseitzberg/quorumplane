@@ -70,6 +70,7 @@ jobs:
           node scripts/check-rules-seed.mjs
           node scripts/check-architecture.mjs
           node scripts/test-markdown.mjs
+          node scripts/test-feed-views.mjs
 
       - name: Run the whole start flow as a Claude-like and a Grok-like client
         run: node scripts/test-flow.mjs

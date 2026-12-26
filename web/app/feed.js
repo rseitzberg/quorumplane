@@ -2,7 +2,9 @@
 // The owner's comments and a bot's one-line replies hang under the post. Routine events (picked up, gave back, notes, check-ins)
 // fold into one row. Comments never approve anything; they are plain instructions, handled by the bot whose post it is.
 // Comments need the database from the release after v0.20.0: where it is missing, the feed still draws, without the reply boxes.
-const NEEDS = new Set(["flag_needs_human", "ask_owner", "needs_human", "proposal", "rule_proposed", "memory_proposed", "join_requested", "sprint_proposed", "capability_requests"]);
+// Kinds whose post stands for an item somebody must decide. "Needs you" is shown only while that item is open AND the owner is the one to act
+// (see view() below); with no item found, the post is an ordinary one.
+const ITEM = new Set(["needs_human", "proposal", "rule_proposed", "memory_proposed", "join_requested", "sprint_proposed"]);
 const PROBLEM = new Set(["usage_blocked", "limit_switch_changed"]);
 const DONE = new Set(["entry", "daily_brief", "sprint_report", "review", "done", "memory_accepted", "chief_answered"]);
 const HIDE = new Set(["comment_reply", "owner_comment", "heartbeat", "selftest_run", "ping"]);   // never a post, never counted
@@ -10,19 +12,76 @@ const COLORS = ["#2456d6", "#0f766e", "#9a5b00", "#7a3e9d", "#a8442a", "#3b6b2f"
 const color = (n) => { let h = 0; for (const c of String(n ?? "")) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; };
 // 1 needs the owner, 2 a problem, 3 finished work, 4 everything else
 export function rank(e) {
-  if (NEEDS.has(e.kind)) return 1;
+  if (e._v) return e._v.rank;
   if (PROBLEM.has(e.kind) || (e.kind === "status" && ["blocked", "failed"].includes(e.payload?.result))) return 2;
   if (DONE.has(e.kind) || (e.kind === "status" && e.payload?.result === "done")) return 3;
   return 4;
 }
-const routine = (e) => rank(e) === 4 && !(e.kind === "note" && String(e.payload?.text ?? "").length > 160);
+const routine = (e) => !e._v?.keep && rank(e) === 4 && !(e.kind === "note" && String(e.payload?.text ?? "").length > 160);
 const TAG = { 1: ["Needs you", "need"], 2: ["Problem", "need"], 3: ["Finished work", ""] };
+const plainKind = (k) => String(k ?? "").replace(/^owner_/, "").replace(/_/g, " ");
 // "Most important first": the last 7 days by rank, newest first inside a rank; older posts follow in date order.
 export function order(events, how, now = Date.now()) {
   const byNew = events.slice().sort((a, b) => b.id - a.id);
   if (how !== "important") return byNew;
   const week = now - 7 * 864e5, recent = byNew.filter((e) => new Date(e.at) >= week), old = byNew.filter((e) => new Date(e.at) < week);
   return recent.sort((a, b) => rank(a) - rank(b) || b.id - a.id).concat(old);
+}
+
+// What each post stands for, from data the app already has (the item's own row), never from the words of the event.
+// _v = { sentence (plain words, may hold <b>/<i> made here), line (outcome, small), rank, keep, sheet {title, html, go} }.
+// "Needs you" (rank 1) only while the item is open and the owner is the one to act; any other state shows its outcome and drops to rank 4.
+const clean = (t) => String(t ?? "").replace(/^Needs you:\s*/i, "").trim();
+const RULE_WHO = { general: "every bot", "role:worker": "workers", "role:reviewer": "reviewers", "role:scout": "scouts", "role:observer": "observers", "role:chief_of_staff": "the chief of staff" };
+export function makeViews(events, L, h) {
+  const { esc, ago, dn, nice } = h, q = (t) => `“${esc(t)}”`;
+  const chief = L.chief ? dn(L.chief) : "the chief of staff";
+  const T = L.tasks ?? {}, P = L.props ?? [], R = L.rules ?? [], J = L.joins ?? [];
+  const sheet = (title, who, at, state, body, go) => ({ title, go, html: `<p class="mut">${who ? esc(who) + " · " : ""}${ago(at)}</p><p><b>${esc(state)}</b></p>${body ? `<div class="pre">${esc(body)}</div>` : ""}` });
+  const outcome = (status, by, at) => `${status === "approved" ? "Approved" : status === "declined" ? "Declined" : "Rejected"} by ${by} · ${ago(at)}`;
+  for (const e of events) {
+    const pl = e.payload ?? {}, who = dn(e.actor);
+    let v = null;
+    if (e.kind === "proposal" || e.kind === "sprint_proposed") {
+      const it = P.find((x) => x.id === pl.proposal) ?? (pl.title ? P.find((x) => x.bot === e.actor && x.title === pl.title) : null);
+      if (it) {
+        const sys = /^System note: /.test(it.title), sprint = it.kind === "sprint" || e.kind === "sprint_proposed";
+        const sentence = sys ? `proposed a change to the system note ${q(it.title.replace(/^System note: /, ""))}` : sprint ? `proposed a sprint: ${q(it.title)}` : `proposed ${q(it.title)}`;
+        const open = it.status === "pending";
+        v = { sentence, rank: open ? 1 : 4, keep: true, line: open ? "" : outcome(it.status, "you", it.decided_at), sheet: sheet(it.title, who, it.created_at, open ? "Waiting for you" : outcome(it.status, "you", it.decided_at), it.body, open ? "approvals" : null) };
+      }
+    } else if (e.kind === "rule_proposed") {
+      const it = R.find((x) => x.id === pl.proposal);
+      if (it) {
+        const k = String(it.key ?? pl.key ?? ""), open = it.status === "pending";
+        const sentence = `proposed a rule change for ${k.startsWith("project:") ? "a project" : RULE_WHO[k] ?? "the rules"}`;
+        v = { sentence, rank: open ? 1 : 4, keep: true, line: open ? "" : outcome(it.status, "you", it.decided_at), sheet: sheet("Rule change", who, it.created_at, open ? "Waiting for you" : outcome(it.status, "you", it.decided_at), it.reason, open ? "approvals" : null) };
+      }
+    } else if (e.kind === "join_requested") {
+      const it = J.find((x) => x.id === pl.request);
+      if (it) {
+        const open = it.status === "pending";
+        v = { sentence: `asked to join ${q(it.project_name)}`, rank: open ? 1 : 4, keep: true, line: open ? "" : outcome(it.status, "you", it.decided_at), sheet: sheet("Join request", who, it.created_at, open ? "Waiting for you" : outcome(it.status, "you", it.decided_at), it.purpose, open ? "approvals" : null) };
+      }
+    } else if (e.kind === "needs_human") {
+      const t = T[pl.new_task];
+      if (t) {
+        const title = clean(t.title) || "a question", done = t.status === "done", mine = t.owner_only || t.chief_state === "passed";
+        const st = done ? `Answered${t.chief_state === "answered" ? " by " + chief : ""} · ${ago(t.completed_at)}` : mine ? "Waiting for you" : `With ${chief} to answer`;
+        v = { sentence: `asked: ${q(title)}`, rank: !done && mine ? 1 : 4, keep: true, line: !done && mine ? "" : st, sheet: sheet(title, who, e.at, st, t.details, !done && mine ? "today" : null) };
+      }
+    } else if (e.kind === "memory_proposed") {
+      const key = pl.key ?? "", later = events.find((x) => x.id > e.id && (x.kind === "memory_accepted" || x.kind === "memory_rejected") && x.payload?.key === key && x.payload?.project === pl.project);
+      const st = later ? `${later.kind === "memory_accepted" ? "Accepted" : "Rejected"} by ${dn(later.actor)} · ${ago(later.at)}` : `Waiting for ${chief}`;
+      v = { sentence: `proposed a project note ${q(key)}${L.projects?.[pl.project] && dn(e.actor) !== esc(L.projects[pl.project]) ? ` for ${esc(L.projects[pl.project])}` : ""}`, rank: 4, keep: true, line: st, sheet: sheet(key, who, e.at, st, null, null) };
+    }
+    else if (e.kind === "memory_accepted" || e.kind === "memory_rejected") {
+      const ok = e.kind === "memory_accepted", by = pl.by ? ` from ${dn(pl.by)}` : "";
+      v = { sentence: `${ok ? "accepted" : "rejected"} a project note ${q(pl.key ?? "")}${by}`, rank: ok ? 3 : 4, keep: true, line: "" };
+    }
+    if (v) e._v = v;
+    else if (ITEM.has(e.kind)) e._v = { sentence: null, rank: 4, keep: false };   // its item is not available (older, or not readable here): an ordinary post
+  }
 }
 const missing = (e) => !!e && (e.code === "PGRST202" || /could not find the function|schema cache/i.test(e.message ?? ""));
 const WHY = { post_not_found: "This post cannot be commented on.", comment_length: "A comment is 1 to 1000 characters.", comment_limit: "You reached today's limit for comments.", not_owner: "Only the owner can comment." };
@@ -38,24 +97,38 @@ export async function drawFeed(main, x) {
     const cr = await sb.rpc("owner_comments", { p_events: ids });
     if (!cr.error) { canComment = true; for (const c of cr.data) (C[c.event_id] ??= []).push(c); } else if (!missing(cr.error)) canComment = false;
   }
+  // the items the posts stand for, read with the owner's own access (each one fails quietly on its own: that post is then an ordinary one)
+  const get = async (q) => { try { const r = await q; return r.error ? null : r.data; } catch { return null; } };
+  const tid = [...new Set(events.filter((e) => e.kind === "needs_human" && e.payload?.new_task).map((e) => e.payload.new_task))];
+  const [bots, projs, props, rules, joins, tasks] = await Promise.all([
+    get(sb.from("bots").select("name,display_name,role,lane_projects")), get(sb.from("projects").select("id,name")),
+    get(sb.from("proposals").select("id,bot,title,body,kind,status,created_at,decided_at").order("created_at", { ascending: false }).limit(100)),
+    get(sb.from("rule_proposals").select("id,key,reason,bot,status,created_at,decided_at").order("created_at", { ascending: false }).limit(60)),
+    get(sb.from("join_requests").select("id,project_name,purpose,status,created_at,decided_at").order("created_at", { ascending: false }).limit(60)),
+    tid.length ? get(sb.from("tasks").select("id,title,details,status,owner_only,chief_state,completed_at").in("id", tid)) : Promise.resolve([])]);
+  const PN = Object.fromEntries((projs ?? []).map((p) => [p.id, p.name])), BOT = Object.fromEntries((bots ?? []).map((b) => [b.name, b]));
+  // a readable name: the display name; else the project the bot works on (a project bot is named after its project); else the id with spaces
+  const dn = (n) => { const b = BOT[n]; const nm = x.names?.[n] || b?.display_name || (b?.lane_projects?.length === 1 ? PN[b.lane_projects[0]] : null) || String(n ?? "").replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
+    return esc(nm); };
+  makeViews(events, { chief: (bots ?? []).find((b) => b.role === "chief_of_staff")?.name, projects: PN, props: props ?? [], rules: rules ?? [], joins: joins ?? [], tasks: Object.fromEntries((tasks ?? []).map((t) => [t.id, t])) }, { esc, ago, dn, nice });
   let how = pref("afeed", "new"), shown = 30;
-  const avatar = (n, s = "") => `<span class="av ${s}" style="background:${color(n)}" aria-hidden="true">${esc(String(x.names?.[n] || n || "?").slice(0, 1).toUpperCase())}</span>`;
-  const stateLine = (c, bot) => c.state === "replied" ? `${who(bot)} replied` : c.state === "handed" ? `Passed to ${who(c.handed_to)}` : c.state === "seen" ? `Seen by ${who(bot)}` : `Sent · waiting for ${who(bot)}${c.bot_last_seen ? ", last active " + ago(c.bot_last_seen) : ""}`;
+  const avatar = (n, s = "") => `<span class="av ${s}" style="background:${color(n)}" aria-hidden="true">${esc(String(n === "you" ? "You" : (BOT[n]?.display_name || (BOT[n]?.lane_projects?.length === 1 ? PN[BOT[n].lane_projects[0]] : null) || x.names?.[n] || n || "?")).slice(0, 1).toUpperCase())}</span>`;
+  const stateLine = (c, bot) => c.state === "replied" ? `${dn(bot)} replied` : c.state === "handed" ? `Passed to ${dn(c.handed_to)}` : c.state === "seen" ? `Seen by ${dn(bot)}` : `Sent · waiting for ${dn(bot)}${c.bot_last_seen ? ", last active " + ago(c.bot_last_seen) : ""}`;
   const thread = (e) => {
     const cs = C[e.id] ?? []; if (!cs.length) return "";
     return `<div class="th">${cs.map((c) => c.author === "owner"
       ? `<div class="cm">${avatar("you")}<div><p>${esc(c.text)}</p><small>${stateLine(c, e.actor)}${c.state === "sent" ? "" : " · " + ago(c.at)}</small></div></div>`
-      : `<div class="cm">${avatar(c.author)}<div><p>${esc(c.text)}</p><small>${who(c.author)} · ${ago(c.at)}</small>${c.needs_answer ? '<span class="tag need">Needs your answer</span> <button class="tagbtn" data-go="approvals">Open</button>' : ""}</div></div>`).join("")}</div>`;
+      : `<div class="cm">${avatar(c.author)}<div><p>${esc(c.text)}</p><small>${dn(c.author)} · ${ago(c.at)}</small>${c.needs_answer ? '<span class="tag need">Needs your answer</span> <button class="tagbtn" data-go="today">Open</button>' : ""}</div></div>`).join("")}</div>`;
   };
   const post = (e) => {
-    const k = rank(e), tag = TAG[k], text = String(e.payload?.text ?? ""), title = e.payload?.title ?? "";
-    const long = text.length > 140, body = `${esc(nice(e.kind))}${title && e.kind !== "daily_brief" ? ` <i>${esc(title)}</i>` : ""}`;
-    return `<article class="fp" data-post="${e.id}">${avatar(e.actor)}<div><div class="fh"><b>${who(e.actor)}</b><span class="h">${ago(e.at)}</span></div>
-      <p class="fb">${body}${text ? `<br><span class="mut">${esc(long ? text.slice(0, 140) + "…" : text)}</span>${long ? ` <button class="more" data-full="${e.id}">Show more</button>` : ""}` : ""}</p>
-      ${tag ? `<span class="tag ${tag[1]}">${tag[0]}</span>` : ""}${k === 1 ? ' <button class="tagbtn" data-go="approvals">Open</button>' : ""}</div>
-      ${thread(e)}${canComment ? `<form class="rep" data-reply="${e.id}"><input maxlength="1000" placeholder="Comment to ${who(e.actor)}" aria-label="Comment to ${who(e.actor)}" autocomplete="off"><button type="submit">Send</button></form>` : ""}</article>`;
+    const k = rank(e), tag = TAG[k], text = String(e.payload?.text ?? ""), title = e.payload?.title ?? "", v = e._v;
+    const long = text.length > 140, body = v?.sentence ? v.sentence : `${esc(nice(e.kind))}${title && e.kind !== "daily_brief" ? ` <i>${esc(title)}</i>` : ""}`;
+    return `<article class="fp" data-post="${e.id}">${avatar(e.actor)}<div><div class="fh"><b>${dn(e.actor)}</b><span class="h">${ago(e.at)}</span></div>
+      <p class="fb">${body}${text && !v?.sentence ? `<br><span class="mut">${esc(long ? text.slice(0, 140) + "…" : text)}</span>${long ? ` <button class="more" data-full="${e.id}">Show more</button>` : ""}` : ""}</p>
+      ${v?.line ? `<p class="mut ol">${esc(v.line)}</p>` : ""}${tag ? `<span class="tag ${tag[1]}">${tag[0]}</span>` : ""}${v?.sheet ? ` <button class="tagbtn" data-openev="${e.id}">Open</button>` : ""}</div>
+      ${thread(e)}${canComment ? `<form class="rep" data-reply="${e.id}"><input maxlength="1000" placeholder="Comment to ${dn(e.actor)}" aria-label="Comment to ${dn(e.actor)}" autocomplete="off"><button type="submit">Send</button></form>` : ""}</article>`;
   };
-  const line = (e) => `<div class="rl2"><b>${who(e.actor)}</b> ${esc(nice(e.kind))}${e.payload?.title ? ` <span class="mut">${esc(e.payload.title)}</span>` : ""}<small>${ago(e.at)}</small></div>`;
+  const line = (e) => `<div class="rl2"><b>${dn(e.actor)}</b> ${esc(nice(e.kind))}${e.payload?.title ? ` <span class="mut">${esc(e.payload.title)}</span>` : ""}<small>${ago(e.at)}</small></div>`;
   const draw = () => {
     const list = order(events, how), cut = list.slice(0, shown); let html = "", run = [];
     const flush = () => { if (run.length) html += `<button class="rt" aria-expanded="false" data-fold>▸ ${run.length} routine update${run.length === 1 ? "" : "s"} (picked up, gave back, small notes)</button><div class="rb" hidden>${run.map(line).join("")}</div>`; run = []; };
@@ -72,6 +145,7 @@ export async function drawFeed(main, x) {
     const h = t.closest("[data-how]"); if (h) { how = h.dataset.how; setPref("afeed", how); return void draw(); }
     if (t.closest("[data-actmore]")) { shown += 30; return void draw(); }
     const f = t.closest("[data-fold]"); if (f) { const open = f.getAttribute("aria-expanded") !== "true"; f.setAttribute("aria-expanded", String(open)); f.textContent = f.textContent.replace(/^[▸▾]/, open ? "▾" : "▸"); f.nextElementSibling.hidden = !open; return; }
+    const oe = t.closest("[data-openev]"); if (oe) { const e = events.find((q) => String(q.id) === oe.dataset.openev); if (e?._v?.sheet && x.openInfo) x.openInfo("fe" + e.id, e._v.sheet); return; }
     const m = t.closest("[data-full]"); if (m) { const e = events.find((q) => String(q.id) === m.dataset.full); const p = m.closest(".fb").querySelector(".mut"); p.textContent = String(e?.payload?.text ?? ""); m.remove(); }
   }, opt);
   main.addEventListener("submit", async (ev) => {
