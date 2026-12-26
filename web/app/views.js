@@ -163,6 +163,8 @@ export async function drawProjects(main, route) {
 // Tasks a bot wrote for the owner, filed as the bot's own ("Robert: ..."). One button moves them all to the owner's own list.
 async function takeBanner(b, projectId, again) {
   const box = b.querySelector("#takebox"); if (!box) return;
+  // Only offer the button when the database has the function (an empty call is refused by name when it exists, and not found when it does not).
+  const probe = await sb.rpc("owner_take_tasks", { p_ids: [] }); if (probe.error && missing(probe.error)) return;
   const r = await sb.from("tasks").select("id").eq("project_id", projectId).eq("level", "project").in("status", ["inbox", "next"]).is("claimed_by", null).is("assigned_to", null).is("parent_id", null).ilike("title", "Robert:%").limit(200);
   const ids = (r.data ?? []).map((x) => x.id); if (r.error || !ids.length) return;
   box.innerHTML = `<div class="t"><b>${ids.length} ${ids.length === 1 ? "task here is" : "tasks here are"} for you</b><div class="mut">A bot filed ${ids.length === 1 ? "it" : "them"} under its own name. Move ${ids.length === 1 ? "it" : "them"} to your own list: the "Robert:" at the start is dropped, and the bot is told when you finish one.</div><div class="acts"><button class="yes" data-take>Move ${ids.length === 1 ? "it" : "all " + ids.length} to my list</button></div><p class="mut" data-takemsg></p></div>`;
