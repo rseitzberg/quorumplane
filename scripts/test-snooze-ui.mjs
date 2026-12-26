@@ -62,6 +62,11 @@ if (process.env.OLD_DB === "1") {   // a database from before snooze: the screen
   check("no Snooze button without the column", (await page.locator('.sheet [data-act="t-snooze"]').count()) === 0 && (await page.locator(".sheet [data-act]").count()) > 0);
   await page.goto(BASE + "#tasks"); await page.reload(); await page.waitForTimeout(1500);
   check("Tasks still lists the task", /Call the temp agencies/.test(await page.locator("#main").innerText()));
+  await rest("tasks", "POST", { level: "personal", status: "inbox", owner: "robert", needs_human: true, asked_by: "quill-tidepool", title: "Needs you: Which supplier should we pay first?" });
+  await page.goto(BASE + "#approvals"); await page.reload(); await page.waitForTimeout(1500);
+  check("Approvals still lists a bot's question", /Which supplier/.test(await page.locator("#main").innerText()));
+  await page.locator('[data-info]', { hasText: "Which supplier" }).first().click(); await page.waitForTimeout(400);
+  check("and its sheet has no Snooze button", (await page.locator('.sheet [data-act="t-snooze"]').count()) === 0 && (await page.locator(".sheet [data-act]").count()) > 0);
   check("no script errors", page.errors.length === 0, page.errors.join("; "));
   await browser.close(); server.close(); process.exit(fails.length ? 1 : 0);
 }
