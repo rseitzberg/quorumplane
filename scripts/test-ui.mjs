@@ -195,6 +195,14 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   const par = await db("tasks", `title=eq.Call two installers ${dname}`);
   check(pre + "add subtask saves under its parent", rows.length === 1 && rows[0].parent_id === par[0].id, JSON.stringify(rows));
   await p.keyboard.press("Escape"); await p.evaluate(() => document.querySelectorAll(".sheet,.dim").forEach((n) => n.remove()));
+  // a link in the notes can be tapped when the sheet is opened again; javascript: text is never linked
+  await p.locator(".tk", { hasText: `Call two installers ${dname}` }).locator("[data-detail]").tap(); await p.waitForSelector(".sheet [data-f=details]");
+  await p.fill(".sheet [data-f=details]", "Open https://crm.example.org/contacts/3 then javascript:alert(1)"); await p.locator(".sheet [data-f=details]").blur(); await settle(p);
+  await p.keyboard.press("Escape"); await p.evaluate(() => document.querySelectorAll(".sheet,.dim").forEach((n) => n.remove()));
+  await p.locator(".tk", { hasText: `Call two installers ${dname}` }).locator("[data-detail]").tap(); await p.waitForSelector(".sheet [data-f=details]");
+  { const hrefs = await p.locator(".sheet [data-links] a").evaluateAll((a) => a.map((x) => x.getAttribute("href")));
+    check(pre + "a web link in a task's notes shows as one tappable link, javascript: text is not linked", hrefs.length === 1 && hrefs[0] === "https://crm.example.org/contacts/3", JSON.stringify(hrefs)); }
+  await p.keyboard.press("Escape"); await p.evaluate(() => document.querySelectorAll(".sheet,.dim").forEach((n) => n.remove()));
   await p.reload(); await p.waitForTimeout(900);
   // indent and outdent
   await p.locator(".tk", { hasText: `Order parts ${dname}` }).locator("[data-select]").tap(); await settle(p);
