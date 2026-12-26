@@ -3,6 +3,8 @@
 -- "idle: Nothing active; only ideas for later."
 --  * A reason is a note on the task that starts "Waiting on:" (who or what; optional "Next:" for what happens next), or an open
 --    flag_needs_human item for the task (that is "waiting on the owner"). Nothing else is new for bots.
+--  * A task that is ready (status next, assigned to a bot) counts too when its bot was woken at least 20 minutes ago and has written
+--    nothing on the board since the wake: the bot ran, left the work unclaimed and gave no reason (the personal-websites case).
 --  * _waiting_rows(): one list of every waiting task with its kind (owner, project, person, date, none), what, next, since.
 --    Private tasks and projects, closed projects and recovery items never appear and are never counted.
 --  * waiting_check(): called every minute by the rules server. A waiting task with no reason for 10 minutes gets one note asking its bot
@@ -11,6 +13,15 @@
 --  * project_status, standup_facts, owner_standup and my_brief read the same list. Bots only state what they wait on; nothing here approves anything.
 alter table public.tasks add column waiting_asked_at timestamptz, add column waiting_chief_at timestamptz;
 
+-- words that mean the owner in a "Waiting on:" note: owner, you, me, the part of the owner's email before the @, and deployment_settings owner_names (comma list)
+create function public._owner_words() returns text language sql stable security definer set search_path = '' as $$
+  select 'owner|the owner|you|me' || coalesce((select '|' || string_agg(w, '|') from (
+      select regexp_replace(lower(split_part(u.email, '@', 1)), '[^a-z]', '', 'g') as w from public.owners o join auth.users u on u.id = o.user_id
+      union select regexp_replace(lower(btrim(x)), '[^a-z ]', '', 'g') from unnest(string_to_array(coalesce((select value from public.deployment_settings where key = 'owner_names'), ''), ',')) x) z
+    where length(w) >= 3), '')
+$$;
+revoke all on function public._owner_words() from public, anon, authenticated;
+
 create type public.waiting_row as (
   task_id uuid, project_id uuid, project text, title text, status text, kind text, what text, next_step text,
   since timestamptz, actor text, asked_at timestamptz, chief_at timestamptz);
@@ -18,11 +29,23 @@ create function public._waiting_rows() returns setof public.waiting_row
 language sql stable security definer set search_path = '' as $$
   with base as (
     select t.id, t.project_id, pr.name as pname, t.title, t.status, t.waiting_asked_at, t.waiting_chief_at,
-           coalesce((select max(e.at) from public.events e where e.task_id = t.id and e.kind = 'status' and e.payload->>'result' = t.status), t.updated_at) as since,
-           (select e.actor from public.events e where e.task_id = t.id and e.kind = 'status' order by e.id desc limit 1) as actor
+           case when t.status = 'next' then wk.first_wake
+                else coalesce((select max(e.at) from public.events e where e.task_id = t.id and e.kind = 'status' and e.payload->>'result' = t.status), t.updated_at) end as since,
+           case when t.status = 'next' then t.assigned_to
+                else (select e.actor from public.events e where e.task_id = t.id and e.kind = 'status' order by e.id desc limit 1) end as actor
       from public.tasks t left join public.projects pr on pr.id = t.project_id
-     where t.status in ('blocked', 'waiting') and not t.needs_human and not t.private and not coalesce(pr.private, false)
-       and coalesce(pr.state, 'open') <> 'closed' and t.title !~* 'recover' and (t.snoozed_until is null or t.snoozed_until <= now())
+      left join lateral (
+        -- the first successful wake after the task became ready
+        select min(l.at) as first_wake from public.wake_log l join public.bots b on b.id = l.bot_id
+         where b.name = t.assigned_to and l.ok
+           and l.at > coalesce((select max(e.at) from public.events e where e.task_id = t.id and e.kind = 'status' and e.payload->>'result' = 'next'), t.created_at)
+      ) wk on t.status = 'next'
+     where not t.needs_human and not t.private and not coalesce(pr.private, false) and coalesce(pr.state, 'open') not in ('closed')
+       and t.title !~* 'recover' and (t.snoozed_until is null or t.snoozed_until <= now())
+       and (t.status in ('blocked', 'waiting')
+            or (t.status = 'next' and t.claimed_by is null and t.assigned_to is not null and t.level = 'project' and coalesce(pr.state, 'open') <> 'parked'
+                and wk.first_wake < now() - interval '20 minutes'
+                and not exists (select 1 from public.events e where e.actor = t.assigned_to and e.at > wk.first_wake)))
   ), r as (
     select b.*,
            (select left(n.details, 400) from public.tasks n where n.needs_human and n.source_task = b.id and n.status not in ('done', 'dropped') order by n.created_at desc limit 1) as ask,
@@ -33,7 +56,7 @@ language sql stable security definer set search_path = '' as $$
   )
   select r.id, r.project_id, r.pname, r.title, r.status,
          case when r.ask is not null then 'owner' when r.note is null then 'none'
-              when r.note ~* '^(robert|owner|the owner|you|me)\y' then 'owner'
+              when r.note ~* ('^(' || public._owner_words() || ')\y') then 'owner'
               when r.note ~* '^(project|another project)\y' then 'project'
               when r.note ~ '\d{4}-\d{2}-\d{2}' then 'date' else 'person' end,
          case when r.ask is not null then left(r.ask, 200) when r.note is null then null
@@ -56,6 +79,7 @@ create function public._waiting_item(w public.waiting_row) returns jsonb languag
            'waiting_on', w.what, 'next', w.next_step, 'since', w.since, 'days', greatest(0, (now()::date - w.since::date)),
            'no_reason', w.kind = 'none', 'sent_to_chief', w.kind = 'none' and w.chief_at is not null and w.chief_at >= w.since)
 $$;
+revoke all on function public._waiting_item(public.waiting_row) from public, anon, authenticated;
 
 -- the shared page: grouped by who it waits on
 create function public._waiting_page() returns jsonb
@@ -118,7 +142,7 @@ begin
   for r in select * from public._waiting_rows() w where w.kind = 'none' and w.since < now() - interval '10 minutes' and (w.asked_at is null or w.asked_at < w.since) loop
     update public.tasks set waiting_asked_at = now() where id = r.task_id;
     insert into public.events (actor, kind, task_id, payload) values ('quorumplane', 'note', r.task_id,
-      jsonb_build_object('text', 'Quorumplane: this task is ' || r.status || ' but says nothing about what it waits on. Add a note that starts "Waiting on:" with who or what (the owner, another project, a person, or a date), then "Next:" with what happens next. If it needs the owner, use flag_needs_human instead.', 'trust', 'system'));
+      jsonb_build_object('text', 'Quorumplane: this task is ' || case when r.status = 'next' then 'ready and you were started, but nothing was claimed and no reason was given' else r.status || ' and says nothing about what it waits on' end || '. Add a note that starts "Waiting on:" with who or what (the owner, another project, a person, or a date), then "Next:" with what happens next. If it needs the owner, use flag_needs_human instead.', 'trust', 'system'));
     if r.actor is not null then perform public._wake_mark(r.actor); end if;
     asked := asked + 1;
   end loop;
