@@ -31,6 +31,8 @@ export function order(events, how, now = Date.now()) {
 // What each post stands for, from data the app already has (the item's own row), never from the words of the event.
 // _v = { sentence (plain words, may hold <b>/<i> made here), line (outcome, small), rank, keep, sheet {title, html, go} }.
 // "Needs you" (rank 1) only while the item is open and the owner is the one to act; any other state shows its outcome and drops to rank 4.
+// an open question for the owner: the rule behind Today's and Approvals' "Bots need you" (loadBotReqs in app.js uses this too)
+export const waitsForOwner = (t) => t.level === "personal" && t.needs_human === true && !["done", "dropped"].includes(t.status);
 const clean = (t) => String(t ?? "").replace(/^Needs you:\s*/i, "").trim();
 const RULE_WHO = { general: "every bot", "role:worker": "workers", "role:reviewer": "reviewers", "role:scout": "scouts", "role:observer": "observers", "role:chief_of_staff": "the chief of staff" };
 export function makeViews(events, L, h) {
@@ -66,9 +68,11 @@ export function makeViews(events, L, h) {
     } else if (e.kind === "needs_human") {
       const t = T[pl.new_task];
       if (t) {
-        const title = clean(t.title) || "a question", done = t.status === "done", mine = t.owner_only || t.chief_state === "passed";
-        const st = done ? `Answered${t.chief_state === "answered" ? " by " + chief : ""} · ${ago(t.completed_at)}` : mine ? "Waiting for you" : `With ${chief} to answer`;
-        v = { sentence: `asked: ${q(title)}`, rank: !done && mine ? 1 : 4, keep: true, line: !done && mine ? "" : st, sheet: sheet(title, who, e.at, st, t.details, !done && mine ? "today" : null) };
+        // the same rule Today and Approvals use (loadBotReqs in app.js): an open question on the owner's own list waits for the owner, whoever asked
+        // (the chief of staff included) and whether or not the chief may answer it first; a snoozed one waits quietly
+        const title = clean(t.title) || "a question", done = !waitsForOwner(t) && ["done", "dropped"].includes(t.status), open = waitsForOwner(t) && !t.snoozed;
+        const st = done ? `${t.status === "dropped" ? "Closed" : "Answered"}${t.chief_state === "answered" ? " by " + chief : ""} · ${ago(t.completed_at ?? e.at)}` : t.snoozed ? "Snoozed" : "Waiting for you";
+        v = { sentence: `asked: ${q(title)}`, rank: open ? 1 : 4, keep: true, line: open ? "" : st, sheet: sheet(title, who, e.at, st, t.details, open || t.snoozed ? "today" : null) };
       }
     } else if (e.kind === "memory_proposed") {
       const key = pl.key ?? "", later = events.find((x) => x.id > e.id && (x.kind === "memory_accepted" || x.kind === "memory_rejected") && x.payload?.key === key && x.payload?.project === pl.project);
@@ -105,12 +109,12 @@ export async function drawFeed(main, x) {
     get(sb.from("proposals").select("id,bot,title,body,kind,status,created_at,decided_at").order("created_at", { ascending: false }).limit(100)),
     get(sb.from("rule_proposals").select("id,key,reason,bot,status,created_at,decided_at").order("created_at", { ascending: false }).limit(60)),
     get(sb.from("join_requests").select("id,project_name,purpose,status,created_at,decided_at").order("created_at", { ascending: false }).limit(60)),
-    tid.length ? get(sb.from("tasks").select("id,title,details,status,owner_only,chief_state,completed_at").in("id", tid)) : Promise.resolve([])]);
+    tid.length ? get(sb.from("tasks").select("id,title,details,status,level,needs_human,chief_state,completed_at,snoozed_until").in("id", tid)).then((r) => r ?? get(sb.from("tasks").select("id,title,details,status,level,needs_human,chief_state,completed_at").in("id", tid))) : Promise.resolve([])]);
   const PN = Object.fromEntries((projs ?? []).map((p) => [p.id, p.name])), BOT = Object.fromEntries((bots ?? []).map((b) => [b.name, b]));
   // a readable name: the display name; else the project the bot works on (a project bot is named after its project); else the id with spaces
   const dn = (n) => { const b = BOT[n]; const nm = x.names?.[n] || b?.display_name || (b?.lane_projects?.length === 1 ? PN[b.lane_projects[0]] : null) || String(n ?? "").replace(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase());
     return esc(nm); };
-  makeViews(events, { chief: (bots ?? []).find((b) => b.role === "chief_of_staff")?.name, projects: PN, props: props ?? [], rules: rules ?? [], joins: joins ?? [], tasks: Object.fromEntries((tasks ?? []).map((t) => [t.id, t])) }, { esc, ago, dn, nice });
+  makeViews(events, { chief: (bots ?? []).find((b) => b.role === "chief_of_staff")?.name, projects: PN, props: props ?? [], rules: rules ?? [], joins: joins ?? [], tasks: Object.fromEntries((tasks ?? []).map((t) => [t.id, { ...t, snoozed: !!t.snoozed_until && new Date(t.snoozed_until) > new Date() }])) }, { esc, ago, dn, nice });
   let how = pref("afeed", "new"), shown = 30;
   const avatar = (n, s = "") => `<span class="av ${s}" style="background:${color(n)}" aria-hidden="true">${esc(String(n === "you" ? "You" : (BOT[n]?.display_name || (BOT[n]?.lane_projects?.length === 1 ? PN[BOT[n].lane_projects[0]] : null) || x.names?.[n] || n || "?")).slice(0, 1).toUpperCase())}</span>`;
   const stateLine = (c, bot) => c.state === "replied" ? `${dn(bot)} replied` : c.state === "handed" ? `Passed to ${dn(c.handed_to)}` : c.state === "seen" ? `Seen by ${dn(bot)}` : `Sent · waiting for ${dn(bot)}${c.bot_last_seen ? ", last active " + ago(c.bot_last_seen) : ""}`;

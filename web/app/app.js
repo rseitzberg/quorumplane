@@ -296,7 +296,7 @@ async function loadBotReqs(owner) {
   const sz = SNZ_ON ? ",snoozed_until" : "";
   let rq = await sb.from("tasks").select("id,title,details,asked_by,source_task,project_id,created_at,priority,due" + sz).eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)").order("created_at");
   if (rq.error) rq = await sb.from("tasks").select("id,title,details,source_task,project_id,created_at,priority,due").eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)").order("created_at");
-  const all = rq.error ? [] : rq.data ?? [];
+  const all = rq.error ? [] : rq.data ?? [];   // the rule for "waits for the owner" is also waitsForOwner() in feed.js, which the Activity feed uses
   const reqs = all.filter((t) => !V.snoozeOn(t)), asleep = all.filter((t) => V.snoozeOn(t));   // a snoozed question waits (the bot keeps waiting) but is not shown until its time
   const srcIds = [...new Set(reqs.map((x) => x.source_task).filter(Boolean))];
   const srcT = srcIds.length ? Object.fromEntries(((await sb.from("tasks").select("id,title,project_id").in("id", srcIds)).data ?? []).map((x) => [x.id, x])) : {};
