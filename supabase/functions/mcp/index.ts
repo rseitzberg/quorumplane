@@ -609,6 +609,10 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     description: "Send a task of your own that is done back to next, when a comment from the owner asks for more work on it. Only your own finished task in your lane. Then do the work and say so in your reply_comment.",
     schema: { type: "object", properties: { task_id: uuid, reason: { type: "string" } }, required: ["task_id"] },
     args: (a) => ({ p_task: a.task_id, p_reason: a.reason ?? null }) },
+  { name: "propose_picture", rpc: "propose_picture",
+    description: "Ask the owner for a different picture (a character with a face from the app's set, or the name of a new one you want added). You never change it yourself: the owner approves it in Approvals. At most two requests a day.",
+    schema: { type: "object", properties: { key: { type: "string", description: "Lowercase name of the character, e.g. fox" }, why: { type: "string" } }, required: ["key"] },
+    args: (a) => ({ p_key: a.key, p_why: a.why ?? null }) },
   { name: "ask_owner", rpc: "ask_owner",
     description: "Ask the owner something not about a task. Related questions together, numbered. kind: information (a fact or choice only) or permission.",
     schema: { type: "object", properties: { question: { type: "string" }, title: { type: "string" }, project_id: { type: "string" }, kind: { type: "string", enum: ["information", "permission"] } }, required: ["question"] },
@@ -656,7 +660,7 @@ const isChief = (role: unknown) => role === "chief_of_staff";
 const OBSERVER_TOOLS = new Set(["my_brief", "list_tasks", "get_task", "list_projects", "search_knowledge", "read_entry", "list_entries", "get_rules", "observer_overview"]);
 // Occasional actions stay out of the always-loaded menu (it must stay small); they are listed by list_actions and run through
 // read_action / change_action with the same checks.
-const ACTIONS_ONLY = new Set(["set_bot_limits", "set_project_pace", "set_limit_switch", "limits_overview", "add_list_template", "update_list_template", "my_list_templates", "list_entries", "check_entry", "hand_off_comment", "reopen_task"]);
+const ACTIONS_ONLY = new Set(["set_bot_limits", "set_project_pace", "set_limit_switch", "limits_overview", "add_list_template", "update_list_template", "my_list_templates", "list_entries", "check_entry", "hand_off_comment", "reopen_task", "propose_picture"]);
 const visibleTools = (role: unknown) => role === "observer" ? tools.filter((t) => OBSERVER_TOOLS.has(t.name))
   : tools.filter((t) => t.name !== "observer_overview" && (isChief(role) ? !NOT_CHIEF.has(t.name) : !CHIEF_ONLY.has(t.name)));
 const toolsVersions = new Map<string, string>();

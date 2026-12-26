@@ -62,4 +62,16 @@ const am = autoMap(nm), am2 = autoMap([...nm, "a-new-bot"]);
 check(new Set(Object.values(am)).size === nm.length && AVATARS.length >= 20, "no two of today's bots share an automatic picture");
 check(nm.every((n) => am2[n] === am[n]) && am.charlesv_x === undefined, "a bot that joins later never changes an earlier bot's picture");
 check(am["personal-crm"] === "person" && am["personal-home"] === "house" && am["personal-security"] === "shield", "a fitting shape is used when the name makes it obvious");
+// bot characters, moods, festive extras and scenes (web/app/characters.js, scenes.js)
+const CH = await import("../web/app/characters.js"), { sceneHtml, SCENES } = await import("../web/app/scenes.js");
+const ca = CH.autoCharacters(nm), ca2 = CH.autoCharacters([...nm, "a-new-bot"]);
+check(CH.KEYS.length >= 24 && new Set(Object.values(ca)).size === nm.length && nm.every((n) => ca2[n] === ca[n]), "at least 24 characters; today's bots get different ones; a later bot never changes an earlier one");
+check(CH.KEYS.every((k) => /^[a-z][a-z_]{1,23}$/.test(k)) && CH.KEYS.every((k) => CH.CHARACTERS[k].parts.every((q) => /^[MmLlHhVvCcSsQqTtAaZz0-9 .,\-]+$/.test(q.d) && q.d.length < 700)), "every character key fits the database check and every path uses only drawing commands");
+const svgs = CH.KEYS.flatMap((k) => CH.MOODS.map((m) => CH.characterSvg(k, { mood: m })));
+check(svgs.every((x) => !/<script|on\w+=|href|<image|<foreignObject/i.test(x)) && CH.MOODS.length === 4, "characters draw with fixed tags only (no script, link, image or event attribute) in four moods");
+const D = (y, m, d) => new Date(y, m - 1, d);
+check(CH.festiveFor(D(2027, 1, 1)) === "newyear" && CH.festiveFor(D(2026, 12, 20)) === "winter" && CH.festiveFor(D(2026, 10, 31)) === "halloween" && CH.festiveFor(D(2027, 2, 14)) === "valentine" && CH.festiveFor(D(2027, 5, 5)) === null, "festive extras follow the date, and none on an ordinary day");
+check(CH.festiveFor(D(2027, 2, 12), D(2026, 2, 12)) === "birthday" && CH.festiveFor(D(2026, 2, 12), D(2026, 2, 12)) !== "birthday", "a bot's join anniversary counts from the next year");
+check(CH.festiveFor(D(2026, 12, 20), null, new Set(["winter"])) === null && CH.festiveFor(D(2026, 12, 20), null, "all") === null, "each festive extra, and all of them, can be switched off");
+check(SCENES.length === 5 && SCENES.every((k) => /^<div class="scene"/.test(sceneHtml(k, "#0f766e", "leaf")) && !/<script|on\w+=|href/i.test(sceneHtml(k, "#0f766e", "leaf"))) && sceneHtml("nonsense", "#0f766e", "leaf") === "", "a scene for each big moment, fixed tags only; an unknown kind draws nothing");
 console.log(bad ? `FAIL (${bad} of ${n})` : `ok: ${n} feed view checks`); process.exit(bad ? 1 : 0);

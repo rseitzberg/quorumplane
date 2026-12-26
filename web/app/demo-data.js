@@ -158,14 +158,16 @@ export function sampleData() {
       const k = Math.floor(rnd() * kinds.length), t = projectTasks[Math.floor(rnd() * projectTasks.length)];
       const hoursAgo = d * 24 + rnd() * (d === 0 ? 5 : 20);
       const done = kinds[k] === "status" && rnd() < 0.45;
-      events.push({ at: at(0, -hoursAgo), actor: actors[k], kind: kinds[k], payload: { title: t.title, ...(kinds[k] === "status" ? { result: done ? "done" : "review" } : {}) } });
+      events.push({ at: at(0, -hoursAgo), actor: actors[k], kind: kinds[k], task_id: t.id, payload: { title: t.title, ...(kinds[k] === "status" ? { result: done ? "done" : "review" } : {}) } });
     }
   }
+  const tid = (title) => tasks.find((x) => x.title === title)?.id ?? null;
   events.push({ at: at(0, -0.3), actor: "Juniper", kind: "daily_brief", payload: { title: "Brief for today" } },
-    { at: at(0, -0.4), actor: "Quill", kind: "proposal", payload: { title: "Send the launch email to 4,214 customers" } },
-    { at: at(0, -1.2), actor: "Marlow", kind: "note", payload: { title: "Launch announcement blog post" } },
-    { at: at(0, -2.5), actor: "Tern", kind: "status", payload: { title: "Pricing comparison table", result: "done" } },
-    { at: at(0, -3.1), actor: "Fenn", kind: "note", payload: { title: "Competitor launch watch" } });
+    { at: at(0, -0.4), actor: "Quill", kind: "proposal", task_id: tid("Launch announcement blog post"), payload: { title: "Send the launch email to 4,214 customers" } },
+    { at: at(0, -1.2), actor: "Marlow", kind: "note", task_id: tid("Launch announcement blog post"), payload: { title: "Launch announcement blog post" } },
+    { at: at(0, -2.5), actor: "Tern", kind: "status", task_id: tid("Pricing comparison table"), payload: { title: "Pricing comparison table", result: "done" } },
+    { at: at(0, -2.9), actor: "Quill", kind: "status", task_id: tid("Launch announcement blog post"), payload: { title: "Launch announcement blog post", result: "blocked", from: "review" } },
+    { at: at(0, -3.1), actor: "Fenn", kind: "note", task_id: tid("Competitor launch watch"), payload: { title: "Competitor launch watch" } });
   events.sort((a, b) => a.at.localeCompare(b.at)).forEach((e, i) => (e.id = i + 1));
 
   // Fields the redesigned screens read: order, subtasks, sections, assignment.

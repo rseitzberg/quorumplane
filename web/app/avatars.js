@@ -45,6 +45,7 @@ export function autoMap(names) {
   }
   return out;
 }
+export const shapeOf = (k) => P[isAvatar(k) ? k : "compass"];
 export const isAvatar = (k) => Object.prototype.hasOwnProperty.call(P, k);
 // the picture as markup: a disc with the shape in white; `key` is the owner's choice (or empty), `name` decides the fallback
 export function avatarHtml(key, name, cls = "", esc = (s) => s, auto = null) {
