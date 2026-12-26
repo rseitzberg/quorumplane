@@ -79,6 +79,13 @@ export function makeViews(events, L, h) {
       const st = later ? `${later.kind === "memory_accepted" ? "Accepted" : "Rejected"} by ${dn(later.actor)} · ${ago(later.at)}` : `Waiting for ${chief}`;
       v = { sentence: `proposed a project note ${q(key)}${L.projects?.[pl.project] && dn(e.actor) !== esc(L.projects[pl.project]) ? ` for ${esc(L.projects[pl.project])}` : ""}`, rank: 4, keep: true, line: st, sheet: sheet(key, who, e.at, st, null, null) };
     }
+    else if (e.kind === "status") {
+      // a task changed state: name the task, say what the change means in words
+      const t = T[e.task_id]?.title ?? pl.title, name = t ? q(clean(t)) : "a task", res = pl.result;
+      const sentence = res === "done" ? `finished ${name}` : res === "blocked" ? `could not finish ${name}: it was sent back too many times and is now blocked` : res === "next" ? `sent ${name} back for another try` : `moved ${name}${pl.from && res ? ` from ${plainKind(pl.from)} to ${plainKind(res)}` : ""}`;
+      const why = res === "blocked" ? "Blocked: the review sent it back more than twice, so it waits for a decision. Open the project's Board to look at it, then re-plan it or close it." : "";
+      v = { sentence, rank: res === "blocked" ? 2 : res === "done" ? 3 : 4, keep: res === "blocked", line: why ? "Sent back more than twice, now blocked" : "", sheet: why ? sheet(clean(t) || "Blocked task", who, e.at, "Blocked", why, null) : null };
+    }
     else if (e.kind === "memory_accepted" || e.kind === "memory_rejected") {
       const ok = e.kind === "memory_accepted", by = pl.by ? ` from ${dn(pl.by)}` : "";
       v = { sentence: `${ok ? "accepted" : "rejected"} a project note ${q(pl.key ?? "")}${by}`, rank: ok ? 3 : 4, keep: true, line: "" };
@@ -94,7 +101,7 @@ export async function drawFeed(main, x) {
   const { sb, esc, who, ago, nice, demo, pref, setPref, stateMsg } = x;
   // where the posts come from: the whole log (Activity screen) or one page of it (a project's or a bot's own log)
   const source = x.source ?? (async (before) => {
-    let q = sb.from("events").select("id,at,actor,kind,payload").order("id", { ascending: false }).limit(120); if (before) q = q.lt("id", before);
+    let q = sb.from("events").select("id,at,actor,kind,task_id,payload").order("id", { ascending: false }).limit(120); if (before) q = q.lt("id", before);
     const r = await q; return r.error ? r : { data: { events: r.data, next_before: r.data.length >= 120 ? r.data[r.data.length - 1].id : null } };
   });
   const first = await source(null);
@@ -120,8 +127,10 @@ export async function drawFeed(main, x) {
       const cr = await sb.rpc("owner_comments", { p_events: batch.map((e) => e.id) });
       if (!cr.error) { canComment = true; for (const c of cr.data) (C[c.event_id] ??= []).push(c); }
     }
-    const tid = [...new Set(batch.filter((e) => e.kind === "needs_human" && e.payload?.new_task).map((e) => e.payload.new_task))];
+    const tid = [...new Set(batch.flatMap((e) => [e.task_id, e.kind === "needs_human" ? e.payload?.new_task : null]).filter(Boolean))];
     if (tid.length) for (const t of (await get(sb.from("tasks").select("id,title,details,status,level,needs_human,chief_state,completed_at,snoozed_until").in("id", tid)) ?? await get(sb.from("tasks").select("id,title,details,status,level,needs_human,chief_state,completed_at").in("id", tid)) ?? [])) TASKS[t.id] = t;
+    // a post about a task says which one (the log stores only the task id)
+    for (const e of batch) if (!e.payload?.title && e.task_id && TASKS[e.task_id]?.title) e.payload = { ...(e.payload ?? {}), title: String(TASKS[e.task_id].title).replace(/^Needs you:\s*/i, "") };
     events.push(...batch); views();
   };
   await take(first);
@@ -136,7 +145,7 @@ export async function drawFeed(main, x) {
   };
   const post = (e) => {
     const k = rank(e), tag = TAG[k], text = String(e.payload?.text ?? ""), title = e.payload?.title ?? "", v = e._v;
-    const long = text.length > 140, body = v?.sentence ? v.sentence : `${esc(nice(e.kind))}${title && e.kind !== "daily_brief" ? ` <i>${esc(title)}</i>` : ""}`;
+    const long = text.length > 140, body = v?.sentence ? v.sentence : `${esc(nice(e.kind))}${title && e.kind !== "daily_brief" ? ` <i>${esc(title)}</i>` : / (of|on|about)$/.test(nice(e.kind)) ? " a task" : ""}`;
     return `<article class="fp" data-post="${e.id}">${avatar(e.actor)}<div><div class="fh"><b>${dn(e.actor)}</b><span class="h">${ago(e.at)}</span></div>
       <p class="fb">${body}${text && !v?.sentence ? `<br><span class="mut">${esc(long ? text.slice(0, 140) + "…" : text)}</span>${long ? ` <button class="more" data-full="${e.id}">Show more</button>` : ""}` : ""}</p>
       ${v?.line ? `<p class="mut ol">${esc(v.line)}</p>` : ""}${tag || v?.sheet ? `<div class="fs">${tag ? `<span class="tag ${tag[1]}">${tag[0]}</span>` : ""}${v?.sheet ? `<button class="tagbtn" data-openev="${e.id}">Open</button>` : ""}</div>` : ""}</div>
