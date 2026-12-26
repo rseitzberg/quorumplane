@@ -98,7 +98,11 @@ async function snoozeTick(): Promise<number> {
     const d = await rpc("snooze_due", { p_limit: 5 });
     if (d.ok && Array.isArray(d.data)) {
       let n = 0;
-      for (const it of d.data as Json[]) if (await notifyOwner({ kind: "reminder", title: it.title ? String(it.title) : null }, "grok-snooze-" + (n++), 0)) sent++;
+      for (const it of d.data as Json[]) {
+        // a bot's question is announced without the bot's words; an idea says it is back in the Inbox
+        const title = it.kind === "question" ? "A bot's question is waiting again" : it.kind === "idea" ? (it.title ? "Back in your Inbox: " + String(it.title) : "An idea is back in your Inbox") : it.title ? String(it.title) : null;
+        if (await notifyOwner({ kind: "reminder", title }, "grok-snooze-" + (n++), 0)) sent++;
+      }
     }
   } catch { /* the snooze was marked as handed out; the owner sees it back on Today anyway */ }
   return sent;
