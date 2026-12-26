@@ -69,17 +69,19 @@ const sw = await fetch(`${MCP}/sweep`, { method: "POST" }); const swb = await te
 check("sweep answers with a bare count", sw.status === 200 && /^\{"sent":\d+\}$/.test(swb), swb.slice(0, 80));
 const swg = await fetch(`${MCP}/sweep`); check("sweep by GET is refused", swg.status === 405);
 
-// 4b. the timer key: once the database says it is required, the three timer addresses refuse a call without it or with a wrong one
+// 4b. the timer key: once the database says it is required, every timer address (and any new one) refuses a call without it or with a wrong one
 const REST = { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, "content-type": "application/json" };
 const setReq = (v) => fetch(`${API}/rest/v1/deployment_settings?key=eq.timer_key_required`, { method: "PATCH", headers: REST, body: JSON.stringify({ value: v }) });
 await setReq("true");
-for (const t of ["sweep", "usage-tick", "wake-tick"]) {
+for (const t of ["sweep", "security-tick", "usage-tick", "wake-tick", "some-new-tick"]) {
   const a = await fetch(`${MCP}/${t}`, { method: "POST" });
   check(`${t} without the timer key is refused once required`, a.status === 401, String(a.status));
   const b = await fetch(`${MCP}/${t}`, { method: "POST", headers: { "x-timer-key": "0".repeat(64) } });
   check(`${t} with a wrong timer key is refused`, b.status === 401, String(b.status));
 }
 await setReq("false");
+const nf = await fetch(`${MCP}/some-new-tick`, { method: "POST", headers: { "x-timer-key": "0".repeat(64) } });
+check("an unknown address is never served", nf.status === 401 || nf.status === 404, String(nf.status));
 const wr = await fetch(`${MCP}/sweep`, { method: "POST", headers: { "x-timer-key": "0".repeat(64) } });
 check("a wrong timer key is refused even during the rollout", wr.status === 401, String(wr.status));
 const ok0 = await fetch(`${MCP}/sweep`, { method: "POST" });
