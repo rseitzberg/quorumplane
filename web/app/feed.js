@@ -1,5 +1,5 @@
 import { pickFor, isAvatar, shapeOf, projectColors, projectIcons } from "./avatars.js";
-import { characterHtml, autoCharacters, isCharacter, festiveFor } from "./characters.js";
+import { characterHtml, autoCharacters, isCharacter, festiveFor, chooseMood, MOODS as MOOD_LIST } from "./characters.js";
 import { sceneHtml } from "./scenes.js";
 // The Activity screen as a feed: one card per thing that happened, with a picture, a short line, a tag, and a place to comment.
 // The owner's comments and a bot's one-line replies hang under the post. Routine events (picked up, gave back, notes, check-ins)
@@ -10,7 +10,7 @@ import { sceneHtml } from "./scenes.js";
 const ITEM = new Set(["needs_human", "proposal", "rule_proposed", "memory_proposed", "join_requested", "sprint_proposed"]);
 const PROBLEM = new Set(["usage_blocked", "limit_switch_changed"]);
 const DONE = new Set(["entry", "daily_brief", "sprint_report", "review", "done", "memory_accepted", "chief_answered"]);
-const HIDE = new Set(["comment_reply", "owner_comment", "heartbeat", "selftest_run", "ping"]);   // never a post, never counted
+const HIDE = new Set(["comment_reply", "owner_comment", "heartbeat", "selftest_run", "ping", "mood"]);   // never a post, never counted
 const COLORS = ["#2456d6", "#0f766e", "#9a5b00", "#7a3e9d", "#a8442a", "#3b6b2f", "#8a3b5c", "#34607a"];
 const color = (n) => { let h = 0; for (const c of String(n ?? "")) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; };
 // 1 needs the owner, 2 a problem, 3 finished work, 4 everything else
@@ -126,7 +126,9 @@ export async function drawFeed(main, x) {
     return esc(nm); };
   const views = () => makeViews(events, { chief: (bots ?? []).find((b) => b.role === "chief_of_staff")?.name, projects: PN, props: props ?? [], rules: rules ?? [], joins: joins ?? [], tasks: Object.fromEntries(Object.values(TASKS).map((t) => [t.id, { ...t, snoozed: !!t.snoozed_until && new Date(t.snoozed_until) > new Date() }])) }, { esc, ago, dn, nice });
   // take in a page of events: hide the noise, read their comments and the tasks they mention, work out each post's state
+  const MOODEV = [];   // the moods bots passed on their calls: one belongs to the post written in the same call (within half a minute before it)
   const take = async (res, extra = false) => {
+    for (const e of res.data.events ?? []) if (e.kind === "mood" && MOOD_LIST.includes(e.payload?.mood)) MOODEV.push({ actor: e.actor, at: +new Date(e.at), mood: e.payload.mood });
     const batch = (res.data.events ?? []).filter((e) => !HIDE.has(e.kind)).map((e) => (e.payload?.title || !e.task_title ? e : { ...e, payload: { ...(e.payload ?? {}), title: e.task_title } }));
     if (!extra) nextBefore = res.data.next_before ?? null;
     if (extra) for (const e of batch) e._extra = true;
@@ -159,7 +161,10 @@ export async function drawFeed(main, x) {
   // the project a post belongs to (its task's project, else the bot's only project), with the colour and icon the scenes use
   const projOf = (e) => { const id = TASKS[e.task_id]?.project_id ?? (BOT[e.actor]?.lane_projects?.length === 1 ? BOT[e.actor].lane_projects[0] : null), name = id ? PN[id] : null; return name ? { name, color: /^#[0-9a-f]{6}$/.test(PC[id] ?? "") ? PC[id] : PCOL[id] ?? color(id), icon: isAvatar(PA[id]) ? PA[id] : PAUTO[id] ?? pickFor(id) } : null; };
   const SCENE_OF = { needs_human: "question", proposal: "proposal", rule_proposed: "proposal", memory_proposed: "proposal", join_requested: "proposal", sprint_proposed: "proposal" };
-  const moodOf = (e, k) => k === 2 ? (e._v?.keep ? "frustrated" : "worried") : k === 3 ? "happy" : "neutral";
+  // The face follows what the bot said it feels, but the app's own signs win where it matters: a problem always looks worried or frustrated, and a post
+  // that needs the owner is never cheerful.
+  const botMood = (e) => { const t = +new Date(e.at), m = MOODEV.filter((x) => x.actor === e.actor && x.at >= t && x.at - t <= 30000).sort((a, b) => a.at - b.at)[0]; return m?.mood; };
+  const moodOf = (e, k) => chooseMood(k, !!e._v?.keep, botMood(e));
   const stateLine = (c, bot) => c.state === "replied" ? `${dn(bot)} replied` : c.state === "handed" ? `Passed to ${dn(c.handed_to)}` : c.state === "seen" ? `Seen by ${dn(bot)}` : `Sent · waiting for ${dn(bot)}${c.bot_last_seen ? ", last active " + ago(c.bot_last_seen) : ""}`;
   const thread = (e, since = null) => {
     const cs = C[e.id] ?? []; if (!cs.length) return "";

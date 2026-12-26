@@ -167,6 +167,8 @@ export function sampleData() {
     { at: at(0, -1.2), actor: "Marlow", kind: "note", task_id: tid("Launch announcement blog post"), payload: { title: "Launch announcement blog post" } },
     { at: at(0, -2.5), actor: "Tern", kind: "status", task_id: tid("Pricing comparison table"), payload: { title: "Pricing comparison table", result: "done" } },
     { at: at(0, -2.9), actor: "Quill", kind: "status", task_id: tid("Launch announcement blog post"), payload: { title: "Launch announcement blog post", result: "blocked", from: "review" } },
+    { at: at(0, -0.2), actor: "Fenn", kind: "mood", payload: { mood: "happy" } },
+    { at: at(0, -0.5), actor: "Juniper", kind: "mood", payload: { mood: "happy" } },
     { at: at(0, -3.1), actor: "Fenn", kind: "note", task_id: tid("Competitor launch watch"), payload: { title: "Competitor launch watch" } });
   events.sort((a, b) => a.at.localeCompare(b.at)).forEach((e, i) => (e.id = i + 1));
 

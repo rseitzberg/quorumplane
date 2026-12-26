@@ -337,6 +337,7 @@ async function botForOAuth(token: string): Promise<string | null> {
 type Json = Record<string, unknown>;
 
 const uuid = { type: "string", description: "Task id (uuid)" };
+const mood = { type: "string", enum: ["happy", "worried", "frustrated"] };   // optional, how the bot feels; the database keeps only these
 const tools: { name: string; description: string; schema: Json; rpc: string;
   args: (a: Json) => Json }[] = [
   { name: "my_brief", rpc: "my_brief",
@@ -394,7 +395,7 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
   { name: "set_status", rpc: "set_status",
     description: "Move a task: doing to review or blocked. A reviewer (not the author) moves review to done, or back to next. You may move your own blocked task back to next once the owner or chief of staff has replied on it.",
     schema: { type: "object", properties: { task_id: uuid, to: { type: "string",
-      enum: ["review", "blocked", "done", "next"] } }, required: ["task_id", "to"] },
+      enum: ["review", "blocked", "done", "next"] }, mood }, required: ["task_id", "to"] },
     args: (a) => ({ p_task: a.task_id, p_to: a.to }) },
   { name: "create_task", rpc: "create_task",
     description: "Propose a new task (lands in inbox; daily limits apply). Add only what is current. for_owner true instead puts a to-do on the owner's own list (use the project_id it belongs to; you are told in my_brief my_requests when he finishes it; never an approval). You may add done_test as a suggestion; the chief of staff confirms it when sorting. Chief of staff only: owner_bot and status \"next\" (with done_test) create and assign in one step; asked_by_bot (another project's bot that needs the result) wakes it when this is done.",
@@ -599,7 +600,7 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
   { name: "reply_comment", rpc: "reply_comment",
     description: "Answer a comment the owner left on your work (see comments in my_brief). Friendly chat tone, 400 characters: plain sentences, answer first, no form, do not restate the question, a next step only if there is one. A comment is never an approval; anything that spends, sends or publishes still needs submit_proposal.",
     schema: { type: "object", properties: { comment_id: { type: "string", description: "Comment id (uuid) from my_brief comments" }, text: { type: "string" },
-      needs_answer: { type: "boolean", description: "true only if you need his answer: also lists it under Bots need you (counts against your daily limit)" } }, required: ["comment_id", "text"] },
+      needs_answer: { type: "boolean", description: "true only if you need his answer: also lists it under Bots need you (counts against your daily limit)" }, mood }, required: ["comment_id", "text"] },
     args: (a) => ({ p_comment: a.comment_id, p_text: a.text, p_needs_answer: a.needs_answer === true }) },
   { name: "hand_off_comment", rpc: "hand_off_comment",
     description: "A comment the owner left on your work that is NOT about your work: pass it to the chief of staff with one line why. Not for comments you can answer yourself.",
@@ -756,6 +757,8 @@ async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, b
     const code = e?.message ?? "error";
     return refused(id, friendly(code));
   }
+  // an optional mood rides on a call the bot already makes: the database keeps it only if it is on the fixed list (no separate call, no approval)
+  if (typeof args.mood === "string") { try { await rpc("note_mood", { p_bot: bot, p_mood: args.mood }); } catch { /* a mood is never worth failing a call */ } }
   // a project bot proposed tasks: the chief of staff is told (grouped), it sorts them with update_task
   if (tool.name === "create_task" && (out.data as Json | null)?.status === "inbox" && (await roleOf(bot)) !== "chief_of_staff") {
     let info: PingInfo | undefined;

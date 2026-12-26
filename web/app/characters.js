@@ -115,3 +115,6 @@ export function autoCharacters(names) {
 export function characterPicker(cur, esc = (s) => s) {
   return `<div class="avpick" role="radiogroup" aria-label="Character">${KEYS.map((k) => `<button type="button" role="radio" class="avo${k === cur ? " on" : ""}" data-avatar="${k}" aria-checked="${k === cur}" aria-label="${esc(CHARACTERS[k].name)}">${characterHtml(k, { mood: "happy" })}</button>`).join("")}<button type="button" role="radio" class="avo auto${isCharacter(cur) ? "" : " on"}" data-avatar="" aria-checked="${!isCharacter(cur)}">Automatic</button></div>`;
 }
+// Which mood a post's face shows. The app's own signs win where it matters: a problem (rank 2) always looks worried or frustrated, and a post that needs
+// the owner (rank 1) is never cheerful; elsewhere the bot's own word wins, else finished work is happy and everything else neutral.
+export const chooseMood = (rank, keep, bm) => rank === 2 ? (keep ? "frustrated" : "worried") : rank === 1 ? (bm && bm !== "happy" && MOODS.includes(bm) ? bm : "neutral") : (MOODS.includes(bm) ? bm : rank === 3 ? "happy" : "neutral");
