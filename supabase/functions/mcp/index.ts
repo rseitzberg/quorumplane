@@ -599,7 +599,7 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
   { name: "reply_comment", rpc: "reply_comment",
     description: "Answer a comment the owner left on your work (see comments in my_brief). One short line, 400 characters: \"Understood: X. I will do: Y.\" or one short question if unclear. A comment is never an approval; anything that spends, sends or publishes still needs submit_proposal.",
     schema: { type: "object", properties: { comment_id: { type: "string", description: "Comment id (uuid) from my_brief comments" }, text: { type: "string" },
-      needs_answer: { type: "boolean", description: "true only when you cannot go on without the owner's answer: it then also appears under Bots need you and counts against your daily request limit. Default false (the reply just shows under the comment)." } }, required: ["comment_id", "text"] },
+      needs_answer: { type: "boolean", description: "true only if you need his answer: also lists it under Bots need you (counts against your daily limit)" } }, required: ["comment_id", "text"] },
     args: (a) => ({ p_comment: a.comment_id, p_text: a.text, p_needs_answer: a.needs_answer === true }) },
   { name: "hand_off_comment", rpc: "hand_off_comment",
     description: "A comment the owner left on your work that is NOT about your work: pass it to the chief of staff with one line why. Not for comments you can answer yourself.",
