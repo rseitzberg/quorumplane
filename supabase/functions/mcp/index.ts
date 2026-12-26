@@ -927,7 +927,10 @@ Deno.serve(async (req) => {
   }
   // The three database timers send the timer key (header x-timer-key, kept in the Vault, never logged here). During the
   // rollout, before the database says the key is required, a call with no header is still accepted; a wrong key never is.
-  if (req.method === "POST" && /\/(sweep|usage-tick|wake-tick)$/.test(path) && !(await timerOk(req))) return json({ error: "timer_key" }, 401);
+  // Any POST that is not the bot endpoint itself (the path ends in /mcp) is a timer route, so a new one is guarded without anyone remembering to add it.
+  const timerRoute = req.method === "POST" && path.replace(/\/+$/, "").split("/").pop() !== "mcp";
+  if (timerRoute && !(await timerOk(req))) return json({ error: "timer_key" }, 401);
+  if (timerRoute && !/\/(sweep|security-tick|usage-tick|wake-tick)$/.test(path)) return json({ error: "not_found" }, 404);
   if (req.method === "POST" && path.endsWith("/sweep")) return await sweep();
   if (req.method === "POST" && path.endsWith("/security-tick")) return await securityTick();
   if (req.method === "POST" && path.endsWith("/usage-tick")) return await usageTick();
