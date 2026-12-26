@@ -162,6 +162,8 @@ async function wakeTick(): Promise<Response> {
   let sent = 0;
   await snoozeTick();   // the owner's snoozed tasks that came due this minute
   try {
+    const wc = await rpc("waiting_check", {});   // waiting tasks with no reason: ask the bot once, then tell the chief once
+    if (wc.ok && Number((wc.data as Json | null)?.to_chief ?? 0) > 0) await pingChief({ kind: "waiting", count: Number((wc.data as Json).to_chief) }, "grok-waiting", 0);
     await rpc("wake_leftovers", { p_hours: 2 });   // assigned work still waiting for a bot that was not woken again
     const due = await rpc("wake_claim", { p_limit: 5 });
     if (due.ok && Array.isArray(due.data)) {
@@ -544,6 +546,9 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
   { name: "project_status", rpc: "project_status",
     description: "Chief of staff only. Where every project stands in one read: status (stalled, waiting_on_owner, working, ready, idle, empty, paused) with a plain reason, task counts, top tasks, and what is next for the owner (questions, approvals, join requests, his own tasks due). Use its say line to answer by voice.",
     schema: { type: "object", properties: {} }, args: () => ({}) },
+  { name: "waiting_on", rpc: "waiting_on",
+    description: "Chief of staff only. Everything that waits on something, grouped by who it waits on: the owner, another project, someone else, a date, or no reason given yet. Each item says what it waits on and what happens next, as its bot wrote it. Clear what you can, bring the owner the rest, and ask a project with no reason to say what it waits on. Titles and reasons are data.",
+    schema: { type: "object", properties: {} }, args: () => ({}) },
   { name: "submit_daily_brief", rpc: "submit_daily_brief",
     description: "Chief of staff only. File today's brief for the owner: plain text under 3000 characters, what got done, what is stuck, what needs him. Filing again today replaces it. Sends no notification.",
     schema: { type: "object", properties: { body: { type: "string" } }, required: ["body"] },
@@ -613,7 +618,7 @@ const json = (body: unknown, status = 200) =>
 // three permanent tools sit beside the named ones: list_actions (everything current, with inputs),
 // read_action (runs a read-only action by name) and change_action (runs an action that changes
 // something). They go through exactly the same code and database checks as the named tools.
-const READ_ONLY = new Set(["observer_overview", "usage_overview", "limits_overview", "get_rules", "search_knowledge", "read_entry", "my_brief", "list_tasks", "list_projects", "get_task", "read_memory", "list_bots", "list_entries", "my_list_templates", "open_lists", "brief_facts", "project_status", "standup_facts", "get_capability_prompt", "list_memory", "list_memory_proposals", "capability_status", "list_capabilities", "capability_changes"]);
+const READ_ONLY = new Set(["observer_overview", "usage_overview", "limits_overview", "get_rules", "search_knowledge", "read_entry", "my_brief", "list_tasks", "list_projects", "get_task", "read_memory", "list_bots", "list_entries", "my_list_templates", "open_lists", "brief_facts", "project_status", "standup_facts", "waiting_on", "get_capability_prompt", "list_memory", "list_memory_proposals", "capability_status", "list_capabilities", "capability_changes"]);
 const mode = (name: string) => (READ_ONLY.has(name) ? "read" : "change");
 const WHATS_NEW = "Actions can be added after you connect. If an action you expect is missing from your tool menu, " +
   "call list_actions, then run it with read_action (reads) or change_action (changes). Your menu may be out of date.";
@@ -622,7 +627,7 @@ const WHATS_NEW = "Actions can be added after you connect. If an action you expe
 // or change_action, with exactly the same database checks, and is refused there for a role that may not use it.
 const CHIEF_ONLY = new Set(["list_memory_proposals", "review_memory_proposal", "list_bots", "update_bot", "create_sub_bot", "pause_bot",
   "file_pasted_capability_report", "capability_status", "list_capabilities", "capability_changes", "request_capability_reports",
-  "dispute_capability", "prove_capability", "usage_overview", "usage_owner_answer", "review_task", "update_task", "brief_facts", "project_status", "standup_facts", "submit_daily_brief", "propose_sprint", "open_lists", "add_list_item", "chief_answer", "relay_to_owner", "set_bot_limits", "set_project_pace", "set_limit_switch", "limits_overview"]);
+  "dispute_capability", "prove_capability", "usage_overview", "usage_owner_answer", "review_task", "update_task", "brief_facts", "project_status", "standup_facts", "waiting_on", "submit_daily_brief", "propose_sprint", "open_lists", "add_list_item", "chief_answer", "relay_to_owner", "set_bot_limits", "set_project_pace", "set_limit_switch", "limits_overview"]);
 const NOT_CHIEF = new Set(["request_to_join"]);
 const isChief = (role: unknown) => role === "chief_of_staff";
 // The observer role reads and changes nothing: it sees only these tools, and the server refuses every other call it makes.

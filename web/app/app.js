@@ -529,6 +529,7 @@ async function drawView() {
     main.querySelector("[data-snzundo]")?.addEventListener("click", async (e) => { if (await V.unsnooze(e.currentTarget.dataset.snzundo)) { draw(); refreshBadge(); } });
     main.querySelectorAll("[data-lal]").forEach((b) => { b.onclick = async () => { await sb.rpc("owner_ack_limit_alert", { p_id: b.dataset.lal }); draw(); refreshBadge(); }; });
     if (owner && !DEMO) drawQuiet(main);
+    if (owner) drawWaiting(main);
     if (pushOk) $("push").onclick = async () => {
       const msg = $("pushmsg");
       try {
@@ -948,6 +949,17 @@ function wireConnect() {
       catch { const det = b.closest("p").nextElementSibling; det.open = true; const r = document.createRange(); r.selectNodeContents(det.querySelector("pre")); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); msg.textContent = "Selected: copy it with your phone's Copy."; }
     };
   });
+}
+// "Waiting on": everything that waits on something, grouped by who it waits on. Hidden on a database without the function yet.
+async function drawWaiting(main) {
+  const r = await sb.rpc("owner_waiting_on");
+  if (r.error || !r.data?.groups || !r.data.total) return;
+  const G = [["owner", "On you"], ["project", "On another project"], ["person", "On someone else"], ["date", "On a date"], ["none", "No reason given yet"]];
+  const row = (i) => `<div class="t wrow"><div><b>${esc(i.title)}</b><div class="mut">${esc(i.project ?? "No project")}</div><div>${i.no_reason ? "Has not said what it waits on." : esc(i.waiting_on ?? "")}${i.next ? ` <span class="mut">Next: ${esc(i.next)}</span>` : ""}</div><small>${i.days === 0 ? "since today" : i.days === 1 ? "1 day" : i.days + " days"}${i.sent_to_chief ? " · passed to your chief of staff" : ""}</small></div></div>`;
+  const box = document.createElement("details"); box.className = "waiting"; box.open = (r.data.counts.owner ?? 0) > 0 || (r.data.counts.none ?? 0) > 0;
+  box.innerHTML = `<summary class="hd ${r.data.counts.owner ? "o" : "q"}"><span aria-hidden="true">⏳</span><span>Waiting on</span><span class="n">${r.data.total}</span></summary>${G.filter(([k]) => (r.data.groups[k] ?? []).length).map(([k, t]) => `<h3>${t} (${r.data.counts[k]})</h3>${r.data.groups[k].map(row).join("")}`).join("")}`;
+  const anchor = main.querySelector('.hd[data-go="tasks"]');
+  if (anchor) anchor.insertAdjacentElement("beforebegin", box); else main.appendChild(box);
 }
 async function drawQuiet(main) {
   const r = await sb.rpc("owner_quiet_projects");
