@@ -1,0 +1,22 @@
+-- A project renamed with a nickname in brackets keeps its bot instead of filing a new join request.
+begin;
+select plan(10);
+insert into auth.users (id, instance_id, aud, role, email) values ('eeeeeeee-0000-4000-8000-0000000000a9', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'own83@example.test');
+insert into public.owners (user_id) values ('eeeeeeee-0000-4000-8000-0000000000a9');
+update public.bots set paused = true where role = 'chief_of_staff';
+insert into public.bots (id, name, platform, role, oauth_client_id) values ('cccccccc-0000-4000-8000-0000000000a9', 'rn-conn', 'claude', 'worker', 'rn-client');
+select is(public._join_base_name('System - Bot coordination (Mason)'), 'System - Bot coordination', 'a trailing (nickname) is dropped');
+select is(public._join_base_name('Plain name'), 'Plain name', 'a name without one is unchanged');
+select is(public._join_base_name('(Mason)'), '(Mason)', 'a name that is only a nickname is kept');
+select is(public._join_base_name('A (x)'), 'A (x)', 'a name too short without it is kept');
+select is(public._join_base_name('Alpha (one) Project'), 'Alpha (one) Project', 'brackets in the middle stay');
+select is((public.request_to_join('cccccccc-0000-4000-8000-0000000000a9', 'Alpha Project', 'first')->>'status'), 'pending', 'the first request is pending');
+select set_config('request.jwt.claims', '{"sub":"eeeeeeee-0000-4000-8000-0000000000a9","role":"authenticated"}', true);
+set local role authenticated;
+select is((public.owner_decide_join((select id from public.join_requests where project_name = 'Alpha Project'), 'approve', null, null, null, null))->>'status', 'approved', 'the owner approves it');
+reset role;
+select is((public.request_to_join('cccccccc-0000-4000-8000-0000000000a9', 'Alpha Project (Mason)', 'renamed')->>'status'), 'approved', 'the renamed project is told it is approved');
+select is((public.request_to_join('cccccccc-0000-4000-8000-0000000000a9', 'Alpha Project (Mason)', 'renamed')->>'as'), (select name from public.bots where parent_bot = 'cccccccc-0000-4000-8000-0000000000a9' limit 1), 'and gets its own bot name back');
+select is((select count(*) from public.join_requests)::int, 1, 'no second request was made');
+select * from finish();
+rollback;
