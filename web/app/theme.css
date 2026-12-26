@@ -376,3 +376,18 @@ button.ev.rowb{display:block;width:100%;text-align:left}
 .md h2,.md h3,.md h4,.md h5,.md h6{text-transform:none;letter-spacing:0;color:inherit}
 main details.waiting>summary{list-style:none}main details.waiting>summary::-webkit-details-marker{display:none}
 main details.waiting h3{font-size:.95rem;margin:.9rem 0 .3rem;color:var(--mute)}main details.waiting .wrow small{color:var(--mute)}
+
+/* Activity feed (feed.js): one card per post, like a social post, in the same look as every other card */
+.fp{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.7rem .8rem;margin:.5rem 0;display:grid;grid-template-columns:40px minmax(0,1fr);gap:.2rem .65rem}
+.fp>div{min-width:0}
+.av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#fff;font-size:1rem;flex:none}
+.fh{display:flex;align-items:baseline;gap:.35rem;flex-wrap:wrap}.fh b{font-size:.98rem}.fh .h{color:var(--mute);font-size:.85rem}
+.fb{margin:.15rem 0 0;font-size:.97rem;line-height:1.4;overflow-wrap:anywhere}.fb .more,.more.link{color:var(--go);background:none;border:0;padding:0;font:inherit;cursor:pointer}
+.tag{display:inline-block;margin:.35rem 0 0;font-size:.75rem;font-weight:600;border-radius:99px;padding:.05rem .55rem;border:1px solid var(--line);color:var(--mute)}.tag.need{color:var(--alert);border-color:var(--alert)}
+.tagbtn{min-height:32px;border:1px solid var(--line);background:none;color:var(--go);border-radius:99px;padding:0 .7rem;font:inherit;font-size:.82rem;cursor:pointer;margin-left:.3rem}
+.th{grid-column:1/-1;min-width:0;margin-top:.5rem;border-top:1px solid var(--line);padding-top:.5rem;display:grid;gap:.5rem}
+.cm{display:grid;grid-template-columns:28px minmax(0,1fr);gap:.5rem}.cm .av{width:28px;height:28px;font-size:.75rem}.cm p{margin:0;font-size:.92rem;overflow-wrap:anywhere}.cm small{color:var(--mute);display:block;margin-top:.1rem}
+.rep{grid-column:1/-1;min-width:0;display:flex;gap:.4rem;margin-top:.5rem}.rep input{flex:1;min-width:0;min-height:40px;border:1px solid var(--line);border-radius:99px;background:var(--paper);color:var(--ink);padding:0 .9rem;font:inherit}.rep button{min-height:40px;border-radius:99px;border:0;background:var(--go);color:var(--goink);padding:0 .9rem;font:inherit;font-weight:600}
+.rt{display:flex;align-items:center;gap:.5rem;width:100%;text-align:left;border:1px dashed var(--line);background:none;border-radius:var(--r);padding:.55rem .8rem;margin:.5rem 0;color:var(--mute);font:inherit;font-size:.88rem;min-height:44px;cursor:pointer}
+.rb{margin:-.2rem 0 .5rem;padding:.2rem .8rem;border-left:3px solid var(--line)}.rl2{padding:.25rem 0;font-size:.9rem}.rl2 small{display:block;color:var(--mute)}
+.fseg{display:flex;gap:.3rem;margin:.3rem 0}.fseg button{min-height:40px;flex:1;border:1px solid var(--line);background:none;color:var(--ink);border-radius:99px;font:inherit;font-size:.9rem;cursor:pointer}.fseg .on{background:var(--chip);font-weight:600}

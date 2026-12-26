@@ -667,6 +667,9 @@ if (!OLD_DB) { const p = await open(devices["iPhone 13"]);   // an empty project
   await page.goto(D + "#activity"); await page.waitForTimeout(1500);
   const at = await page.locator("main").innerText();
   check("Activity uses plain words and does not repeat the brief's title", !/create_task|daily_brief|\bclaim\b|\bentry\b/.test(at) && !/daily brief Brief for today/.test(at) && (await page.locator("[data-actmore]").count()) === 1, at.slice(0, 200));
+  check("Activity is a feed of posts with a tag, a fold for routine updates and the order switch", (await page.locator(".fp").count()) > 3 && (await page.locator("[data-fold]").count()) > 0 && (await page.locator("[data-how]").count()) === 2 && (await page.locator(".fp .rep").count()) === 0, "feed");
+  await page.tap("[data-how=important]"); await page.waitForTimeout(300);
+  check("Most important first puts what needs the owner at the top", /Needs you/.test(await page.locator(".fp").first().innerText()), await page.locator(".fp").first().innerText());
   await page.goto(D + "#about"); await page.waitForTimeout(1000);
   check("About this demo agrees with Tasks about the one private item", !/shows none/.test(await page.locator("main").innerText()));
   check("no script errors on the tester's pages", errs.length === 0, errs.join());
