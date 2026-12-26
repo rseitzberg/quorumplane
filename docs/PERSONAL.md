@@ -99,16 +99,22 @@ repository as an off-site target later.
 Do this into a **new, empty Supabase project** (a plain database will not work: the backup expects Supabase's own
 `auth`, `vault` and realtime parts to exist). Never restore over the live project.
 1. Create a new free project in the dashboard. Note its project reference and database password.
-2. In the original project's dashboard: Storage, bucket `backups`, download the newest `backup-....tgz.gpg`
-   (or use the file name printed by the last release run).
-3. On a computer with `psql` and `gpg`, in a clone of this repository, set `SUPABASE_URL` (the new project's URL),
-   `SERVICE_KEY` (its service key), `BACKUP_PASSPHRASE` (the release secret) and `DB_URL` (its database connection
-   string). Never paste these into a chat.
-4. Upload the file to the new project's private `backups` bucket (or place it where `restore.sh` can read it),
-   then run `scripts/restore.sh <file name>`. It prints only counts.
-5. Check: open the app against the new project, sign in, and compare the project and task counts with the old one.
-   If the login did not come across, create it again and run the sign-in workflow (it makes that login the owner).
-6. Re-run the release workflow against the new project so the rules server and hourly check are deployed.
+2. Get the newest backup file, named `backup-<date>.tgz.gpg`. It is the same file in both places:
+   - the private off-site backup repository (the weekly "Off-site backup" workflow puts the newest 12 in its top folder): clone it or
+     download the file in the GitHub page, or
+   - the original project's dashboard: Storage, bucket `backups` (or the file name printed by the last release run).
+3. On a computer with `psql` and `gpg`, in a clone of this repository, set `BACKUP_PASSPHRASE` (the passphrase saved in the `personal`
+   environment; if you replaced it, the passphrase that was current **when that file was made**) and `DB_URL` (the new project's database
+   connection string). Never paste these into a chat.
+4. Run `scripts/restore.sh <path of the file>`, for example `scripts/restore.sh ~/Downloads/backup-2026-12-26T090000Z.tgz.gpg`. It prints
+   only counts. (If the file is only in a project's `backups` bucket, pass its name instead and also set `SUPABASE_URL` and `SERVICE_KEY`.)
+5. A backup holds your data, not the project's settings. After the restore: run the release workflow against the new project (it deploys the
+   rules server and, through `supabase/personal-setup.sql`, schedules the three timers and makes the timer secret, which is kept in the Vault and
+   is not part of a backup), then run "Set up the personal project's sign-in" and "Set the app address used in alerts and links". Until the
+   timers are scheduled no bot is started, and without the new timer secret every timer call is refused.
+6. Check: open the app against the new project, sign in, and compare the project and task counts with the old one. Owner logins, keys,
+   snoozes and tasks on your own list come across with the data. Security keys are tied to your site's domain, so they keep working only
+   if the new project uses the same address.
 
 `scripts/test-restore.sh` makes this check on every pull request using made-up data: it takes a backup, wipes the
 database back to a fresh project, restores, and compares rows, row-security rules, functions, triggers and policies,

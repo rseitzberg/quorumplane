@@ -5,7 +5,7 @@ and the rules server your bots connect to. No demo data and no backups to start 
 
 **Status.** Steps 4 and 5 and the safety checks were run word for word on a local Supabase stack on 2026-12-23 (the login
 made through the local auth API instead of the dashboard): the owner script refuses the placeholder address and a
-second run, and a logged-out request returns `[]`. Re-run on 2026-12-24 against the current migrations (a fresh local stack; the local stack also loads `supabase/seed.sql`, which a hosted `db push` does not, so a real new owner sees empty screens while the local one sees two demo projects): placeholder email refused, owner made, second run refused, logged-out request `[]`, the new owner can read the board, the rules server answers 401 without a token. Local Supabase allows sign-ups by default, so the "turn sign-ups off" step 4 matters on the hosted project: a test sign-up succeeded locally. Not yet run on a fresh hosted project by anyone but the maintainer's own
+second run, and a logged-out request returns `[]`. Re-run on 2026-12-24 against the current migrations (a fresh local stack; the local stack also loads `supabase/seed.sql`, which a hosted `db push` does not, so a real new owner sees empty screens while the local one sees two demo projects): placeholder email refused, owner made, second run refused, logged-out request `[]`, the new owner can read the board, the rules server answers 401 without a token. Local Supabase allows sign-ups by default, so the "turn sign-ups off" step 4 matters on the hosted project: a test sign-up succeeded locally. Re-run on 2026-12-26 at v0.19.0 on a fresh local stack: migrations, owner script (refuses a placeholder and a second run), logged-out read `[]`, the rules server answering 401 without a token, and step 3b (three timer jobs, timer calls without the secret refused). Not yet run on a fresh hosted project by anyone but the maintainer's own
 (no stranger has followed it end to end; if you do, please say what broke). The steps that can only be checked on a real hosted
 project are: creating the project and login in the dashboard (1, 4), `link`, `db push --remote` and `functions deploy` (2, 3),
 and everything in steps 6 and 7 (your own site, the `personal` environment, the sign-in workflow).
@@ -43,6 +43,25 @@ npx supabase functions deploy mcp --no-verify-jwt --use-api --yes
 
 Bots authenticate with their own token or sign-in, not a Supabase login, which is why the check is off here.
 The server address is `https://<your project ref>.supabase.co/functions/v1/mcp`.
+
+## 3b. Start the timers
+
+The database runs three timers that nothing else starts: an hourly check for work waiting in review, a five-minute check of bot usage and limits,
+and a one-minute check that starts bots when they have waiting work. Without them bots are never started by the app and no usage warning
+or reminder is sent. They are made by `supabase/personal-setup.sql`, which also switches on the timer secret (a random secret the
+migrations stored in your project's Vault; the rules server refuses timer calls without it, and nothing is left for you to copy or set).
+
+1. Open `supabase/personal-setup.sql` and replace `__REF__` (three times) with your project ref from step 1.
+2. Paste the whole file into the dashboard's SQL editor and press Run. It prints only `DO` when it worked.
+3. If it prints `review sweep not scheduled`, the `pg_cron` or `pg_net` extension is off: Database > Extensions, switch both on, run the file again.
+   Running it twice is harmless.
+
+Check: Database > Extensions > pg_cron shows `review-sweep`, `usage-tick` and `wake-tick` under its jobs, or run `select jobname from cron.job;`.
+Skipping this step leaves the timer addresses open to any caller until you run it (the rules server accepts a call with no secret
+until the setup has switched the requirement on).
+
+The security key check (the "Require password and key" sign-in) is a second function, `key`, deployed with
+`npx supabase functions deploy key --no-verify-jwt --use-api --yes`. It is optional; start with [SECOND_STEP.md](SECOND_STEP.md) when you want it.
 
 ## 4. Lock the front door, then create your login
 
