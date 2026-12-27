@@ -36,8 +36,9 @@ reset role;
 select is((select status from public.tasks where id = 'dddddddd-0000-4000-8000-0000000000f1'), 'next', 'a waiting task returns to next after the answer');
 select is((public._latest_note('dddddddd-0000-4000-8000-0000000000f1'))->>'text', 'Answer: The paperback', 'with the answer on it');
 select is((public._latest_note('dddddddd-0000-4000-8000-0000000000f2'))->>'text', 'Answer: Blue', 'an answer reaches a task that was not waiting too');
-select ok((select r->>'answer' from jsonb_array_elements(public.my_brief('cccccccc-0000-4000-8000-0000000000f1')->'my_requests') r where r->>'title' = 'Needs you: Weekly hours') = 'Answer: 20 hours, from Monday', 'the answer to a general request shows in my_brief');
-select ok((select r->>'answer' from jsonb_array_elements(public.my_brief('cccccccc-0000-4000-8000-0000000000f1')->'my_requests') r where r->>'about_task' = 'dddddddd-0000-4000-8000-0000000000f1') = 'Answer: The paperback', 'and so does the answer to a task request');
+create temp table brief43 on commit drop as select public.my_brief('cccccccc-0000-4000-8000-0000000000f1') as j;   -- an answer is shown in full once, so read the brief once
+select ok((select r->>'answer' from brief43, jsonb_array_elements(j->'my_requests') r where r->>'title' = 'Needs you: Weekly hours') = 'Answer: 20 hours, from Monday', 'the answer to a general request shows in my_brief');
+select ok((select r->>'answer' from brief43, jsonb_array_elements(j->'my_requests') r where r->>'about_task' = 'dddddddd-0000-4000-8000-0000000000f1') = 'Answer: The paperback', 'and so does the answer to a task request');
 select is((select count(*) from public.proposals where status = 'approved')::int, 0, 'an answer never approves anything');
 select is((select payload->>'trust' from public.events where task_id = 'dddddddd-0000-4000-8000-0000000000f2' and kind = 'note' order by id desc limit 1), 'owner', 'it is a note marked as the owner''s words (data)');
 select is((select count(*) from information_schema.columns where table_name = 'tasks' and column_name = 'asked_by')::int, 1, 'asked_by is a column the screen can read');
