@@ -248,6 +248,10 @@ function demoRpc(D, fn, a) {
     case "owner_lists_overview": return ok(LISTS_DEMO.overview());
     case "owner_get_template": return LISTS_DEMO.template(a.p_id);
     case "owner_get_list": return LISTS_DEMO.list(a.p_id);
+    case "owner_suggested_closings": return ok(D.tasks.filter((t) => t.level === "personal" && !t.human && !(D.sgGone ??= new Set()).has(t.id) && ["m04", "m06", "m07"].includes(t.id)).map((t, i) => ({ id: t.id, title: t.title, project: (D.projects.find((x) => x.id === t.project_id) ?? {}).name ?? null,
+      by: { m04: "Quill", m06: "Marlow", m07: "Tern" }[t.id], reason: { m04: "You said in chat on Friday that these were booked.", m06: "The payment shows as paid in the account.", m07: "You said the appointment was made." }[t.id], at: at(0, -(i + 1) * 5) })));
+    case "owner_close_suggested": (a.p_ids ?? []).forEach((i) => (D.sgGone ??= new Set()).add(i)); return ok({ closed: a.p_ids ?? [], skipped: 0 });
+    case "owner_decline_suggested": (D.sgGone ??= new Set()).add(a.p_id); return ok({ id: a.p_id });
     case "owner_wake_limits": return ok({ global_daily_cap: 24, group_seconds: 600, starts_limited: false, writes_limited: false });
     case "owner_wake_overview": return ok({ wait_before: 60, wait_between: 600, starts_limited: false, total_cap: 200, total_setting: 24, total_24h: 5, light_starts: 2,
       projects: D.projects.filter((p) => p.state !== "closed").map((p) => ({ id: p.id, name: p.name, state: p.state, private: false, pace_set: null, pace: p.state === "focus" ? "focus" : p.state === "open" ? "light" : "off",
