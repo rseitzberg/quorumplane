@@ -344,7 +344,7 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     description: "Start here. Your lane, the tasks you hold, and up to 5 tasks you can claim.",
     schema: { type: "object", properties: {} }, args: () => ({}) },
   { name: "list_tasks", rpc: "list_tasks",
-    description: "List tasks in your lane (max 20 a call, trimmed fields). Past 20, call again with offset 20, 40, and so on until a page has fewer than 20.",
+    description: "List tasks in your lane (max 20; page with offset).",
     schema: { type: "object", properties: { status: { type: "string" },
       project_id: { type: "string" }, limit: { type: "integer" }, offset: { type: "integer" } } },
     args: (a) => ({ p_status: a.status ?? null, p_project: a.project_id ?? null, p_limit: a.limit ?? 20, p_offset: a.offset ?? 0 }) },
