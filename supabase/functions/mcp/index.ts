@@ -78,6 +78,9 @@ const SECURITY_PING: Record<string, string> = {
   recovery_key_locked: "The emergency sign-in key was locked after wrong tries",
   second_step_required_on: "The second sign-in step is now required",
   second_step_required_off: "The second sign-in step is no longer required",
+  chief_key_made: "The chief of staff key was made or replaced",
+  chief_key_removed: "The chief of staff key was removed",
+  chief_key_misses: "The chief of staff connection was tried with a wrong or missing key",
 };
 async function securityTick(): Promise<Response> {
   let sent = 0;
@@ -310,6 +313,7 @@ const WHY: Record<string, string> = {
   cannot_edit_another_chief_of_staff: "only one chief of staff is allowed to manage itself; only the owner changes another chief",
   only_owner_makes_chief_of_staff: "only the owner can give the chief of staff role to a bot",
   only_one_active_chief_of_staff: "only one chief of staff can be active; pause the current one first (a paused standby is allowed)",
+  chief_key_needed: "this connection is the chief of staff and needs its key in chief_key on every call; if you are not the main bot, stop: use the scouts connection instead, and never ask for the key",
   invalid_role: "role must be worker, reviewer, scout or chief_of_staff",
   status_change_not_allowed_here: "this tool can set inbox, next, waiting, someday or dropped, and not from doing, review or done; those follow the claim and review paths",
   priority_must_be_0_to_3: "priority is a whole number from 0 (none) to 3 (high)",
@@ -860,8 +864,9 @@ async function actingBot(conn: string, asName: unknown): Promise<{ bot: string }
   const m = (r.data as { message?: string })?.message;
   return { why: m === "bot_paused" ? "bot_paused" : m === "sub_bot_not_allowed" ? "sub_bot_not_allowed" : "unknown_sub_bot" };
 }
-const withAs = (schema: Json): Json => {
-  const props = { ...((schema.properties ?? {}) as Json), as: { type: "string", description: "Sub-bot name (optional)" } };
+// chief_key: only on the chief's menu. The key goes only to the database check (chief_key_ok) and is removed from the arguments first.
+const withAs = (schema: Json, chief = false): Json => {
+  const props = { ...((schema.properties ?? {}) as Json), as: { type: "string", description: "Sub-bot name (optional)" }, ...(chief ? { chief_key: { type: "string" } } : {}) };
   return { ...schema, properties: props };
 };
 
@@ -904,17 +909,22 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
         serverInfo: { name: "quorumplane", version: "0.1.0" },
         instructions: START_TEXT + " If your own instructions name a sub-bot you act as, pass its name as `as` in every call." });
     case "ping": return reply(id, {});
-    case "tools/list":
+    case "tools/list": {
+      const listRole = await roleOf(bot), listChief = isChief(listRole);
       return reply(id, { tools: [
-        ...visibleTools(await roleOf(bot)).filter((t) => !ACTIONS_ONLY.has(t.name)).map((t) => ({ name: t.name, description: t.description, inputSchema: withAs(t.schema),
+        ...visibleTools(listRole).filter((t) => !ACTIONS_ONLY.has(t.name)).map((t) => ({ name: t.name, description: t.description, inputSchema: withAs(t.schema, listChief),
           annotations: { readOnlyHint: READ_ONLY.has(t.name), destructiveHint: false } })),
-        ...metaTools.map((t) => ({ name: t.name, description: t.description, inputSchema: withAs(t.schema),
+        ...metaTools.map((t) => ({ name: t.name, description: t.description, inputSchema: withAs(t.schema, listChief),
           annotations: { readOnlyHint: t.readOnly, destructiveHint: false } }))] });
+    }
     case "tools/call": {
       const p = (msg.params ?? {}) as Json;
       let observerCall = false;
       const args = (p.arguments ?? {}) as Json;
       const innerArgs = typeof args.arguments === "object" && args.arguments !== null && !Array.isArray(args.arguments) ? args.arguments as Json : {};
+      // the chief key (if the owner locked the chief) is taken out of the arguments here: nothing below counts, hashes, logs or passes it on
+      const chiefKey = args.chief_key ?? innerArgs.chief_key;
+      delete args.chief_key; delete innerArgs.chief_key;
       const acting = (p.name === "list_actions") ? { bot } : await actingBot(bot, args.as ?? innerArgs.as);
       if ("why" in acting) return refused(id, acting.why);
       const conn = bot;
@@ -924,6 +934,13 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
       // connection or the bot acting as a project bot being an observer limits the call to the read tools above; change_action never
       // works; reads are logged (tool name only) instead of counted as usage.
       const connRole = await roleOf(conn);
+      // A locked chief connection works only with its key (get_rules and list_actions still answer). Another bot of the same Grok account that
+      // opens this connection by mistake is stopped here. A database without the check yet (not migrated) leaves things as they were.
+      if (isChief(connRole) && bot === conn && !(p.name === "list_actions" || p.name === "get_rules" || (p.name === "read_action" && args.action === "get_rules"))) {
+        const ck = await rpc("chief_key_ok", { p_conn: conn, p_key: typeof chiefKey === "string" && chiefKey.length <= 100 ? chiefKey : null });
+        const missing = !ck.ok && /Could not find the function/.test(JSON.stringify(ck.data ?? ""));
+        if (!missing && !(ck.ok && ck.data === true)) return refused(id, "chief_key_needed");
+      }
       if (connRole === "observer" || (bot !== conn && await roleOf(bot) === "observer")) {
         const wanted = p.name === "read_action" || p.name === "change_action" ? String(args.action ?? "") : String(p.name);
         const okTool = p.name === "list_actions" || p.name === "read_action" ? (p.name === "list_actions" || OBSERVER_TOOLS.has(wanted)) : (p.name !== "change_action" && OBSERVER_TOOLS.has(wanted));
