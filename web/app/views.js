@@ -826,7 +826,15 @@ export async function drawTasks(main) {
       const reopen = t.status === "done", row = b.closest(".tk"); b.dataset.busy = "1"; b.classList.toggle("on", !reopen); row?.classList.toggle("done", !reopen);
       inflight++; const r = reopen ? await sb.rpc("owner_update_task", { p_id: id, p_changes: { status: "next" } }) : await sb.rpc("owner_complete_task", { p_id: id }); inflight--;
       if (r.error) { delete b.dataset.busy; b.classList.toggle("on", reopen); row?.classList.toggle("done", reopen); err(r.error); }
-      else { if (!reopen) lastTick = { id, title: t.title }; clearTimeout(settle); settle = setTimeout(() => { if (!inflight) rerender(); }, 450); tickNote(reopen ? "" : `Done: ${t.title}`); }
+      else { if (!reopen) lastTick = { id, title: t.title }; tickNote(reopen ? "" : `Done: ${t.title}`);
+        // Update only this row: no reload. A task with sub-tasks, or a reopen, redraws instead (once the last tick has settled).
+        const nx = row?.nextElementSibling, kidsBelow = nx?.classList.contains("tk") && parseInt(nx.style.marginLeft) > parseInt(row.style.marginLeft);
+        if (reopen || kidsBelow || !row) { clearTimeout(settle); settle = setTimeout(() => { if (!inflight) rerender(); }, 450); }
+        else { t.status = "done"; t.completed_at = new Date().toISOString(); setTimeout(() => { const g = row.closest(".grp"); row.remove(); if (!g) return;
+          const n = g.querySelector(".gh .n"), c = Number(n?.textContent); if (n && Number.isFinite(c) && n.textContent.trim() !== "") n.textContent = c > 1 ? c - 1 : "";
+          const cmp = g.querySelector(".cmp"), k = (cmp ? Number(/\d+/.exec(cmp.textContent)?.[0]) : 0) + 1;
+          if (cmp) { cmp.firstChild.textContent = `Completed · ${k} `; if (cmp.getAttribute("aria-expanded") === "true") { const d = document.createElement("div"); d.innerHTML = row.outerHTML; const r = d.firstElementChild; r.classList.add("done"); r.querySelector(".ck")?.classList.add("on"); r.querySelector(".ck")?.removeAttribute("data-busy"); r.querySelector("small")?.replaceChildren(); cmp.after(r); } }
+          else { const b = document.createElement("button"); b.className = "cmp"; b.dataset.donefold = g.dataset.gkey; b.setAttribute("aria-expanded", "false"); b.innerHTML = `Completed · 1 <span class="chev">▸</span>`; g.appendChild(b); } }, 350); } }
     }
     else if (q("[data-untick]")) { const id = lastTick?.id; lastTick = null; tickNote(""); if (!id) return; clearTimeout(settle); let r = await sb.rpc("owner_undo_complete", { p_id: id }); if (r.error) r = await sb.rpc("owner_update_task", { p_id: id, p_changes: { status: "next" } }); if (r.error) err(r.error); rerender(); }
     else if (q("[data-detail]")) taskDetail(q("[data-detail]").dataset.detail, rerender);
