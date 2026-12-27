@@ -774,6 +774,7 @@ export async function drawTasks(main) {
     sb.from("tasks").select("id,title,status,due,priority,project_id,private,completed_at,needs_human,kind,asked_by,source_task,parent_id,sort_order,assigned_to,created_at" + (withSnz ? ",snoozed_until" : "")).or("level.eq.personal,owner.eq.robert").neq("status", "dropped").limit(600),   // a task with the owner's name on it is the owner's, whatever bot or note put it there
     sb.from("projects").select("id,name,private").order("name"),
     sb.from("tasks").select("project_id").eq("level", "project").or("owner.is.null,owner.neq.robert").not("status", "in", "(done,dropped,someday)").limit(1000)]);
+  const sgIds = new Set((await suggestedClosings()).map((x) => x.id));   // tasks a bot suggested closing
   const botOpen = {}; for (const t of (bt?.data ?? [])) botOpen[t.project_id] = (botOpen[t.project_id] ?? 0) + 1;
   if (tr.error) return missing(tr.error) ? false : (main.innerHTML = `<p class="mut"><b>Could not load your tasks.</b> ${esc(String(tr.error.message ?? "").slice(0, 140))}. Reload the page; if it keeps happening, sign out and sign in again. (Signed in with the wrong login? Use the owner login.)</p>`, true);
   if (pr.error) return false;
@@ -792,7 +793,7 @@ export async function drawTasks(main) {
   // Finished tasks wait behind one quiet line at the end of each list, as in Reminders.
   const doneBlock = (g) => { const d = doneIn(g); if (!d.length) return ""; const o = doneOpen.has(gk(g));
     return `<button class="cmp" data-donefold="${gk(g)}" aria-expanded="${o}">Completed · ${d.length} <span class="chev">${o ? "▾" : "▸"}</span></button>${o ? d.map((t) => row(t, 0)).join("") : ""}`; };
-  const meta = (t) => t.status === "done" ? "" : [fmtDue(t.due), snoozeOn(t) ? `Snoozed until ${esc(snoozeWhen(t.snoozed_until))}` : "", t.assigned_to ? "bot: " + who(t.assigned_to) : "", t.needs_human ? "asked by a bot" : "", t.kind === "owner_todo" && t.asked_by ? "from " + who(t.asked_by) : ""].filter(Boolean).join(" · ");
+  const meta = (t) => t.status === "done" ? "" : [fmtDue(t.due), snoozeOn(t) ? `Snoozed until ${esc(snoozeWhen(t.snoozed_until))}` : "", t.assigned_to ? "bot: " + who(t.assigned_to) : "", t.needs_human ? "asked by a bot" : "", t.kind === "owner_todo" && t.asked_by ? "from " + who(t.asked_by) : ""].filter(Boolean).join(" · ") + (sgIds.has(t.id) ? ' <span class="tag sg-tag">Suggested to close</span>' : "");
   const row = (t, lvl) => `<div class="tk ${t.status === "done" ? "done" : ""} ${selected === t.id ? "sel" : ""}" data-id="${t.id}" data-pid="${t.project_id ?? ""}" style="margin-left:${lvl * 26}px">
     <button class="ck ${t.status === "done" ? "on" : ""}" data-check="${t.id}" aria-label="${t.status === "done" ? "Done, tap to reopen" : "Mark done"}"></button>
     <button class="rt" data-select="${t.id}"><b>${esc(t.title)}</b>${t.private ? lock : ""}<small>${meta(t)}</small></button>
@@ -859,4 +860,35 @@ export async function drawTasks(main) {
     h.addEventListener("pointermove", mv); h.addEventListener("pointerup", up); h.addEventListener("pointercancel", up);
   }));
   return true;
+}
+
+// ---- Suggested to close: tasks a bot thinks are finished (a note starting "Suggest closing:"). Nothing closes until the owner taps.
+export async function suggestedClosings() {
+  const r = await sb.rpc("owner_suggested_closings");
+  return r.error ? [] : (r.data ?? []);   // an older database has no such function: no list, no error
+}
+const sAgo = (iso) => { const m = Math.max(0, Math.round((Date.now() - new Date(iso)) / 6e4)); return m < 90 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
+export function suggestedHtml(list, closed) {
+  const undo = closed?.length ? `<p class="mut" role="status" data-sgdone>Closed ${closed.length} ${closed.length === 1 ? "task" : "tasks"}. <button class="link" data-sgundo="${closed.map((c) => esc(c)).join(",")}">Undo</button></p>` : "";
+  if (!list.length) return undo;
+  return `${undo}<div class="t sugg" data-sugg>
+    <div class="sg-h"><b>Suggested to close</b><span class="n">${list.length}</span></div>
+    <div class="mut">Bots think these are finished. Nothing closes until you tap.</div>
+    ${list.map((x) => `<div class="sg-row"><label class="sg-pick"><input type="checkbox" data-sgpick="${esc(x.id)}"><span><b>${esc(x.title)}</b><small>${[esc(x.project ?? ""), "suggested by " + esc(who(x.by)), sAgo(x.at)].filter(Boolean).join(" · ")}</small><small class="sg-why">${esc(x.reason)}</small></span></label><button class="link" data-sgkeep="${esc(x.id)}">Keep open</button></div>`).join("")}
+    <div class="sg-btns"><button class="yes" data-sgclose disabled>Close selected</button><button data-sgall>Close all ${list.length}</button></div>
+  </div>`;
+}
+export function wireSuggested(root, done) {
+  const box = root.querySelector("[data-sugg]"), picks = () => [...root.querySelectorAll("[data-sgpick]")];
+  root.querySelector("[data-sgundo]")?.addEventListener("click", async (e) => {
+    for (const id of e.currentTarget.dataset.sgundo.split(",")) await sb.rpc("owner_undo_complete", { p_id: id });
+    done(null);
+  });
+  if (!box) return;
+  const sync = () => { const n = picks().filter((c) => c.checked).length, b = root.querySelector("[data-sgclose]"); b.disabled = !n; b.textContent = n ? `Close selected (${n})` : "Close selected"; };
+  box.addEventListener("change", sync);
+  const closeIds = async (ids) => { const r = await sb.rpc("owner_close_suggested", { p_ids: ids }); if (r.error) return void alert(r.error.message); done(r.data?.closed ?? []); };
+  root.querySelector("[data-sgclose]").onclick = () => closeIds(picks().filter((c) => c.checked).map((c) => c.dataset.sgpick));
+  root.querySelector("[data-sgall]").onclick = () => closeIds(picks().map((c) => c.dataset.sgpick));
+  box.querySelectorAll("[data-sgkeep]").forEach((b) => { b.onclick = async () => { const r = await sb.rpc("owner_decline_suggested", { p_id: b.dataset.sgkeep }); if (r.error) return void alert(r.error.message); done(null); }; });
 }
