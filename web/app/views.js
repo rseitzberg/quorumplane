@@ -804,6 +804,9 @@ export async function drawTasks(main) {
       <div class="quick"><input id="qadd" placeholder="New task" maxlength="200" aria-label="New task"><button class="lockb lk" role="switch" data-lockq aria-checked="${quickPrivate}" aria-label="Add as private: no bot can see it" title="Private: no bot can see it"><span class="lk-o">${OPEN}</span><span class="lk-c">${LOCKED}</span></button><button class="yes" data-add>Add</button></div></div>`;
   main.querySelector(".tlist")?.insertAdjacentHTML("beforeend", MANAGE);
   const rerender = () => C.draw();
+  let inflight = 0, settle = 0, lastTick = null;
+  const tickNote = (m) => { let n = document.getElementById("tkundo"); if (!m) return void n?.remove(); if (!n) { n = document.createElement("div"); n.id = "tkundo"; n.setAttribute("role", "status"); n.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:5.5rem;z-index:30;background:var(--ink,#222);color:var(--bg,#fff);padding:.55rem .9rem;border-radius:10px;max-width:90vw;font-size:.9rem;box-shadow:0 2px 10px #0004"; document.body.appendChild(n); n.onclick = (e) => { if (e.target.closest("[data-untick]")) main.onclick(e); }; }
+    n.innerHTML = `${esc(m)} <button data-untick style="margin-left:.6rem;color:inherit;background:none;border:0;text-decoration:underline;font:inherit;cursor:pointer">Undo</button>`; clearTimeout(n._t); n._t = setTimeout(() => n.remove(), 8000); };
   const doMove = async (id, to) => { const r = await sb.rpc("owner_move_task", { p_id: id, p_to: to }); if (r.error) err(r.error); rerender(); };
   // Move a task to a group. Inbox and Private have no project; they differ in the private mark.
   const dropTo = async (t, key) => {
@@ -815,7 +818,16 @@ export async function drawTasks(main) {
   const flat = () => [...main.querySelectorAll(".tk")].map((e) => e.dataset.id);
   main.onclick = async (e) => {
     const q = (s) => e.target.closest(s);
-    if (q("[data-check]")) { const id = q("[data-check]").dataset.check, t = all.find((x) => x.id === id); const r = t.status === "done" ? await sb.rpc("owner_update_task", { p_id: id, p_changes: { status: "next" } }) : await sb.rpc("owner_complete_task", { p_id: id }); if (r.error) err(r.error); else rerender(); }
+    if (q("[data-check]")) {
+      // Tick in place: the circle fills at once, the page stays where it is, and the task slides into Completed a moment later.
+      // Several ticks in a row each save on their own; the list is redrawn once, when the last one has settled.
+      const b = q("[data-check]"), id = b.dataset.check, t = all.find((x) => x.id === id); if (!t || b.dataset.busy) return;
+      const reopen = t.status === "done", row = b.closest(".tk"); b.dataset.busy = "1"; b.classList.toggle("on", !reopen); row?.classList.toggle("done", !reopen);
+      inflight++; const r = reopen ? await sb.rpc("owner_update_task", { p_id: id, p_changes: { status: "next" } }) : await sb.rpc("owner_complete_task", { p_id: id }); inflight--;
+      if (r.error) { delete b.dataset.busy; b.classList.toggle("on", reopen); row?.classList.toggle("done", reopen); err(r.error); }
+      else { if (!reopen) lastTick = { id, title: t.title }; clearTimeout(settle); settle = setTimeout(() => { if (!inflight) rerender(); }, 450); tickNote(reopen ? "" : `Done: ${t.title}`); }
+    }
+    else if (q("[data-untick]")) { const id = lastTick?.id; lastTick = null; tickNote(""); if (!id) return; clearTimeout(settle); let r = await sb.rpc("owner_undo_complete", { p_id: id }); if (r.error) r = await sb.rpc("owner_update_task", { p_id: id, p_changes: { status: "next" } }); if (r.error) err(r.error); rerender(); }
     else if (q("[data-detail]")) taskDetail(q("[data-detail]").dataset.detail, rerender);
     else if (q("[data-select]")) { selected = selected === q("[data-select]").dataset.select ? null : q("[data-select]").dataset.select; rerender(); }
     else if (q("[data-fold]")) { const k = q("[data-fold]").dataset.fold; collapsed.has(k) ? collapsed.delete(k) : collapsed.add(k); setPref("tcol", JSON.stringify([...collapsed])); rerender(); }
