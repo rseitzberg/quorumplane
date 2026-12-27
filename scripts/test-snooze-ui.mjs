@@ -145,7 +145,8 @@ await page.waitForTimeout(600);
 await page.locator("[data-snooze]").click(); await page.waitForTimeout(500);
 check("the picker says an idea comes back to the Inbox", /comes back to your Inbox/.test(await page.locator(".sheet").last().innerText()));
 await shot(page, "snooze-9-idea-picker");
-await page.locator('.sheet [data-sz]', { hasText: "Monday morning" }).click(); await page.waitForTimeout(1200);
+// on a Sunday "Monday morning" is the same as "Tomorrow morning" and is not offered
+await page.locator('.sheet [data-sz]', { hasText: new Date().getDay() === 0 ? "Tomorrow morning" : "Monday morning" }).click(); await page.waitForTimeout(1200);
 await rest(`tasks?id=eq.${idea.id}`, "PATCH", { snoozed_until: new Date(Date.now() - 60e3).toISOString() });
 const due = await (await fetch(`${API}/rest/v1/rpc/snooze_due`, { method: "POST", headers: sk, body: JSON.stringify({ p_limit: 10 }) })).json();
 const got = due.find((d) => d.id === idea.id);
