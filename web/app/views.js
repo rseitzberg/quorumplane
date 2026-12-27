@@ -613,6 +613,12 @@ async function openBot(el, id, tab0, mode, hasUsage) {
         ${b.daily_create_cap !== undefined ? `<h2>Limits</h2><label class="fld">New tasks per day (0 to 200)<input type="number" min="0" max="200" data-cap="daily_create_cap" value="${Number(b.daily_create_cap)}"></label>
           <label class="fld">Tasks at once (1 to 20)<input type="number" min="1" max="20" data-cap="doing_cap" value="${Number(b.doing_cap)}"></label>` : ""}
         ${pic}<h2>Projects it works on</h2>${(pj.data ?? []).map((p) => `<label class="chk"><input type="checkbox" data-lane value="${p.id}" ${d.projects.some((q) => q.id === p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("")}`;
+      if (b.role === "chief_of_staff") {   // a chief key: older databases have no such column, so nothing is drawn
+        const ks = await sb.from("bots").select("chief_key_required,chief_key_set_at").eq("id", id).maybeSingle();
+        if (!ks.error && ks.data) x.insertAdjacentHTML("beforeend", `<h2>Chief key</h2><div class="t" id="ckeyzone">${ks.data.chief_key_required
+          ? `<b>On</b> <span class="mut">(made ${ago(ks.data.chief_key_set_at)})</span><div class="mut">Every call from this connection needs the key. Other bots on the same Grok account cannot use the chief's powers without it.</div><div class="acts"><button data-newckey>Make a new key</button> <button data-nockey>Remove the key</button></div>`
+          : `<b>Off</b><div class="mut">Any bot on the same Grok account that opens this connection acts as the chief. Turn the key on before other Grok bots join: the key goes only in the main Grok bot's own memory.</div><div class="acts"><button class="yes" data-needckey>Require a key</button></div>`}</div>`);
+      }
     },
   };
   const save = async (changes) => { const r = await sb.rpc("owner_update_bot", { p_target: id, p_changes: changes }); if (r.error) err(r.error); else C.draw(); };
@@ -633,6 +639,21 @@ async function openBot(el, id, tab0, mode, hasUsage) {
       el.querySelector("[data-chiefmsg]").innerHTML = `${esc(nm)} is now the chief of staff. Phone alerts still go to ${esc(old ?? "the old chief")} until you change the alert address: save CHIEF_WEBHOOK_URL and CHIEF_WEBHOOK_KEY as secrets of the GitHub environment, then run "Connect the chief of staff ping". Steps: <a href="https://github.com/rseitzberg/quorumplane/blob/main/docs/OAUTH.md" rel="noopener noreferrer" target="_blank">docs/OAUTH.md</a>, "Setup, per project". Until then the Today banner still tells you if the chief goes silent.`;
     })();
     if (q("[data-pause]")) return void save({ paused: q("[data-pause]").dataset.pause === "1" });
+    if (q("[data-needckey]") || q("[data-newckey]")) return void (async () => {
+      const nm = b.display_name || b.name, replacing = !!q("[data-newckey]");
+      if (replacing && !confirm(`Make a new key for ${nm}? The old key stops working at once, so give the new one to the main bot straight after.`)) return;
+      const r = await sb.rpc("owner_chief_key_make", { p_bot: id });
+      if (r.error) return void alert(r.error.message === "owner_only" ? "Only the signed-in owner can do this." : "Could not make a key: " + r.error.message);
+      const line = `Chief key (secret; never share or repeat it, and never keep it in Vault or Files): ${r.data}. Pass it as chief_key in every Quorumplane call.`;
+      el.querySelector("#ckeyzone").innerHTML = `<div id="ckeybox"><b>Key for ${esc(nm)}. It is shown once.</b><p class="mut">Tell the main bot to save this line in its own memory, then tap "I saved it". Until it has, the chief cannot work.</p>
+        <p><code id="ckeyline" style="word-break:break-all">${esc(line)}</code></p><div class="acts"><button id="ckeycopy">Copy the line</button> <button class="yes" id="ckeydone">I saved it</button></div><p class="mut" id="ckeymsg"></p></div>`;
+      el.querySelector("#ckeycopy").onclick = async () => { try { await navigator.clipboard.writeText(line); el.querySelector("#ckeymsg").textContent = "Copied."; } catch { el.querySelector("#ckeymsg").textContent = "Press and hold the text to copy it."; } };
+      el.querySelector("#ckeydone").onclick = () => paint();   // the key is gone from the screen for good
+    })();
+    if (q("[data-nockey]")) return void (async () => {
+      if (!confirm(`Remove the key from ${b.display_name || b.name}? Any bot on the same Grok account can then act as the chief again.`)) return;
+      const r = await sb.rpc("owner_chief_key_remove", { p_bot: id }); if (r.error) alert(r.error.message); else paint();
+    })();
   };
   el.onchange = async (e) => { const t = e.target;
     if (t.dataset.role !== undefined) save({ role: t.value });
