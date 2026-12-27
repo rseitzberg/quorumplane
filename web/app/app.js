@@ -138,14 +138,18 @@ async function attention() {
   const nextU = { today: !!(uq + limReached + blocked + od + hi), approvals: !!(uq + limReached + blocked), bots: !!blocked, settings: !!limReached };
   if (JSON.stringify([next, nextU]) !== JSON.stringify([ATTN, ATTN_U])) { ATTN = next; ATTN_U = nextU; nav(); }
 }
-let drawSeq = 0;
+let drawSeq = 0, drawKey = "";
 async function draw() {
+  // A redraw of the same screen (a tick, a save, a refresh) keeps the page where it was; opening another screen starts at the top.
+  const key = view + "|" + location.hash, keep = key === drawKey ? scrollY : 0; drawKey = key;
+  const h0 = keep ? $("main").offsetHeight : 0;
   // A screen that is slow to load must never paint over the one opened after it: each draw gets a fresh page area, and an
   // earlier draw that finishes late writes into the one that was taken out.
-  const my = ++drawSeq, oldMain = $("main"), freshMain = oldMain.cloneNode(false); oldMain.replaceWith(freshMain);
+  const my = ++drawSeq, oldMain = $("main"), freshMain = oldMain.cloneNode(false); if (h0) freshMain.style.minHeight = h0 + "px"; oldMain.replaceWith(freshMain);
   document.querySelectorAll(".sheet[data-route]").forEach((sh) => { const d = sh.previousElementSibling; if (d?.classList.contains("dim")) d.remove(); sh.remove(); });
   await drawView();
   if (my !== drawSeq) return;
+  if (keep) { freshMain.style.minHeight = ""; if (scrollY !== keep) scrollTo(0, keep); }
   if (!DEMO && (await isOwner())) refreshBadge();
   if (sub[view] === "manage" && ["bots", "tasks"].includes(view)) $("main").insertAdjacentHTML("afterbegin", V.subSwitch(view, "manage"));
   if (DEMO && view !== "settings") $("main").querySelectorAll("button:not([data-actmore],[data-how],[data-full],[data-openev],[data-back],[data-tab],[data-bot],[data-task],.rowb,.kcard,[data-info],[data-go],[data-brief],[data-open],[data-sub],[data-wake],[data-pv],[data-urange],[data-usort],[data-fold],[data-qfold],[data-donefold],[data-inboxmore],[data-select],[data-detail],[data-goto],[data-connect],.gh,.rt,.pcard,.prow,[data-lgo],[data-lhidden],[data-lt],[data-lon],[data-lq],[data-lcopy]),input,select,textarea").forEach((el) => { el.disabled = true; });
