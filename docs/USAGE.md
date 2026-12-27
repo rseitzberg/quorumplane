@@ -42,3 +42,5 @@ Checked every 5 minutes by `usage_tick` (a database job calls `/usage-tick`).
 and starts (wakes sent), then each bot's busiest day and a suggested daily limit (busiest day x 1.5, rounded up) and the busiest day for all
 bots together. Run it against your own project with `psql "$DATABASE_URL" -v since=2026-12-25 -f scripts/usage-report.sql`, or paste it into the
 Supabase SQL editor after replacing `:'since'` with a quoted date. It prints counts and bot names only. Days are UTC days.
+
+Per-tool counts: the observer overview (read_action observer_overview) has tool_counts, the tools each bot called per day for the last three days (top 12, names and counts only, kept 30 days). Use it to see what a busy bot is doing before choosing a limit.
