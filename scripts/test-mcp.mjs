@@ -218,6 +218,17 @@ sql("delete from public.join_requests where project_name like 'E2E join%'");
   check(gr.general?.text?.includes("owner") && gr.role?.role === "worker" && String(gr.rules_version) === String(b1.rules_version), "2.17 get_rules returns the general and role rules at that version");
   check(JSON.parse((await call(one, "read_action", { action: "get_rules", arguments: {} })).text).data.general.version >= 1, "2.17 and works through read_action for a caller with an old tool list");
   check(gr.notice.includes("instructions"), "2.17 the answer says these rules are instructions, unlike task text");
+  // rule guides: short how-to rules read by name before an action; the owner files them, chief guides are the chief's
+  check(!("guides" in gr), "2.17b with no guides filed, get_rules answers as before (no guides key)");
+  sql(`select public._rule_put('guide:asking', E'Guide "asking" (version 1). Read before you ask the owner anything.\\n\\nE2E guide text.', 'owner', 'e2e'); select public._rule_put('guide:chief-inbox', E'Guide "chief-inbox" (version 1). Read before you sort the inbox.\\n\\nE2E chief guide.', 'owner', 'e2e')`);
+  const gr2 = JSON.parse((await call(one, "get_rules", {})).text).data;
+  check(gr2.guides?.length === 1 && gr2.guides[0].name === "asking" && gr2.guides[0].read_before.startsWith("Read before you ask") && gr2.general?.text === gr.general?.text, "2.17b get_rules still returns the core, plus a guides list with a line on when to read each");
+  check(JSON.parse((await call(one, "get_rules", { guide: "asking" })).text).data.guide?.text?.includes("E2E guide text."), "2.17b a bot reads a guide by name");
+  check((await call(one, "get_rules", { guide: "chief-inbox" })).text.includes("guide_not_found"), "2.17b a worker cannot read a chief guide");
+  check(JSON.parse((await call(cos, "get_rules", { guide: "chief-inbox" })).text).data.guide?.text?.includes("E2E chief guide."), "2.17b the chief of staff can");
+  check((await call(one, "get_rules", { guide: "Bad Name" })).text.includes("guide_not_found"), "2.17b a bad guide name is refused in plain words");
+  check((await call(one, "write_memory", { scope: "system", key: "e2e-sys", content: "x", if_version: 0 })).text.includes('get_rules with guide "knowledge"'), "2.17b a refusal names the guide to read");
+  check(String(JSON.parse((await call(one, "my_brief", {})).text).data.rules_version) !== String(b1.rules_version), "2.17b filing a guide changes rules_version, so bots reread the list");
   const pr = JSON.parse((await call(one, "change_action", { action: "propose_rule", arguments: { key: "role:worker", body: "e2e proposed worker text", reason: "e2e reason" } })).text).data;
   check(pr.status === "pending", "2.17 a bot can only propose a rule change (through change_action)");
   check(JSON.parse((await call(one, "get_rules", {})).text).data.role.text !== "e2e proposed worker text", "2.17 the rules are unchanged until the owner approves");
