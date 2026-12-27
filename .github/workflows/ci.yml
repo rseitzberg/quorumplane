@@ -75,6 +75,7 @@ jobs:
           node scripts/check-rules-seed.mjs
           node scripts/check-architecture.mjs
           node scripts/check-migrations.mjs
+          node scripts/check-demo-guards.mjs
           node scripts/test-markdown.mjs
           node scripts/test-feed-views.mjs
 

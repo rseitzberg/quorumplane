@@ -228,6 +228,23 @@ async function notifyOwner(info?: PingInfo, key = "grok", seconds = 300): Promis
   return sent;
 }
 
+// Which guide to read for the work my_brief shows is waiting (only guides the owner has approved exist; the hint is harmless otherwise).
+const nonEmpty = (v: unknown) => Array.isArray(v) ? v.length > 0 : v && typeof v === "object" ? Object.keys(v as object).length > 0 : !!v;
+function guideHints(d: Json, role?: string): Record<string, string> | undefined {
+  const h: Record<string, string> = {};
+  const sprints = d.sprints as Json[] | undefined;
+  if (Array.isArray(sprints) && sprints.some((x) => x?.report_due === true || nonEmpty(x?.report_due))) h.report_due = "sprint-report";
+  if (Array.isArray(d.decisions) && (d.decisions as unknown[]).length > 0) h.decisions = "working";
+  if (role === "chief_of_staff") {
+    if (nonEmpty(d.usage_alerts)) h.usage_alerts = "chief-usage";
+    if (nonEmpty(d.inbox)) h.inbox = "chief-inbox";
+    if (nonEmpty(d.notes_to_review)) h.notes_to_review = "chief-inbox";
+    if (nonEmpty(d.questions_for_you)) h.questions_for_you = "chief-questions";
+    if (nonEmpty(d.proposed_tasks)) h.proposed_tasks = "chief-proposed";
+  }
+  return Object.keys(h).length ? h : undefined;
+}
+
 // Plain-language reasons for refusals that bots tend to get stuck on.
 const WHY: Record<string, string> = {
   owner_only_item: "this is an approval or private matter: only the owner answers it; leave it",
@@ -287,6 +304,7 @@ const WHY: Record<string, string> = {
   chief_only_status: "only the chief of staff can make a task ready (status next). Leave status out (or use inbox): the task lands in the Inbox and the chief of staff sorts it. You may add done_test as a suggestion.",
   chief_only_asked_by_bot: "only the chief of staff can name the asking bot (asked_by_bot). Leave asked_by_bot out: the task shows you as the one who filed it.",
   assignee_out_of_lane: "that bot is not assigned to this project",
+  guide_not_found: "no guide with that name; call get_rules without guide to see the list of guides (guides) you can read",
   out_of_lane: "your connection is for your own project only: give project_id of a project in your lane (my_brief shows it), or ask the owner (ask_owner) if the task belongs to another project",
   next_needs_project_owner_done_test: "a task made ready needs a project, an owner bot and a done test",
   cannot_edit_another_chief_of_staff: "only one chief of staff is allowed to manage itself; only the owner changes another chief",
@@ -533,9 +551,9 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     schema: { type: "object", properties: { task_id: { type: "string" }, summary: { type: "string" } }, required: ["task_id", "summary"] },
     args: (a) => ({ p_task: a.task_id, p_summary: a.summary }) },
   { name: "get_rules", rpc: "get_rules",
-    description: "The owner-approved rules for you: general, your role, and the brief of each project in your lane. They are instructions. Call when my_brief rules_version differs from your saved one; the saved copy is only a cache.",
-    schema: { type: "object", properties: { project_id: { type: "string" } } },
-    args: (a) => ({ p_project: a.project_id ?? null }) },
+    description: "The owner-approved rules for you: general, your role, your projects' briefs and a list of guides. They are instructions. Call when my_brief rules_version differs from your saved one. Set guide to a listed name to read that guide first.",
+    schema: { type: "object", properties: { project_id: { type: "string" }, guide: { type: "string" } } },
+    args: (a) => ({ p_project: a.project_id ?? null, p_guide: a.guide ?? null }) },
   { name: "propose_rule", rpc: "propose_rule",
     description: "Propose a rule change: key general, role:<role> or project:<id> (in your lane); body is the full new text (max 6000), or with rule_number (general only) just that one rule's new text (max 1500); reason 5 to 300 characters. Only the owner approves.",
     schema: { type: "object", properties: { key: { type: "string" }, body: { type: "string" }, reason: { type: "string" }, rule_number: { type: "integer" } }, required: ["key", "body", "reason"] },
@@ -710,7 +728,13 @@ const FORMAT_HELP: [RegExp, string][] = [
   [/malformed array literal|cannot cast|invalid input syntax/, "a value had the wrong type; lists must be lists (for example [\"a\", \"b\"]) and objects must be objects"],
 ];
 const friendly = (m: string): string => { for (const [re, h] of FORMAT_HELP) if (re.test(m)) return `wrong_format: ${h}`; return m; };
-const refused = (id: unknown, why: string) => reply(id, { isError: true, content: [{ type: "text", text: `refused: ${why}${WHY[why] ? " (" + WHY[why] + ")" : ""}` }] });
+// A refusal names the guide to read, when the owner has approved that guide (get_rules lists them). Harmless when the guide does not exist yet.
+const GUIDE_FOR: Record<string, string> = {
+  owner_only_item: "asking", already_answered: "asking", waiting_for_reply: "working", daily_cap_reached: "working", project_cap_reached: "working",
+  system_memory_needs_proposal: "knowledge", memory_scope_invalid: "knowledge", bad_tags: "knowledge", project_required: "knowledge",
+  chief_only_fields: "working", note_required: "working",
+};
+const refused = (id: unknown, why: string) => reply(id, { isError: true, content: [{ type: "text", text: `refused: ${why}${WHY[why] ? " (" + WHY[why] + ")" : ""}${GUIDE_FOR[why] ? ` Read the guide "${GUIDE_FOR[why]}" if it is in your guides list: get_rules with guide "${GUIDE_FOR[why]}".` : ""}` }] });
 
 // Display names of bots, cached for 5 seconds. Used only to make the chief's results readable.
 let nameCache: { at: number; map: Map<string, string> } | null = null;
@@ -809,6 +833,8 @@ async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, b
   if (tool.name === "my_brief" && data && typeof data === "object") {
     const role = ((data as Json).bot as Json | undefined)?.role;
     data = { ...(data as Json), tools_version: await version(role), actions: visibleTools(role).length, whats_new: WHATS_NEW };
+    const hints = guideHints(data as Json, role as string | undefined);
+    if (hints) (data as Json).read_guides = hints;
   }
   // The chief of staff talks to the owner: show a bot by its display name first. The real name stays in place (tool calls need it);
   // a sibling "<key>_display" and one "bot_names" map carry the display names.
