@@ -117,7 +117,7 @@ async function startOther(el, platform, name, lane) {
   const inv = await sb.rpc("owner_bot_invite", { p_name: name, p_platform: platform, p_projects: lane });
   if (inv.error) return why(inv.error);
   const who = inv.data.name, message = joinMessage(who, inv.data.code, texts.short ?? "");
-  const sub = `${PLATFORMS.find(([v]) => v === platform)[1]} · works for 24 hours`;
+  const sub = `${PLATFORMS.find(([v]) => v === platform)[1]} · the joining code lasts 24 hours`;
   let first = connectStepOf(platform, info), sent = false, botId = null, state = "waiting", request = null;
   const wakeStep = () => {
     if (platform !== "grok") return { title: "Set its check-in times", state: botId ? "now" : "", html: `<p class="mut">Quorumplane cannot wake ${APP_NAME[platform]}. Set an hourly task inside it instead.</p>${copyBtn("Copy the task text", "task", !!botId)}` };

@@ -439,7 +439,10 @@ function closeTop() {
 }
 async function openConnect() {
   closeSheet();
-  await AB.openAddBot();
+  const probe = DEMO ? {} : await sb.rpc("owner_connected_platforms");   // the website goes live before the database release does
+  if (probe.error?.code !== "PGRST202") return void AB.openAddBot();
+  document.body.insertAdjacentHTML("beforeend", `<div class="dim"></div><div class="sheet tall short" role="dialog" aria-modal="true"><div class="grab"></div><div class="in"><div class="phead"><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>${await connectCard() || '<p class="mut">To connect a bot, add the Quorumplane connector in its app and approve it under Approvals.</p>'}</div></div>`);
+  wireConnect();
 }
 function openSheet(key) {
   const d = INFO[key]; if (!d) return; closeSheet();
