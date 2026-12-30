@@ -28,7 +28,7 @@ Every write appends to `events`, which cannot be edited. Tasks with history cann
 | Work | `projects`, `project_sections`, `sprints`, `sprint_reports`, `tasks`, `events`, `proposals` | Projects and their sections, sprints and bots' end-of-sprint reports, every task (personal and project, repeating tasks, subtasks), the append-only log, and changes waiting for the owner |
 | Bots | `bots`, `join_requests`, `bot_plans` | One row per bot or connection (project bots sit under their connection), projects asking to join, and each bot's one-line plan for today |
 | Usage and alerts | `bot_usage_hourly`, `bot_usage_daily`, `bot_tool_daily`, `bot_usage_live`, `bot_usage_sigs`, `bot_usage_sorts`, `bot_usage_episodes` | What each bot did, its normal level, repeated-call detection, real task sorting counted as progress, and alert episodes with the owner's answer |
-| Waking | `bot_wake`, `wake_log` | The wake setting per project bot (the address and token themselves live only in Supabase Vault) and one row per wake sent |
+| Waking | `bot_wake`, `wake_log`, `bot_schedules` | The wake setting per project bot (the address and token themselves live only in Supabase Vault), one row per wake sent, and each bot's check times and scheduled jobs |
 | Knowledge and memory | `entries`, `memory_notes`, `memory_proposals` | Structured records with a trust level, notes in three scopes (bot, project, system), and project-note changes waiting for the chief of staff |
 | Rules | `rule_history`, `rule_proposals` | Versions of the owner-approved rulebook bots fetch each session, and changes bots proposed |
 | Briefs | `daily_briefs`, `standup_windows` | The chief of staff's daily brief and the span each standup covers |
@@ -92,6 +92,18 @@ light bot slows to one a day after two wakes in which it wrote nothing; with it 
 waiting work, or a parked or closed project is never woken, and a project set to Off is never started whatever the switch says. The day is a rolling 24 hours, not midnight to midnight. Why a project has or has not woken is one plain
 state (`_wake_state`): on the bot's Wake box in the app and in `observer_overview` (`wakes`, with the last 30 wakes and how each went). Details and the passed test: [WAKE_TEST.md](WAKE_TEST.md).
 
+## Bot schedules
+
+Schedules live in Quorumplane, so they are the same for a bot on any platform (table `bot_schedules`). **Check times**
+(one set per bot) hold a queued start until the next of those times; without them a bot is started whenever work waits.
+Urgent tasks (priority 3, or due today or overdue), anything the owner just did (assigned, answered, commented) and a
+scheduled job whose time has come do not wait. **Scheduled jobs** put a task on the bot's list at each time
+(`schedules_tick`, run by the one-minute `/wake-tick`), one open copy per job; a time missed by more than 12 hours is
+skipped, and a paused bot or project gets none. Every limit on starts still applies. The owner sets schedules on the bot's
+page (`owner_save_schedule`, `owner_remove_schedule`, `owner_schedules`); the chief of staff does it for them with the
+actions `set_schedule` and `list_schedules`. A bot sees its own under `schedule` in `my_brief`. A bot Quorumplane cannot
+start (it runs on its own routine) still gets its jobs as tasks, and is told its check times.
+
 ## Owner screens
 
 Today (what needs you, the daily standup, bots needing attention), Projects, Team (profile tabs including the bot's scratch pad
@@ -113,6 +125,7 @@ Owner-only lists made from reusable templates (stores, packing, any checklist). 
 - **Next release (start waits, migration 20261226080000):** two waits for all projects, set in Settings: wait before starting (`wake_delay_seconds`, default 60, 0 to 3600) and wait between starts (`wake_gap_seconds`, default 600, 0 to 14400). A bot is due when both have passed; work arriving during the second wait stays queued. Replaces the single 10 minute grouping window. A third start in a row that does nothing puts one "Stuck" item on the owner's list. Settings no longer shows the last-24-hours box (a bot's Usage tab has the counts). The wake setup copies one chat message that makes Claude create the scheduled task, with the bot's name first.
 - **Next release (one project setting, migration 20261226060000):** the project's state and wake pace become one setting, Pause, Light or Focus (design doc decision-log row: "One setting per project, Pause / Light / Focus; Close is separate; no Focus limit; new projects start on Focus").
 - **Next release (the chief of staff adds a project, migration 20261230000000):** the chief's action `create_project` (name, optional goal; listed by `list_actions`, run with `change_action`) calls `chief_create_project`: chief only, never private, never a name about recovery, no name another project has, at most 10 in 24 hours, logged as `project_created`. No bot joins by it: a Claude project still asks to join.
+- **Next release (bot schedules, migration 20261230100000):** check times and scheduled jobs per bot, kept in Quorumplane (see Bot schedules above). Tests: pgTAP 093, `scripts/test-flow.mjs`.
 - **Next release (simpler waking and limits):** one setting per project (Pause, Light, Focus) on the project page, replacing the separate state and pace; two switches (starts, writes), both off after the release, with the numbers under Advanced; fixed ceilings in `_ceiling`; counts per bot over 24 hours (`owner_limits_overview`, `limits_overview` for the chief, `observer_overview` `limits`); alerts at about 80% and at 100% (table `limit_alerts`, shown on Today and sent as a ping of kind `limit` through the chief); the chief's tools `set_bot_limits`, `set_project_pace`, `set_limit_switch` and `limits_overview`. Migration 20261225000000.
 - **v0.9.1:** lists made from reusable templates (`list_templates`, `list_template_items`, `lists`, `list_items`; docs/LISTS.md), Knowledge templates (kind `template`, system notes `template-<type>`) and rule 17 telling bots to use them, drag and drop in the template editor, refusal tool and code for the observer, and several app fixes.
 - **Next release:** `owner_wake_status` also says why a queued wake is held (`held`: the bot's own limit, the all-projects limit, or empty wakes) and the bot page shows it in plain words; new tests cover several project bots waking at once (pgTAP 053) and lists as bots use them (`scripts/test-lists-bots.mjs`, in CI).
