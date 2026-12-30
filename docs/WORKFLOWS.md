@@ -4,7 +4,7 @@ All names here are fictional examples.
 
 ## Roles
 A bot has one role: **worker**, **reviewer**, **scout** or **chief of staff**. The chief of staff is a *role*, not a product: the owner can
-give it to any bot on any platform in one step (Bots screen, "Make chief of staff"). The old chief becomes a worker at once.
+give it to any bot on any platform in one step (Team page, "Make chief of staff"). The old chief becomes a worker at once.
 Phone alerts go to whatever webhook is saved as `CHIEF_WEBHOOK_URL` and `CHIEF_WEBHOOK_KEY` (the older `GROK_WEBHOOK_*` names still work);
 after switching the chief, save the new bot's webhook and run the "Connect the chief of staff ping" workflow. See [OAUTH.md](OAUTH.md).
 The chief sees everything except what the owner marks private; recovery items are never visible to any bot.

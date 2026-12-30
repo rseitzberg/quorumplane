@@ -146,10 +146,10 @@ main .brief{display:block;width:100%;text-align:left;font-weight:400;cursor:poin
 .brief .bt{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;margin:.2rem 0;white-space:pre-wrap}
 .brief.open .bt{display:block}
 .brief .more2{color:var(--go);font-size:.85rem;font-weight:600}
-.row2{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.55rem .7rem;margin:.4rem 0}
-.row2 .rt{flex:1;min-width:0}
-main .row2 .rt{border:0;background:none;padding:0;min-height:44px;text-align:left;font-weight:400;cursor:pointer;display:block}
-.row2 .rt b{display:block;font-size:.95rem}.row2 .rt small{display:block;color:var(--mute);font-size:.8rem}
+.row2,.wrow2{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.55rem .7rem;margin:.4rem 0}
+.row2 .rt,.wrow2 .rt{flex:1;min-width:0}
+main .row2 .rt,main .wrow2 .rt{border:0;background:none;padding:0;min-height:44px;text-align:left;font-weight:400;cursor:pointer;display:block}
+.row2 .rt b,.wrow2 .rt b{display:block;font-size:.95rem}.row2 .rt small,.wrow2 .rt small{display:block;color:var(--mute);font-size:.8rem}
 .info{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--go);font:italic 700 1rem Georgia,serif;cursor:pointer;flex:none}
 .acts{display:flex;gap:.5rem;flex-basis:100%;justify-content:flex-end}
 .acts button,.sheet button.x{min-height:40px}
@@ -263,7 +263,7 @@ button.info::after{content:"";position:absolute;inset:-9px}
 .nh{margin:.8rem 0 .3rem;font-size:.85rem}.note{border-left:3px solid var(--line);padding:.1rem 0 .1rem .6rem;margin:.4rem 0}.rvbox{border:1px solid var(--line);border-radius:var(--r);padding:.2rem .8rem .6rem;margin:.2rem 0 1rem}
 @media(min-width:900px){.sheet{padding-top:env(safe-area-inset-top)}}
 @media(min-width:761px){.side{padding-top:calc(20px + env(safe-area-inset-top))}main{padding-top:calc(36px + env(safe-area-inset-top))}}
-.pre,.row2 .rt b,.row2 .rt small{overflow-wrap:anywhere}
+.pre,.row2 .rt b,.wrow2 .rt b,.row2 .rt small,.wrow2 .rt small{overflow-wrap:anywhere}
 html,body{max-width:100%;overflow-x:clip}
 @media(pointer:coarse){input,select,textarea{font-size:max(16px,1em)}}
 .rl{margin:.2rem 0;padding-left:1.2rem}.rk{margin:.35rem 0;overflow-wrap:anywhere}.rk .rk{margin-left:.2rem}
@@ -375,3 +375,55 @@ main .hd.m{--c:var(--mine);--pillink:var(--mineink)}
 .md a{color:inherit;text-decoration:underline}.md .md-img{color:var(--mute);font-style:italic}
 button.ev.rowb{display:block;width:100%;text-align:left}
 .md h2,.md h3,.md h4,.md h5,.md h6{text-transform:none;letter-spacing:0;color:inherit}
+main details.waiting>summary{list-style:none}main details.waiting>summary::-webkit-details-marker{display:none}
+main details.waiting h3{font-size:.95rem;margin:.9rem 0 .3rem;color:var(--mute)}main details.waiting .wrow small{color:var(--mute)}
+
+/* Activity feed (feed.js): one card per post, like a social post, in the same look as every other card */
+.fp{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.7rem .8rem;margin:.5rem 0;display:grid;grid-template-columns:40px minmax(0,1fr);gap:.2rem .65rem}
+.fp>div{min-width:0}
+.av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#fff;font-size:1rem;flex:none}
+.fh{display:flex;align-items:baseline;gap:.35rem;flex-wrap:wrap}.fh b{font-size:.98rem}.fh .h{color:var(--mute);font-size:.85rem}
+.fb{margin:.15rem 0 0;font-size:.97rem;line-height:1.4;overflow-wrap:anywhere}.fb .more,.more.link{color:var(--go);background:none;border:0;padding:0;font:inherit;cursor:pointer}
+.tag{display:inline-block;margin:.35rem 0 0;font-size:.75rem;font-weight:600;border-radius:99px;padding:.05rem .55rem;border:1px solid var(--line);color:var(--mute)}.tag.need{color:var(--alert);border-color:var(--alert)}
+.tagbtn{min-height:32px;border:1px solid var(--line);background:none;color:var(--go);border-radius:99px;padding:0 .7rem;font:inherit;font-size:.82rem;cursor:pointer;margin-left:.3rem}
+.th{grid-column:1/-1;min-width:0;margin-top:.5rem;border-top:1px solid var(--line);padding-top:.5rem;display:grid;gap:.5rem}
+.cm{display:grid;grid-template-columns:28px minmax(0,1fr);gap:.5rem}.cm .av{width:28px;height:28px;font-size:.75rem}.cm p{margin:0;font-size:.92rem;overflow-wrap:anywhere}.cm small{color:var(--mute);display:block;margin-top:.1rem}
+.rep{grid-column:1/-1;min-width:0;display:flex;gap:.4rem;margin-top:.5rem}.rep input{flex:1;min-width:0;min-height:40px;border:1px solid var(--line);border-radius:99px;background:var(--paper);color:var(--ink);padding:0 .9rem;font:inherit}.rep button{min-height:40px;border-radius:99px;border:0;background:var(--go);color:var(--goink);padding:0 .9rem;font:inherit;font-weight:600}
+.rt{display:flex;align-items:center;gap:.5rem;width:100%;text-align:left;border:1px dashed var(--line);background:none;border-radius:var(--r);padding:.55rem .8rem;margin:.5rem 0;color:var(--mute);font:inherit;font-size:.88rem;min-height:44px;cursor:pointer}
+.rb{margin:-.2rem 0 .5rem;padding:.2rem .8rem;border-left:3px solid var(--line)}.rl2{padding:.25rem 0;font-size:.9rem}.rl2 small{display:block;color:var(--mute)}
+.fseg{display:flex;gap:.3rem;margin:.3rem 0}.fseg button{min-height:40px;flex:1;border:1px solid var(--line);background:none;color:var(--ink);border-radius:99px;font:inherit;font-size:.9rem;cursor:pointer}.fseg .on{background:var(--chip);font-weight:600}
+.fp .ol{margin:.25rem 0 0}
+
+.fs{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;margin-top:.4rem}.fs .tag,.fs .tagbtn{margin:0}
+.fseg .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--alert);margin-left:.3rem;vertical-align:middle}.fseg svg{vertical-align:-2px}.nr{margin:.5rem 0 -.2rem .2rem}
+.fseg button{white-space:nowrap;padding:0 .4rem;display:inline-flex;align-items:center;justify-content:center;gap:.3rem;font-size:.85rem}.fseg .dot{margin-left:0}
+.clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.fp[data-post]{cursor:pointer}.fp .clamp+.more{display:block;margin-top:.15rem}.pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.fp .clamp+.more{min-height:0;padding:0;margin:.1rem 0 .2rem;line-height:1.3}
+.av svg{display:block}.avpick{display:flex;flex-wrap:wrap;gap:.5rem;margin:.4rem 0}.avo{border:2px solid transparent;background:none;border-radius:99px;padding:2px;cursor:pointer;min-width:44px;min-height:44px;font:inherit;color:var(--ink)}.avo .av{width:40px;height:40px}.avo.on{border-color:var(--go)}.avo.auto{border-radius:var(--r);padding:0 .8rem;border:1px solid var(--line)}.avo.auto.on{border-color:var(--go);font-weight:600}
+
+/* The feed's scene: drawn by the app from one project colour (--pc). In dark mode the icon and the release badge use the colour mixed 40% with white (icon on scene measures 4.5:1 or better), and badge symbols turn dark ink. */
+.scene{--pcl:var(--pc);--ink2:#fff;position:relative;margin:.4rem 0 .05rem;border-radius:var(--r);overflow:hidden;border:1px solid var(--line);aspect-ratio:320/84;background:color-mix(in srgb,var(--pc) 14%,var(--card))}
+[data-theme=dark] .scene{--pcl:color-mix(in srgb,var(--pc) 60%,#fff);--ink2:#10131a}
+.scene svg.bg{position:absolute;inset:0;width:100%;height:100%}
+.scene .h1{fill:color-mix(in srgb,var(--pc) 28%,var(--card))}.scene .h2{fill:color-mix(in srgb,var(--pc) 50%,var(--card))}.scene .sunf{fill:color-mix(in srgb,var(--pc) 38%,var(--card))}
+.scene .cl{fill:color-mix(in srgb,var(--pc) 55%,var(--card))}.scene .mist{fill:var(--card);opacity:.6}
+.scene .ln{fill:none;stroke:color-mix(in srgb,var(--pc) 45%,var(--card));stroke-width:2;stroke-linecap:round}.scene .rain{fill:none;stroke:color-mix(in srgb,var(--pc) 55%,var(--card));stroke-width:1.6;stroke-linecap:round}
+.scene .fork{fill:none;stroke:var(--pcl);opacity:.55;stroke-width:3;stroke-linecap:round}
+.scene .hero{position:absolute;left:50%;top:50%;height:74%;aspect-ratio:1;transform:translate(-50%,-50%)}
+.scene .hero svg{width:100%;height:100%;fill:none;stroke:var(--pcl);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.scene .sym{position:absolute;right:.4rem;bottom:.4rem;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--sc);border:2px solid var(--card)}
+.scene .sym svg{width:16px;height:16px;fill:none;stroke:var(--ink2);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.pi{display:inline-grid;place-items:center;width:15px;height:15px;border-radius:50%;vertical-align:-3px;margin-right:.25rem}.pi svg{width:10px;height:10px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.av.ch svg{width:86%;height:86%}
+
+.who-ico{flex:none;color:var(--mute);vertical-align:-3px}.pcard.me{cursor:default}
+
+.pcard .av.tf{width:46px;height:46px}.pcard .av.tf svg,.phead .av.pf svg{width:100%;height:100%}.phead .av.pf{width:56px;height:56px}
+/* Suggested to close (Today) and its tag on Tasks */
+.sugg{margin:.6rem 0;border-left:5px solid var(--accent,#c26a00)}.sg-h{display:flex;align-items:center;gap:.5rem}.sg-h .n{margin-left:auto;font-weight:700}
+.sg-row{display:flex;align-items:flex-start;gap:.5rem;padding:.5rem 0;border-top:1px solid var(--line)}.sg-pick{display:flex;gap:.6rem;flex:1;min-width:0;align-items:flex-start;cursor:pointer}
+.sg-pick input{width:1.25rem;height:1.25rem;margin-top:.15rem;flex:none}.sg-pick b{display:block;font-size:.95rem;overflow-wrap:anywhere}.sg-pick small{display:block;color:var(--mute);font-size:.8rem;overflow-wrap:anywhere}
+.sg-why{color:var(--ink)!important}.sg-btns{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.6rem}.sg-btns button{min-height:44px}.sg-btns button:disabled{opacity:.45}
+.sg-tag{color:var(--accent,#c26a00);border-color:var(--accent,#c26a00);margin:0 0 0 .3rem}
+main .sg-pick{display:flex!important;flex-direction:row;gap:.7rem;align-items:flex-start;margin:0}.sg-pick>span{flex:1;min-width:0;display:block}main .sg-pick input[type=checkbox]{width:1.35rem;height:1.35rem;min-height:0;padding:0;margin:.2rem 0 0;flex:none}
+.sg-tag{white-space:nowrap;font-size:.7rem;padding:0 .45rem}

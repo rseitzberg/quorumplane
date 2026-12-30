@@ -93,7 +93,8 @@ create function public._may_hold_access(p_bot uuid) returns text
 language sql stable security definer set search_path = '' as $$
   select case when not exists (select 1 from public.bots where id = p_bot) then 'unknown_bot'
               when (select role from public.bots where id = p_bot) = 'observer' then 'bot_not_eligible'
-              when exists (select 1 from public.bots where parent_bot = p_bot) then 'connection_has_project_bots'
+              when exists (select 1 from public.bots where parent_bot = p_bot)
+                   and not exists (select 1 from public.bots c where c.id = p_bot and c.role = 'chief_of_staff' and c.chief_key_required) then 'connection_has_project_bots'
               else null end
 $$;
 create function public._grant_access(p_project uuid, p_bot uuid) returns void
@@ -432,10 +433,13 @@ language plpgsql security definer set search_path = '' as $$
 declare c public.bots; s public.bots; ok boolean; n integer; has_key boolean := p_key is not null and p_key <> '';
 begin
   select * into c from public.bots where id = p_conn;
-  if not found or c.parent_bot is not null or c.role = 'chief_of_staff' then raise exception 'sub_bot_not_allowed'; end if;
+  -- named bots may sit under the chief's connection (one Grok connector for several bots), but only while the chief key is on
+  if not found or c.parent_bot is not null or (c.role = 'chief_of_staff' and not c.chief_key_required) then raise exception 'sub_bot_not_allowed'; end if;
   if c.paused then raise exception 'bot_paused'; end if;
   select * into s from public.bots where parent_bot = p_conn and name = btrim(coalesce(p_name, ''));
   if not found then perform public._key_hash('x', p_key); raise exception 'unknown_sub_bot'; end if;   -- same work, so timing says nothing
+  -- under the chief only a bot that always needs its key may be used (a connection made chief later may still hold older keyless ones)
+  if c.role = 'chief_of_staff' and not s.key_required then raise exception 'sub_bot_not_allowed'; end if;
   if not s.key_required and not has_key then return s.id; end if;
   ok := has_key and ((s.key_hash is not null and length(public._key_norm(p_key)) between 20 and 80 and public._key_hash(s.key_salt, p_key) = s.key_hash)
         or exists (select 1 from public.bot_passes bp where bp.bot_id = s.id and bp.hash = encode(extensions.digest(p_key, 'sha256'), 'hex') and bp.expires_at > now()));
@@ -464,7 +468,8 @@ language plpgsql security definer set search_path = '' as $$
 declare b public.bots; pass text;
 begin
   select * into b from public.bots where id = p_bot;
-  if not found or b.parent_bot is null or not exists (select 1 from public.project_access where bot_id = p_bot) then return null; end if;
+  -- a bot that can only work with a key (the owner's choice, or a named bot under the chief) needs a pass too, so no start task has to hold a key
+  if not found or b.parent_bot is null or not (b.key_required or exists (select 1 from public.project_access where bot_id = p_bot)) then return null; end if;
   delete from public.bot_passes where expires_at < now();
   if (select count(*) from public.bot_passes where bot_id = p_bot) >= 5 then return null; end if;
   pass := 'qps-' || encode(extensions.gen_random_bytes(16), 'hex');
@@ -480,3 +485,35 @@ language sql stable security definer set search_path = '' as $$
 $$;
 revoke all on function public.bot_real_id(uuid) from public, anon, authenticated;
 grant execute on function public.bot_real_id(uuid) to service_role;
+
+-- ---- named bots under the chief's connection: only while the chief key is on, and each of them always needs its own key ----
+-- So a call that forgets `as` acts as the chief and is stopped by the chief key, and a call that uses `as` is stopped without that bot's key.
+create or replace function public._sub_bot_parent_ok() returns trigger
+language plpgsql security definer set search_path = '' as $$
+declare p public.bots;
+begin
+  if new.parent_bot is null then return new; end if;
+  select * into p from public.bots where id = new.parent_bot;
+  if not found or p.parent_bot is not null then raise exception 'invalid_connection'; end if;
+  if p.role = 'chief_of_staff' and not (p.chief_key_required and new.key_required) then raise exception 'invalid_connection'; end if;
+  return new;
+end $$;
+drop trigger bots_sub_bot_parent on public.bots;
+create trigger bots_sub_bot_parent before insert or update of parent_bot, key_required on public.bots
+  for each row execute function public._sub_bot_parent_ok();
+
+do $do$
+declare def text; new text;
+begin
+  def := pg_get_functiondef('public._add_sub_bot(text, uuid, text, text, uuid[])'::regprocedure);
+  new := replace(def, 'par.role in (''chief_of_staff'', ''observer'')', '(par.role = ''observer'' or (par.role = ''chief_of_staff'' and not par.chief_key_required))');
+  new := replace(new, 'insert into public.bots (name, platform, role, lane_projects, parent_bot)', 'insert into public.bots (name, platform, role, lane_projects, parent_bot, key_required)');
+  new := replace(new, 'coalesce(p_lane, ''{}''::uuid[]), p_parent) returning', 'coalesce(p_lane, ''{}''::uuid[]), p_parent, par.role = ''chief_of_staff'') returning');
+  if new = def or new not like '%par.chief_key_required%' or new not like '%par.role = ''chief_of_staff'') returning%' then raise exception 'add_sub_bot_patch_failed'; end if;
+  execute new;
+  def := pg_get_functiondef('public.owner_bot_key_remove(uuid)'::regprocedure);
+  new := replace(def, 'raise exception ''owner_only''; end if;', 'raise exception ''owner_only''; end if;
+  if exists (select 1 from public.bots c join public.bots p on p.id = c.parent_bot where c.id = p_bot and p.role = ''chief_of_staff'') then raise exception ''key_required_under_chief''; end if;');
+  if new = def then raise exception 'key_remove_patch_failed'; end if;
+  execute new;
+end $do$;

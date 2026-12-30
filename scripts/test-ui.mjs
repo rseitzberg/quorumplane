@@ -195,6 +195,14 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   const par = await db("tasks", `title=eq.Call two installers ${dname}`);
   check(pre + "add subtask saves under its parent", rows.length === 1 && rows[0].parent_id === par[0].id, JSON.stringify(rows));
   await p.keyboard.press("Escape"); await p.evaluate(() => document.querySelectorAll(".sheet,.dim").forEach((n) => n.remove()));
+  // a link in the notes can be tapped when the sheet is opened again; javascript: text is never linked
+  await p.locator(".tk", { hasText: `Call two installers ${dname}` }).locator("[data-detail]").tap(); await p.waitForSelector(".sheet [data-f=details]");
+  await p.fill(".sheet [data-f=details]", "Open https://crm.example.org/contacts/3 then javascript:alert(1)"); await p.locator(".sheet [data-f=details]").blur(); await settle(p);
+  await p.keyboard.press("Escape"); await p.evaluate(() => document.querySelectorAll(".sheet,.dim").forEach((n) => n.remove()));
+  await p.locator(".tk", { hasText: `Call two installers ${dname}` }).locator("[data-detail]").tap(); await p.waitForSelector(".sheet [data-f=details]");
+  { const hrefs = await p.locator(".sheet [data-links] a").evaluateAll((a) => a.map((x) => x.getAttribute("href")));
+    check(pre + "a web link in a task's notes shows as one tappable link, javascript: text is not linked", hrefs.length === 1 && hrefs[0] === "https://crm.example.org/contacts/3", JSON.stringify(hrefs)); }
+  await p.keyboard.press("Escape"); await p.evaluate(() => document.querySelectorAll(".sheet,.dim").forEach((n) => n.remove()));
   await p.reload(); await p.waitForTimeout(900);
   // indent and outdent
   await p.locator(".tk", { hasText: `Order parts ${dname}` }).locator("[data-select]").tap(); await settle(p);
@@ -250,10 +258,26 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   await shot(p, `${dname}-project-page`);
   await p.tap('#pp [data-tab="board"]'); await settle(p);
   check(pre + "board shows a review column with the task", (await p.locator("#pp .kcol", { hasText: "Review" }).innerText()).includes(`Draft pricing page ${dname}`));
+  // the board keeps itself current (live.js): a task a bot adds shows when the page comes back to the front, never while a sheet is open, and a failed read leaves the board alone
+  const lateTitle = `Late arrival ${dname}`, lateTitle2 = `Second arrival ${dname}`;
+  await rest("tasks", "POST", { project_id: wk.id, title: lateTitle, level: "project", status: "next" });
+  await p.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); await p.waitForTimeout(1200);
+  check(pre + "the board shows a task added since it was drawn, without a reload", (await p.locator("#pp .kcard", { hasText: lateTitle }).count()) === 1);
+  await p.locator("#pp .kcard").first().click(); await p.waitForSelector(".sheet");
+  await rest("tasks", "POST", { project_id: wk.id, title: lateTitle2, level: "project", status: "next" });
+  await p.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); await p.waitForTimeout(1200);
+  check(pre + "an open sheet is left alone while the board would refresh", (await p.locator(".sheet").count()) > 0 && (await p.locator("#pp .kcard", { hasText: lateTitle2 }).count()) === 0);
+  await p.tap(".sheet [data-close]"); await settle(p);
+  await p.context().setOffline(true);
+  await p.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); await p.waitForTimeout(800);
+  check(pre + "offline, the board stays as it was (no error text replaces it)", (await p.locator("#pp .kcard").count()) > 0);
+  await p.context().setOffline(false);
   await p.goBack(); await settle(p);
   check(pre + "back button leaves the page", !p.url().includes("/full/"), p.url());
   await p.goto(BASE + `#projects/${wk.id}/full/activity`); await p.reload(); await p.waitForSelector("#pp .phead");
   check(pre + "direct link to a full page tab works", (await p.locator("#pp .phead").innerText()).includes(`Work - Launch site ${dname}`));
+  await p.waitForSelector("#pp .fp, #pp .rt, #pp .fseg", { timeout: 8000 }).catch(() => {});
+  check(pre + "project Activity tab uses the feed posts", (await p.locator("#pp .fseg").count()) > 0 || (await p.locator("#pp").innerText()).includes("Nothing yet"));
   await p.goto(BASE + `#projects/${wk.id}`); await p.reload(); await p.waitForSelector(".sheet[data-route] .phead");
   check(pre + "direct link to the sheet works", (await p.locator(".pcard, .prow").count()) > 0);
   await p.tap(".sheet [data-close]"); await settle(p);
@@ -659,6 +683,9 @@ if (!OLD_DB) { const p = await open(devices["iPhone 13"]);   // an empty project
   await page.goto(D + "#activity"); await page.waitForTimeout(1500);
   const at = await page.locator("main").innerText();
   check("Activity uses plain words and does not repeat the brief's title", !/create_task|daily_brief|\bclaim\b|\bentry\b/.test(at) && !/daily brief Brief for today/.test(at) && (await page.locator("[data-actmore]").count()) === 1, at.slice(0, 200));
+  check("Activity is a feed of posts with a tag, a fold for routine updates and the order switch", (await page.locator(".fp").count()) > 3 && (await page.locator("[data-fold]").count()) > 0 && (await page.locator("[data-how]").count()) === 2 && (await page.locator(".fp .rep").count()) === 0, "feed");
+  await page.tap("[data-how=important]"); await page.waitForTimeout(300);
+  check("Most important first puts what needs the owner at the top", /Needs you/.test(await page.locator(".fp").first().innerText()), await page.locator(".fp").first().innerText());
   await page.goto(D + "#about"); await page.waitForTimeout(1000);
   check("About this demo agrees with Tasks about the one private item", !/shows none/.test(await page.locator("main").innerText()));
   check("no script errors on the tester's pages", errs.length === 0, errs.join());

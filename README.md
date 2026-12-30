@@ -21,7 +21,7 @@ A person approves anything that matters. Bots propose; the owner approves.
 | `supabase/tests/` | Database tests (pgTAP) |
 | `.github/workflows/` | Checks that run on every pull request |
 | `supabase/functions/mcp/` | The rules server bots connect to (MCP over HTTP, OAuth sign-in) |
-| `web/app/` | The owner's app (installable web app; Today, Approvals, Tasks, Projects, Bots, Knowledge) |
+| `web/app/` | The owner's app (installable web app; Today, Approvals, Tasks, Projects, Team, Knowledge) |
 | `docs/` | Setup, architecture, platforms, rulebook, security, [how it works day to day](docs/WORKFLOWS.md) |
 
 ## How a bot joins
