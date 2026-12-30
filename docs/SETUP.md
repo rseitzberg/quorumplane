@@ -71,7 +71,7 @@ never as a repository secret and never in a file or chat.
 
 ## Connect a bot
 
-The usual way is from the app: sign in as the owner, open Bots or Projects, tap **+ Connect**, copy the text it shows into
+The usual way is from the app: sign in as the owner, open Team or Projects, tap **+ Connect**, copy the text it shows into
 the bot's instructions, and approve the bot's join request under Approvals. See [CLAUDE_PROJECTS.md](CLAUDE_PROJECTS.md)
 and [PLATFORMS.md](PLATFORMS.md). The method below is the older, manual one with a secret token, kept for scripts and tests.
 

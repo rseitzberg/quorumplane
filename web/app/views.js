@@ -4,8 +4,13 @@
 // classic screen instead, so this file can ship before the database release.
 let C, sb, esc, who, ago, DEMO, noteHtml;
 import { renderMarkdown } from "./markdown.js";
+import { avatarPicker, colorPicker } from "./avatars.js";
+import { characterPicker, characterHtml, autoCharacters, isCharacter, festiveFor, MOODS } from "./characters.js";
+import { poll } from "./live.js";
 export function init(ctx) { C = ctx; ({ sb, esc, who, ago, DEMO, noteHtml } = ctx); }
 
+// Only http(s) addresses found in a task's notes become links (a textarea cannot hold one); anything else is never linked.
+const linksIn = (txt, esc) => { const u = [...new Set(String(txt ?? "").match(/https?:\/\/[^\s"'<>)]+/gi) ?? [])].slice(0, 5); return u.length ? `<p class="mut" data-links>Links in notes: ${u.map((x) => `<a href="${esc(x)}" rel="noopener noreferrer" target="_blank">${esc(x.replace(/^https?:\/\//i, "").slice(0, 48))}</a>`).join(" · ")}</p>` : ""; };
 const missing = (e) => !!e && (e.code === "PGRST202" || e.code === "42703" || e.code === "PGRST204" || /could not find the function|does not exist|schema cache/i.test(e.message ?? ""));
 const pref = (k, d) => { try { return localStorage.getItem("qp_" + k) ?? d; } catch { return d; } };
 const setPref = (k, v) => { try { localStorage.setItem("qp_" + k, v); } catch { /* private mode */ } };
@@ -16,7 +21,9 @@ const lock = `<span class="lock" title="Private" role="img" aria-label="Private"
 // a two-state lock button: open lock = not private (the default), closed lock = private; CSS shows the right one from aria-checked
 const lockToggle = (on, attr, label) => `<button class="lk" role="switch" aria-checked="${!!on}" aria-label="${label}" ${attr}><span class="lk-o">${OPEN}</span><span class="lk-c">${LOCKED}</span></button>`;
 const STATUS = { inbox: "Inbox", next: "Next", doing: "Doing", review: "Review", blocked: "Blocked", waiting: "Waiting", someday: "Someday", done: "Done" };
-const NICE = { owner_task_added: "added a task", owner_task_edited: "edited a task", note: "left a note on", claim: "picked up", claimed: "picked up", release: "gave back", released: "gave back", status: "changed the status of", done: "finished", created: "added a task", create_task: "added a task", entry: "filed a record", proposal: "proposed", daily_brief: "wrote the daily brief", flag_needs_human: "asked the owner about", ask_owner: "asked the owner", heartbeat: "checked in", review: "sent for review" };
+const NICE = { owner_task_added: "added a task", owner_task_edited: "edited a task", owner_task_snoozed: "snoozed a task", owner_task_unsnoozed: "ended a snooze on", note: "left a note on", claim: "picked up", claimed: "picked up", release: "gave back", released: "gave back", status: "changed the status of", done: "finished", created: "added a task", create_task: "added a task", entry: "filed a record", proposal: "proposed", daily_brief: "wrote the daily brief", flag_needs_human: "asked the owner about", ask_owner: "asked the owner", project_created: "added a project", heartbeat: "checked in", review: "sent for review" };
+const IC_BOT = '<svg class="who-ico" role="img" aria-label="Bot" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><title>Bot</title><path d="M5 8h14v10H5z M12 4v4 M9 13h.01 M15 13h.01"/></svg>';
+const IC_PERSON = '<svg class="who-ico" role="img" aria-label="Person" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><title>Person</title><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.9 3.1-7 7-7s7 3.1 7 7"/></svg>';
 const rn = (r) => String(r ?? "").replace(/_/g, " ");
 export const nice = (k) => NICE[k] ?? String(k ?? "").replace(/^owner_/, "").replace(/_/g, " ");
 // The owner's own calendar day (not UTC), as YYYY-MM-DD; n days from today.
@@ -158,12 +165,29 @@ export async function drawProjects(main, route) {
   return true;
 }
 
+// Tasks a bot wrote for the owner, filed as the bot's own ("Robert: ..."). One button moves them all to the owner's own list.
+async function takeBanner(b, projectId, again) {
+  const box = b.querySelector("#takebox"); if (!box) return;
+  // Only offer the button when the database has the function (an empty call is refused by name when it exists, and not found when it does not).
+  const probe = await sb.rpc("owner_take_tasks", { p_ids: [] }); if (probe.error && missing(probe.error)) return;
+  const r = await sb.from("tasks").select("id").eq("project_id", projectId).eq("level", "project").in("status", ["inbox", "next"]).is("claimed_by", null).is("assigned_to", null).is("parent_id", null).ilike("title", "Robert:%").limit(200);
+  const ids = (r.data ?? []).map((x) => x.id); if (r.error || !ids.length) return;
+  box.innerHTML = `<div class="t"><b>${ids.length} ${ids.length === 1 ? "task here is" : "tasks here are"} for you</b><div class="mut">A bot filed ${ids.length === 1 ? "it" : "them"} under its own name. Move ${ids.length === 1 ? "it" : "them"} to your own list: the "Robert:" at the start is dropped, and the bot is told when you finish one.</div><div class="acts"><button class="yes" data-take>Move ${ids.length === 1 ? "it" : "all " + ids.length} to my list</button></div><p class="mut" data-takemsg></p></div>`;
+  box.querySelector("[data-take]").onclick = async (e) => {
+    e.target.disabled = true;
+    const m = await sb.rpc("owner_take_tasks", { p_ids: ids, p_strip: "Robert:" });
+    if (m.error) { box.querySelector("[data-takemsg]").textContent = missing(m.error) ? "Needs the latest database update." : m.error.message; e.target.disabled = false; return; }
+    box.querySelector("[data-takemsg]").textContent = `Moved ${m.data.moved}. They are on your Tasks list now.`;
+    setTimeout(again, 900);
+  };
+}
+
 async function openProject(el, id, tab0, mode) {
   el.innerHTML = '<p class="mut">Loading…</p>';
   const ov = await sb.rpc("owner_project_overview", { p_id: id });
   if (ov.error) { el.innerHTML = `<p class="mut"><b>Could not open this project.</b> ${esc(ov.error.message === "project_not_found" ? "It no longer exists." : ov.error.message)}</p>`; return; }
   const o = ov.data, p = o.project;
-  const TABS = [["overview", "Overview"], ["breakdown", "Breakdown"], ["board", "Board"], ["activity", "Activity"], ["bots", "Bots"], ["knowledge", "Knowledge"], ["settings", "Settings"]];
+  const TABS = [["overview", "Overview"], ["breakdown", "Breakdown"], ["board", "Board"], ["activity", "Activity"], ["bots", "Team"], ["knowledge", "Knowledge"], ["settings", "Settings"]];
   let tab = mode !== "sheet" && TABS.some(([k]) => k === tab0) ? tab0 : "overview";
   el.innerHTML = `<div class="phead">${mode === "page" ? '<button class="x" data-back aria-label="Back to projects">‹</button>' : ""}<h3>${esc(p.name)}${p.private ? lock : ""}</h3><span class="pill">${esc(levelName(p.state))}</span><span class="sp"></span>
     ${mode === "sheet" ? '<button class="x" data-expand aria-label="Open as full page" title="Open as full page">⤢</button><button class="x" data-close aria-label="Close">×</button>' : ""}</div>
@@ -175,18 +199,20 @@ async function openProject(el, id, tab0, mode) {
     body.innerHTML = '<p class="mut">Loading…</p>';
     await TAB[tab](body);
   }
-  const taskRows = async (status) => { const r = await sb.rpc("owner_project_tasks", { p_id: id, p_status: status, p_limit: 500 }); if (r.error) { body.innerHTML = `<p class="mut">${esc(r.error.message)}</p>`; return null; } return r.data.tasks; };
+  const taskRows = async (status) => { const r = await sb.rpc("owner_project_tasks", { p_id: id, p_status: status, p_limit: 500 }); if (r.error && quiet) return null; if (r.error) { body.innerHTML = `<p class="mut">${esc(r.error.message)}</p>`; return null; } return r.data.tasks; };
+  let boardSig = "", quiet = false;
   const TAB = {
     overview: async (b) => {
       const cnt = o.counts ?? {}, n = (k) => cnt[k] ?? 0;
       b.innerHTML = `${o.active_sprint ? `<div class="t"><span class="mut">SPRINT GOAL</span><div>${esc(o.active_sprint.goal)}</div><div id="sprep"></div><div class="acts"><button data-closesprint="${o.active_sprint.id}">Close sprint</button></div></div>` : ""}
-        <div id="pacebox"></div>
+        <div id="pacebox"></div><div id="takebox"></div>
         <div class="stats">${["inbox", "next", "doing", "review", "blocked", "waiting", "someday", "done"].map((k) => { const c = n(k); return c ? `<button class="stat ${k === "blocked" ? "r" : k === "review" ? "a" : ""}" data-tab="board"><b>${c}</b> ${STATUS[k]}</button>` : ""; }).join("") || '<span class="mut">Nothing open yet.</span>'}</div>
         <h2>Working on it</h2>${o.bots.length ? o.bots.map((x) => `<button class="rowb" data-bot="${x.id}"><b>${esc(x.display_name || x.name)}</b><span class="s">${esc(x.platform ?? "")} · ${esc(rn(x.role))}${x.paused ? " · paused" : ""} · seen ${ago(x.last_seen)}</span></button>`).join("") : '<p class="mut">Just you. No bot works on this project.</p>'}
         ${o.sections.length ? `<h2>Sections</h2>${o.sections.map((s) => `<button class="rowb" data-tab="breakdown"><b>${esc(s.name)}</b><span class="s">${s.open} open</span></button>`).join("")}` : ""}
         <h2>Knowledge</h2><button class="rowb" data-tab="knowledge"><b>${o.knowledge.entries} records, ${o.knowledge.notes} notes</b><span class="s">Last activity ${ago(o.last_event_at)}</span></button>
         ${o.brief ? `<p class="mut">Project brief v${o.brief.version}, last changed by ${who(o.brief.changed_by)} ${ago(o.brief.at)}.</p>` : ""}`;
       paceBox(b.querySelector("#pacebox"), id);
+      if (!DEMO) takeBanner(b, id, () => paint());
       if (o.active_sprint) sb.from("sprint_reports").select("sprint_id,bot,done,not_done,blocked,learned,proposed_next").eq("sprint_id", o.active_sprint.id).then((r) => { const e = b.querySelector("#sprep"); if (!e || r.error) return;
         e.innerHTML = (r.data ?? []).map((x) => `<div class="mut"><b>${who(x.bot)}</b> finished ${(x.done ?? []).length}. ${x.not_done ? `Not done: ${esc(x.not_done)} ` : ""}${x.blocked ? `Blocked: ${esc(x.blocked)}. ` : ""}${x.learned ? `Learned: ${esc(x.learned)} ` : ""}${x.proposed_next ? `Next: ${esc(x.proposed_next)}` : ""}</div>`).join("") || '<div class="mut">No reports yet.</div>'; });
     },
@@ -200,6 +226,9 @@ async function openProject(el, id, tab0, mode) {
     },
     board: async (b) => {
       const ts = await taskRows("all"); if (!ts) return;
+      const sig = JSON.stringify(ts.map((t) => [t.id, t.status, t.title, t.claimed_by, t.completed_at, t.due]));
+      if (quiet && sig === boardSig) return;
+      boardSig = sig;
       const COL = [["inbox", "Inbox"], ["next", "Next"], ["doing", "Doing"], ["review", "Review"], ["blocked", "Blocked"], ["waiting", "Waiting"], ["someday", "Someday"], ["done", "Done"]];
       const colOf = (t) => t.status;
       const wk = Date.now() - 14 * 864e5;
@@ -215,15 +244,25 @@ async function openProject(el, id, tab0, mode) {
       b.innerHTML = knowledge(r.data, id);
     },
     settings: async (b) => {
+      const pic = await avatarRow("projects", id, p.name);
       b.innerHTML = `<div class="sw2"><span>Private (hidden from every bot)</span>${lockToggle(p.private, 'data-set="private"', "Private: hidden from every bot")}</div>
         <div class="sw2"><span>${p.state === "closed" ? "This project is closed. Nothing starts and bots cannot work on it." : "Close this project when it is finished. You can reopen it later."}</span><button data-close-proj="${p.state === "closed" ? "reopen" : "close"}">${p.state === "closed" ? "Reopen project" : "Close project"}</button></div>
         <h2>Sections</h2>${o.sections.map((s) => `<div class="sw2"><span>${esc(s.name)} <span class="s">${s.open} open</span></span><button data-delsec="${s.id}">Delete</button></div>`).join("") || '<p class="mut">No sections yet. Sections group the breakdown.</p>'}
         <div class="bar2"><input id="newsec" maxlength="60" placeholder="New section name"><button data-addsec>Add</button></div>
-        <p class="mut" style="margin-top:1rem">How often its bots start, and setting up their starting, are on the Overview tab. Which bots work here is set on each bot's page.</p>`;
+        ${pic}<p class="mut" style="margin-top:1rem">How often its bots start, and setting up their starting, are on the Overview tab. Which bots work here is set on each bot's page.</p>`;
     },
   };
+  // Keep the board current: every 20 s while this tab is showing, and when the page returns to the front (shared rules in live.js: not while
+  // hidden, offline, in a sheet or typing). It repaints only if a task changed, and keeps the scroll position.
+  poll(async () => {
+    if (tab !== "board") return;
+    const y = scrollY, x0 = body.querySelector(".kb")?.scrollLeft ?? 0;
+    quiet = true; try { await TAB.board(body); } finally { quiet = false; }
+    const kb = body.querySelector(".kb"); if (kb) kb.scrollLeft = x0; if (scrollY !== y) scrollTo(0, y);
+  }, 20000, () => el.isConnected && body.isConnected);
   el.onclick = async (e) => {
     const t = e.target, q = (s) => t.closest(s);
+    if (await setAvatar(t, "project", id)) return;
     if (q("[data-tab]")) { const tb = q("[data-tab]").dataset.tab; if (mode === "sheet") return void C.go(hashFor("projects", id, true, tb)); tab = tb; return void paint(); }
     if (q("[data-expand]")) return void C.go(hashFor("projects", id, true, tab));
     if (q("[data-back]")) return void C.go("projects");
@@ -248,18 +287,20 @@ async function openProject(el, id, tab0, mode) {
   paint();
 }
 
-// Shared by project activity and bot logs: a paged list of events.
+// The picture picker on a bot's or project's settings (the column arrives with the next release: before it, a short note).
+const avatarRow = async (table, id, name) => {
+  const r = await sb.from(table).select(table === "projects" ? "avatar,color" : "avatar").eq("id", id).maybeSingle();
+  if (r.error) return '<h2>Picture</h2><p class="mut">Pictures open after the next release.</p>';
+  // a bot has a character with a face; a project has a plain icon. A bot can only ask for a different one: it changes when you approve it in Approvals.
+  return table === "bots"
+    ? `<h2>Character</h2><p class="mut">Shown beside its posts in Activity, with a mood that follows what happened. Automatic picks one from its name. A bot can ask for a different one; you approve it in Approvals.</p>${characterPicker(r.data?.avatar ?? "", esc)}`
+    : `<h2>Picture</h2><p class="mut">The project's icon: shown in its scenes and beside its name in Activity.</p>${avatarPicker(r.data?.avatar ?? "", name, esc)}<h2>Color</h2><p class="mut">One color everywhere in the app. Automatic follows the order projects were added, so renaming never changes it.</p>${colorPicker(r.data?.color ?? "")}`;
+};
+const setAvatar = async (t, kind, id) => { const pc = t.closest("[data-pcolor]"); if (pc && kind === "project") { const r = await sb.rpc("owner_set_project_color", { p_id: id, p_color: pc.dataset.pcolor }); if (!r.error) C.draw(); return true; } const a = t.closest("[data-avatar]"); if (!a) return false; const r = await sb.rpc("owner_set_avatar", { p_kind: kind, p_id: id, p_avatar: a.dataset.avatar }); if (!r.error) C.draw(); return true; };
+// Shared by project activity and bot logs: the same comment-able feed as the Activity screen, fed one page at a time by owner_project_activity / owner_bot_activity.
 async function feed(b, fetch) {
-  let before = null; b.innerHTML = '<div class="feed"></div><div class="mut" data-state></div>';
-  const box = b.querySelector(".feed"), st = b.querySelector("[data-state]");
-  const load = async () => {
-    const r = await fetch(before); if (r.error) { st.textContent = r.error.message; return; }
-    box.insertAdjacentHTML("beforeend", (r.data.events ?? []).map((v) => `<div class="ev"><b>${who(v.actor)}</b> ${esc(nice(v.kind))}${v.task_title ? ` <i>${esc(v.task_title)}</i>` : ""}<small>${ago(v.at)}${v.payload?.text ? " · " + esc(String(v.payload.text).slice(0, 200)) : ""}</small></div>`).join(""));
-    before = r.data.next_before ?? null;
-    st.innerHTML = before ? '<button data-more>Load more</button>' : (box.children.length ? "" : "Nothing yet.");
-    const m = st.querySelector("[data-more]"); if (m) m.onclick = load;
-  };
-  await load();
+  const { drawFeed } = await import("./feed.js");
+  await drawFeed(b, { ...C.feedCtx(), sb, esc, who, ago, nice, demo: DEMO, pref, setPref, source: fetch, empty: "Nothing yet." });
 }
 // A project note shown as a formatted page. The text comes from bots, so it goes through the safe reader (no HTML, safe links, no images).
 export async function openDoc(projectId, key) {
@@ -277,11 +318,26 @@ function knowledge(d, pid) {
 }
 
 // ---------- bots ----------
+// The signed-in owner, as a person on the team. The name is the account's own saved name; without one it is just "You".
+// Each bot's face (its character, with its current mood and today's festive extra): `face(name, cls)` gives the markup. Moods are the ones the bot passed
+// on its latest calls in the last six hours (any other value is never stored); no mood means a neutral face.
+async function botFaces() {
+  const [r, m] = await Promise.all([sb.from("bots").select("name,avatar,created_at"), sb.from("events").select("actor,payload,id").eq("kind", "mood").gte("at", new Date(Date.now() - 6 * 3600e3).toISOString()).order("id", { ascending: false }).limit(200)]);
+  const list = (r.error ? [] : r.data ?? []), moods = {};
+  for (const e of (m.error ? [] : m.data ?? [])) if (!(e.actor in moods) && MOODS.includes(e.payload?.mood)) moods[e.actor] = e.payload.mood;
+  const auto = autoCharacters(list.slice().sort((a, b) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")) || a.name.localeCompare(b.name)).map((b) => b.name));
+  const on = pref("holidays", "on") !== "off", off = new Set(String(pref("holidays_off", "")).split(",").filter(Boolean));
+  return (name, cls = "", force = null) => { const b = list.find((x) => x.name === name); return characterHtml(isCharacter(b?.avatar) ? b.avatar : auto[name], { mood: force ?? moods[name] ?? "neutral", fest: on ? festiveFor(new Date(), b?.created_at ? new Date(b.created_at) : null, off) : null }, cls); };
+}
+async function ownerMember() {
+  if (DEMO) return { name: "Avery Quinn" };
+  try { const { data: { session } } = await sb.auth.getSession(); const m = session?.user?.user_metadata ?? {}; return { name: String(m.full_name || m.name || "").trim() || "You" }; } catch { return { name: "You" }; }
+}
 export async function drawBots(main, route) {
   const probe = await sb.rpc("owner_bot_profile", { p_id: "00000000-0000-0000-0000-000000000000" });
   if (probe.error && missing(probe.error)) return false;
   const [br, held] = await Promise.all([sb.from("bots").select("id,name,display_name,parent_bot,platform,role,paused,last_seen,lane_projects").order("name"), sb.from("tasks").select("claimed_by").eq("status", "doing")]);
-  if (br.error) return (main.innerHTML = `<p class="mut"><b>Could not load bots.</b> ${esc(String(br.error.message ?? "").slice(0, 140))}. Reload the page; if it keeps happening, sign out and sign in again. (Signed in with the wrong login? Use the owner login.)</p>`, true);
+  if (br.error) return (main.innerHTML = `<p class="mut"><b>Could not load the team.</b> ${esc(String(br.error.message ?? "").slice(0, 140))}. Reload the page; if it keeps happening, sign out and sign in again. (Signed in with the wrong login? Use the owner login.)</p>`, true);
   const n = {}; (held.data ?? []).forEach((t) => (n[t.claimed_by] = (n[t.claimed_by] ?? 0) + 1));
   const range = pref("urange", "24h"), sort = pref("usort", "busiest");
   let U = {}; const ur = await sb.rpc("owner_bots_usage", { p_range: range });
@@ -295,13 +351,15 @@ export async function drawBots(main, route) {
   const top = Math.max(1, ...bots.map((b) => U[b.id]?.requests ?? 0));
   const mb = (x) => x == null ? "" : x >= 1048576 ? (x / 1048576).toFixed(1) + " MB" : Math.max(0, Math.round(x / 1024)) + " KB";
   const live = (b) => b.paused ? "red" : b.last_seen && Date.now() - new Date(b.last_seen) < 3600e3 ? "green" : "grey";
+  const me = await ownerMember(), face = await botFaces();
+  const person = () => `<div class="pcard me"><span class="t1">${IC_PERSON}<b>${esc(me.name)}</b><span class="pill">Super admin</span></span><span class="s">Person · you · approves what the team proposes</span></div>`;
   const item = (b) => { const u = U[b.id];
-    return `<button class="pcard" data-open="${b.id}"><span class="t1"><span class="dot ${live(b)}"></span><b>${esc(b.display_name || b.name)}</b><span class="pill">${esc(rn(b.role))}</span>${b.paused ? '<span class="chip r">paused</span>' : ""}</span>
+    return `<button class="pcard" data-open="${b.id}"><span class="t1"><span class="dot ${live(b)}"></span>${face(b.name, "tf", u?.warning || b.paused ? "worried" : null)}${IC_BOT}<b>${esc(b.display_name || b.name)}</b><span class="pill">${esc(rn(b.role))}</span>${b.paused ? '<span class="chip r">paused</span>' : ""}</span>
       <span class="s">${esc(b.platform ?? "")} · seen ${ago(b.last_seen)} · working on ${n[b.name] ?? 0} · ${b.lane_projects.length} project${b.lane_projects.length === 1 ? "" : "s"}</span>
       ${u ? `<span class="ubar"><i style="width:${Math.round((u.requests ?? 0) / top * 100)}%" class="${u.warning ? "w" : ""}"></i></span><span class="s"><b>${(u.requests ?? 0).toLocaleString()}</b> requests${u.bytes_out != null ? " · " + mb(u.bytes_out) + " written" : ""}${u.tasks_done != null ? " · " + u.tasks_done + " tasks done" : ""}</span>${u.warning ? `<span class="warn2">⚠ ${esc(u.warning.text ?? u.warning)}</span>` : ""}` : ""}</button>`; };
   const full = route?.id && (route.full || (route.tab && route.tab !== "overview"));   // the sheet is a preview of the overview; any other tab is the full profile
   main.innerHTML = full ? "" : `<div class="bar2">${hasUsage ? seg("urange", [["24h", "24 hours"], ["7d", "7 days"], ["30d", "30 days"]], range) + `<select class="cs" data-usort-sel aria-label="Sort"><option value="busiest" ${sort === "busiest" ? "selected" : ""}>Busiest first</option><option value="warn" ${sort === "warn" ? "selected" : ""}>Warnings first</option></select>` : ""}<span class="sp"></span><button class="yes" data-connect>+ Connect</button></div>
-    <div class="pgrid">${bots.map(item).join("") || '<p class="mut">No bots yet. Use + Connect: a bot appears here the first time it connects.</p>'}</div>`;
+    <div class="pgrid">${person()}${bots.map(item).join("") || '<p class="mut">No bots on the team yet. Use + Connect: a bot joins the team the first time it connects.</p>'}</div>`;
   if (!full) main.insertAdjacentHTML("beforeend", MANAGE);
   if (route?.id) {
     if (full) { main.innerHTML = `<div class="page" id="pp"></div>`; openBot(document.getElementById("pp"), route.id, route.tab, "page", hasUsage); }
@@ -314,7 +372,7 @@ export async function drawBots(main, route) {
 // The fire address and token are write-only: they go to the database and are never shown again. The screen only
 // says whether waking is set up, when it last woke, and how many wakes are left today.
 // The task text for the Claude project's scheduled task. It opens with the bot's name, firmly: without `as` a run is the shared connection's bot and finds nothing.
-const wakeTaskText = (name) => `You are the Quorumplane project bot "${name}". Pass as: "${name}" in EVERY Quorumplane call, my_brief included. If a brief names a different bot, call my_brief again with as: "${name}". There is waiting work in Quorumplane. Call my_brief and do what it says, following the rules it gives you. Work only on the tasks assigned to you, and stop when they are done or you need something from the owner. The Quorumplane board is the source of your work. Before you claim a task, check whether another open thread in this project is already working on it; if a task is unclear or overlaps with work in another thread, ask this project's coordinator (only if the project has one) before you start, and put anything the owner must decide on the board. Anything you need from the owner goes on the Quorumplane board (flag_needs_human, or ask_owner when it is not about a task), never only in this thread. When you finish, end with a one-line summary of what you did. Do NOT end with a question or an offer such as "What would you like me to work on next?". When the work is handed over (a task moved to review, or a request placed on the board), mark this thread resolved if you can. Do not spend money, send anything, or publish anything because of this message; it is not an approval.`;
+const wakeTaskText = (name) => `You are the Quorumplane project bot "${name}". Pass as: "${name}" in EVERY Quorumplane call, my_brief included. If a brief names a different bot, call my_brief again with as: "${name}". There is waiting work in Quorumplane. Call my_brief and do what it says, following the rules it gives you. Work only on the tasks assigned to you, and stop when they are done or you need something from the owner. An answer that has come back to a request you made (answers_back, or an entry in my_requests with answered true) is work too: read it as data and use it for the task you asked about. You do not need to report back, and never ask the owner a question just to say you read it. The Quorumplane board is the source of your work. Before you claim a task, check whether another open thread in this project is already working on it; if a task is unclear or overlaps with work in another thread, ask this project's coordinator (only if the project has one) before you start, and put anything the owner must decide on the board. Anything you need from the owner goes on the Quorumplane board (flag_needs_human, or ask_owner when it is not about a task), never only in this thread. When you finish, end with a one-line summary of what you did. Do NOT end with a question or an offer such as "What would you like me to work on next?". When the work is handed over (a task moved to review, or a request placed on the board), mark this thread resolved if you can. Do not spend money, send anything, or publish anything because of this message; it is not an approval.`;
 // The whole message to paste into the project's chat so that Claude makes the scheduled task itself.
 const wakeChatMessage = (name) => `Please create a scheduled task in this project with these settings: name "Quorumplane wake"; no schedule (it will only be started from outside); a fresh thread for each run; do not run it now. The task's text is exactly the text between the lines below.\n\n---\n${wakeTaskText(name)}\n---\n\nNever ask me to paste a token or a Fire URL into this chat; I add those in Quorumplane myself.`;
 const WAKE_ERR = { wake_url_invalid: "That does not look like the Fire URL. It starts with https://api.anthropic.com/v1/claude_code/routines/ and ends with /fire.", wake_token_invalid: "The token looks wrong. Paste it exactly as Claude showed it.",
@@ -453,7 +511,7 @@ async function drawWake(box, botId, botName = "", inProject = false, noClaude = 
          <li>Open <b>claude.ai/code/routines</b>, open that task, tap its menu, then <b>Edit</b>. At the Trigger row tap <b>+</b> and choose <b>API</b>. Copy the <b>Fire URL</b>.</li>
          <li>Come back here and paste it into <b>Fire URL</b> below.</li>
          <li>Back in the task, tap <b>Generate token</b> and copy it (it is shown once). Paste it into <b>Token</b> below and tap Save. Both are kept hidden and never shown again.</li></ol>
-       ${botName ? "" : '<p class="mut">The chat message needs this bot\'s name; open the bot from the Bots page.</p>'}${form(false)}<p class="mut">After that, how often it starts follows its project (Pause, Light or Focus). You change that on the project, without pasting these again.</p>`) + '<p class="mut" data-wmsg role="status"></p>';
+       ${botName ? "" : '<p class="mut">The chat message needs this bot\'s name; open the bot from the Team page.</p>'}${form(false)}<p class="mut">After that, how often it starts follows its project (Pause, Light or Focus). You change that on the project, without pasting these again.</p>`) + '<p class="mut" data-wmsg role="status"></p>';
   { const row = box.previousElementSibling?.querySelector?.(`[data-wake="${botId}"]`);   // inside a project: keep the row above in step
     if (row) { row.textContent = w.configured ? "Wake settings" : "Set up wake"; const st = row.closest(".wrow")?.querySelector("span .mut"); if (st) st.textContent = wakeLine(w); } }
   if (DEMO) box.querySelectorAll("button:not([data-wcopy])").forEach((b) => { b.disabled = true; });   // the demo changes nothing
@@ -483,9 +541,11 @@ async function openBot(el, id, tab0, mode, hasUsage) {
   const pr = await sb.rpc("owner_bot_profile", { p_id: id });
   if (pr.error) { el.innerHTML = `<p class="mut"><b>Could not open this bot.</b> ${esc(pr.error.message)}</p>`; return; }
   const d = pr.data, b = d.bot;
+  // a bot with a warning (the same one its Team card shows) or a pause never looks cheerful
+  let warned = false; if (hasUsage) { const u = await sb.rpc("owner_bots_usage", { p_range: "24h" }); warned = !u.error && Array.isArray(u.data) && !!u.data.find((x) => x.id === id)?.state; }
   const TABS = [["overview", "Overview"], ["logs", "Logs"], ["knowledge", "Knowledge"], ["pad", "Scratch pad"], ["connections", "Connections"], ["tasks", "Tasks"], ...(hasUsage ? [["usage", "Usage"]] : []), ["settings", "Settings"]];
   let tab = mode !== "sheet" && TABS.some(([k]) => k === tab0) ? tab0 : "overview";
-  el.innerHTML = `<div class="phead">${mode === "page" ? '<button class="x" data-back aria-label="Back to bots">‹</button>' : ""}<h3>${esc(b.display_name || b.name)}</h3><span class="pill">${esc(rn(b.role))}</span>${b.paused ? '<span class="chip r">paused</span>' : ""}<span class="sp"></span>
+  el.innerHTML = `<div class="phead">${mode === "page" ? '<button class="x" data-back aria-label="Back to the team">‹</button>' : ""}${(await botFaces())(b.name, "pf", b.paused || warned ? "worried" : null)}${IC_BOT}<h3>${esc(b.display_name || b.name)}</h3><span class="pill">${esc(rn(b.role))}</span>${b.paused ? '<span class="chip r">paused</span>' : ""}<span class="sp"></span>
     ${mode === "sheet" ? '<button class="x" data-expand aria-label="Open as full page" title="Open as full page">⤢</button><button class="x" data-close aria-label="Close">×</button>' : ""}</div>
     ${mode === "sheet" ? `<div class="acts"><button class="yes" data-expand>Open full profile ›</button></div>` : `<div class="ptabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="false">${l}</button>`).join("")}</div>`}<div class="pbody"></div>`;
   const body = el.querySelector(".pbody");
@@ -545,14 +605,20 @@ async function openBot(el, id, tab0, mode, hasUsage) {
         if (l) { const q = await sb.rpc("owner_lift_block", { p_episode: l.dataset.lift }); if (q.error) err(q.error); else C.draw(); } };
     },
     settings: async (x) => {
-      const pj = await sb.from("projects").select("id,name").order("name");
+      const pj = await sb.from("projects").select("id,name").order("name"), pic = await avatarRow("bots", id, b.name);
       x.innerHTML = `<div class="sw2"><span>Paused</span><button class="switch" role="switch" aria-checked="${!!b.paused}" data-pause="${b.paused ? "0" : "1"}"><span class="track"></span></button></div>
         ${b.role === "chief_of_staff" ? '<p class="mut">This bot is the chief of staff.</p>' : `<label class="fld">Role <select data-role>${(b.parent_bot ? ["worker", "reviewer", "scout", "observer"] : ["worker", "reviewer", "scout"]).map((r) => `<option ${r === b.role ? "selected" : ""}>${r}</option>`).join("")}</select></label>${b.role === "observer" ? '<p class="mut">Observer: can read everything except private items and recovery, changes nothing. Use it for a bot that only watches and reports.</p>' : ""}`}
         ${b.role !== "chief_of_staff" && !b.parent_bot ? '<p><button data-chief>Make chief of staff</button></p>' : ""}<p class="mut warnkeep" data-chiefmsg></p>
         <label class="fld">Name you will recognise <input data-rename value="${esc(b.display_name ?? "")}" maxlength="40" placeholder="${esc(b.name)}"></label>
         ${b.daily_create_cap !== undefined ? `<h2>Limits</h2><label class="fld">New tasks per day (0 to 200)<input type="number" min="0" max="200" data-cap="daily_create_cap" value="${Number(b.daily_create_cap)}"></label>
           <label class="fld">Tasks at once (1 to 20)<input type="number" min="1" max="20" data-cap="doing_cap" value="${Number(b.doing_cap)}"></label>` : ""}
-        <h2>Projects it works on</h2>${(pj.data ?? []).map((p) => `<label class="chk"><input type="checkbox" data-lane value="${p.id}" ${d.projects.some((q) => q.id === p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("")}`;
+        ${pic}<h2>Projects it works on</h2>${(pj.data ?? []).map((p) => `<label class="chk"><input type="checkbox" data-lane value="${p.id}" ${d.projects.some((q) => q.id === p.id) ? "checked" : ""}> ${esc(p.name)}</label>`).join("")}`;
+      if (b.role === "chief_of_staff") {   // a chief key: older databases have no such column, so nothing is drawn
+        const ks = await sb.from("bots").select("chief_key_required,chief_key_set_at").eq("id", id).maybeSingle();
+        if (!ks.error && ks.data) x.insertAdjacentHTML("beforeend", `<h2>Chief key</h2><div class="t" id="ckeyzone">${ks.data.chief_key_required
+          ? `<b>On</b> <span class="mut">(made ${ago(ks.data.chief_key_set_at)})</span><div class="mut">Every call from this connection needs the key. Other bots on the same Grok account cannot use the chief's powers without it.</div><div class="acts"><button data-newckey>Make a new key</button> <button data-nockey>Remove the key</button></div>`
+          : `<b>Off</b><div class="mut">Any bot on the same Grok account that opens this connection acts as the chief. Turn the key on before other Grok bots join: the key goes only in the main Grok bot's own memory.</div><div class="acts"><button class="yes" data-needckey>Require a key</button></div>`}</div>`);
+      }
       if (b.parent_bot && b.role !== "chief_of_staff") {   // a project key: only for a project bot (older databases have no such column, so nothing is drawn)
         const ks = await sb.from("bots").select("key_required,key_set_at").eq("id", id).maybeSingle();
         if (!ks.error && ks.data) x.insertAdjacentHTML("beforeend", `<h2>Project key</h2><div class="t" id="keyzone">${ks.data.key_required
@@ -564,6 +630,7 @@ async function openBot(el, id, tab0, mode, hasUsage) {
   const save = async (changes) => { const r = await sb.rpc("owner_update_bot", { p_target: id, p_changes: changes }); if (r.error) err(r.error); else C.draw(); };
   el.onclick = (e) => {
     const t = e.target, q = (s) => t.closest(s);
+    if (t.closest("[data-avatar]")) { setAvatar(t, "bot", id); return; }
     if (q("[data-tab]")) { const tb = q("[data-tab]").dataset.tab; if (mode === "sheet") return void C.go(hashFor("bots", id, true, tb)); tab = tb; return void paint(); }
     if (q("[data-expand]")) return void C.go(hashFor("bots", id, true, tab));
     if (q("[data-back]")) return void C.go("bots");
@@ -593,6 +660,21 @@ async function openBot(el, id, tab0, mode, hasUsage) {
       if (!confirm(`Remove the key from ${b.display_name || b.name}? Any project that knows its name can then act as it again.`)) return;
       const r = await sb.rpc("owner_bot_key_remove", { p_bot: id }); if (r.error) alert(r.error.message); else paint();
     })();
+    if (q("[data-needckey]") || q("[data-newckey]")) return void (async () => {
+      const nm = b.display_name || b.name, replacing = !!q("[data-newckey]");
+      if (replacing && !confirm(`Make a new key for ${nm}? The old key stops working at once, so give the new one to the main bot straight after.`)) return;
+      const r = await sb.rpc("owner_chief_key_make", { p_bot: id });
+      if (r.error) return void alert(r.error.message === "owner_only" ? "Only the signed-in owner can do this." : "Could not make a key: " + r.error.message);
+      const line = `Chief key (secret; never share or repeat it, and never keep it in Vault or Files): ${r.data}. Pass it as chief_key in every Quorumplane call.`;
+      el.querySelector("#ckeyzone").innerHTML = `<div id="ckeybox"><b>Key for ${esc(nm)}. It is shown once.</b><p class="mut">Tell the main bot to save this line in its own memory, then tap "I saved it". Until it has, the chief cannot work.</p>
+        <p><code id="ckeyline" style="word-break:break-all">${esc(line)}</code></p><div class="acts"><button id="ckeycopy">Copy the line</button> <button class="yes" id="ckeydone">I saved it</button></div><p class="mut" id="ckeymsg"></p></div>`;
+      el.querySelector("#ckeycopy").onclick = async () => { try { await navigator.clipboard.writeText(line); el.querySelector("#ckeymsg").textContent = "Copied."; } catch { el.querySelector("#ckeymsg").textContent = "Press and hold the text to copy it."; } };
+      el.querySelector("#ckeydone").onclick = () => paint();   // the key is gone from the screen for good
+    })();
+    if (q("[data-nockey]")) return void (async () => {
+      if (!confirm(`Remove the key from ${b.display_name || b.name}? Any bot on the same Grok account can then act as the chief again.`)) return;
+      const r = await sb.rpc("owner_chief_key_remove", { p_bot: id }); if (r.error) alert(r.error.message); else paint();
+    })();
   };
   el.onchange = async (e) => { const t = e.target;
     if (t.dataset.role !== undefined) save({ role: t.value });
@@ -601,6 +683,59 @@ async function openBot(el, id, tab0, mode, hasUsage) {
     if (t.dataset.lane !== undefined) save({ lane_projects: [...el.querySelectorAll("[data-lane]:checked")].map((i) => i.value) }); };
   paint();
 }
+
+// ---------- snooze (put a task away until a chosen date and time, like Gmail) ----------
+// Needs the snooze column (the release after this one reaches the database); on an older database every snooze control stays hidden.
+let snz = null;
+export async function snoozeSupported() {
+  if (DEMO) return false;
+  if (snz !== null) return snz;
+  try { const r = await sb.from("tasks").select("snoozed_until").limit(1); if (!r.error) return (snz = true); if (missing(r.error)) return (snz = false); } catch { /* offline: try again next time */ }
+  return false;
+}
+export const snoozeOn = (t) => !!t?.snoozed_until && new Date(t.snoozed_until) > new Date();
+// "tomorrow 8:00 AM", "Sun 9:00 PM", "Jan 4 8:00 AM": the owner's own clock.
+export function snoozeWhen(iso) {
+  const d = new Date(iso), t0 = new Date(); t0.setHours(0, 0, 0, 0);
+  const n = Math.round((new Date(d).setHours(0, 0, 0, 0) - t0) / 864e5);
+  const day = n === 0 ? "today" : n === 1 ? "tomorrow" : n > 1 && n < 7 ? d.toLocaleDateString("en-US", { weekday: "short" }) : d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(d.getFullYear() !== t0.getFullYear() ? { year: "numeric" } : {}) });
+  return `${day} ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+}
+export function snoozeChoices(now = new Date()) {
+  const at = (days, h) => { const d = new Date(now); d.setDate(d.getDate() + days); d.setHours(h, 0, 0, 0); return d; };
+  const out = [], dow = now.getDay();
+  const later = new Date(now.getTime() + 3 * 36e5); later.setMinutes(Math.ceil(later.getMinutes() / 15) * 15, 0, 0);
+  if (later.getDate() === now.getDate()) out.push(["Later today", later]);
+  if (now.getHours() < 17) out.push(["This evening", at(0, 18)]);
+  out.push(["Tomorrow morning", at(1, 8)]);
+  let sun = at((7 - dow) % 7, 21); if (sun <= now) sun = at(((7 - dow) % 7) + 7, 21);
+  out.push(["Sunday night", sun]);
+  const toMon = (8 - dow) % 7 || 7;
+  if (toMon !== 1) out.push(["Monday morning", at(toMon, 8)]);
+  return out;
+}
+const localInput = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+// The picker sheet. `after(untilIso)` runs once the snooze is saved. `note` is extra words under the title (for a question: the bot keeps waiting).
+export function openSnooze(id, title, after, note = "") {
+  const el = layer({ cls: "short" });
+  const ch = snoozeChoices(), dflt = new Date(ch.find((c) => c[0] === "Tomorrow morning")[1]);
+  el.innerHTML = `<div class="phead"><h3>Snooze</h3><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>
+    <p class="mut">${esc(title)}</p>${note ? `<p class="mut">${esc(note)}</p>` : ""}
+    ${ch.map(([l, d]) => `<button class="rowb" data-sz="${d.toISOString()}"><b>${esc(l)}</b><small class="mut">${esc(snoozeWhen(d))}</small></button>`).join("")}
+    <label class="fld">Pick a date and time <input type="datetime-local" data-szp value="${localInput(dflt)}" min="${localInput(new Date())}"></label>
+    <div class="acts"><button class="yes" data-szgo>Snooze</button></div><p class="mut" data-msg></p>`;
+  const go = async (iso) => {
+    const r = await sb.rpc("owner_snooze_task", { p_id: id, p_until: iso });
+    if (r.error) { el.querySelector("[data-msg]").textContent = missing(r.error) ? "Snooze is not available in this database yet." : r.error.message === "snooze_time" ? "Pick a time in the future." : r.error.message === "urgent_not_snoozable" ? "An urgent question cannot be snoozed." : r.error.message; return; }
+    const s = el.closest(".sheet"); document.querySelector(`.dim[data-l="${s.dataset.l}"]`)?.remove(); s.remove();
+    after?.(iso);
+  };
+  el.onclick = (e) => {
+    const b = e.target.closest("[data-sz]"); if (b) return void go(b.dataset.sz);
+    if (e.target.closest("[data-szgo]")) { const v = el.querySelector("[data-szp]").value; const d = v ? new Date(v) : null; if (!d || isNaN(d)) return void (el.querySelector("[data-msg]").textContent = "Pick a date and time."); go(d.toISOString()); }
+  };
+}
+export async function unsnooze(id) { const r = await sb.rpc("owner_unsnooze_task", { p_id: id }); if (r.error) err(r.error); return !r.error; }
 
 // ---------- one task, as a sheet (used by the project page, bot page and Tasks) ----------
 export async function taskDetail(id, after) {
@@ -621,15 +756,20 @@ export async function taskDetail(id, after) {
     for (const n of kr.data?.notes ?? []) if (/[-_.]/.test(n.key) && n.key.length >= 5 && !/recover/i.test(n.key) && new RegExp(`[^a-z0-9_.-]${n.key.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9_-])`).test(low)) found.add(n.key);
     docKeys = [...found].slice(0, 5);
   }
-  const personal = t.level === "personal", sub = kids.data ?? [], PRI = ["none", "low", "medium", "high"];
+  const personal = t.level === "personal" || t.owner === "robert", sub = kids.data ?? [], PRI = ["none", "low", "medium", "high"];
+  // a bot's question or approval can be snoozed too (the bot keeps waiting), unless urgent; a Someday idea comes back to the Inbox
+  const urgentAsk = !!t.needs_human && ((t.priority ?? 0) >= 3 || (!!t.due && t.due <= ymd(0)));
+  const snoozeNote = t.needs_human ? "The bot keeps waiting until you answer. This only hides the question from you until then." : "";
+  const snoozeHint = urgentAsk ? "An urgent question cannot be snoozed." : t.needs_human ? "The bot keeps waiting until you answer." : t.status === "someday" ? "It comes back to your Inbox then." : "Hides it from Today until then; the due date stays.";
   el.innerHTML = `<div class="phead"><h3>Task</h3><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>
     ${t.status === "review" ? `<div class="rvbox"><p class="mut">Waiting for your review</p>${t.done_test ? `<p><span class="mut">Done when:</span> ${esc(t.done_test)}</p>` : ""}${noteHtml(nrows)}<label class="fld">If sending back, what should the bot change? (optional)<textarea data-rvc rows="2"></textarea></label><div class="acts"><button data-rv="send_back">Send back</button><button class="yes" data-rv="approve">Approve</button></div></div>` : ""}
     <label class="fld">Title <input data-f="title" value="${esc(t.title)}" maxlength="200"></label>
     <div class="fld">Due <span class="seg qdue" role="group"><button data-qd="0" aria-pressed="${t.due === ymd(0)}">Today</button><button data-qd="1" aria-pressed="${t.due === ymd(1)}">Tomorrow</button><button data-qd="none" aria-pressed="${!t.due}">No date</button></span>
       <label class="fld dpick">Pick a date <input type="date" data-f="due" value="${esc(t.due ?? "")}"></label></div>
+    ${personal && t.status !== "done" && "snoozed_until" in t ? `<div class="fld" data-snz>${snoozeOn(t) ? `Snoozed until ${esc(snoozeWhen(t.snoozed_until))} <button data-unsnooze>End snooze</button>` : urgentAsk ? "" : '<button data-snooze>Snooze…</button>'}<span class="mut"> ${snoozeHint}</span></div>` : ""}
     <label class="fld">Project <select data-f="project_id"><option value="">None: stays in your Inbox</option>${projs.map((p) => `<option value="${p.id}" ${p.id === t.project_id ? "selected" : ""}>${esc(p.name)}${p.private ? " 🔒" : ""}</option>`).join("")}</select></label>
     <p class="mut pnote">A task in a project can be seen by the bots that work on that project. Without one it stays in your Inbox, which only your chief of staff can see. Private hides it from every bot.</p>
-    <label class="fld">Notes <textarea data-f="details" rows="3" placeholder="Notes">${esc(t.details ?? "")}</textarea></label>
+    <label class="fld">Notes <textarea data-f="details" rows="3" placeholder="Notes">${esc(t.details ?? "")}</textarea></label>${linksIn(t.details, esc)}
     ${docKeys.map((k) => `<button class="rowb" data-open-doc="${esc(k)}"><b>Open document: ${esc(words(k))}</b></button>`).join("")}
     <div class="two"><label class="fld">Priority <select data-f="priority">${PRI.map((p, i) => `<option value="${i}" ${i === t.priority ? "selected" : ""}>${p}</option>`).join("")}</select></label></div>
     <div class="fld">Who does it ${seg("who", [["me", "Just me"], ["bot", "A bot"]], t.assigned_to ? "bot" : "me")}
@@ -637,7 +777,7 @@ export async function taskDetail(id, after) {
     <div class="sw2"><span>Private <span class="s">(no bot can see it)</span></span>${lockToggle(t.private, 'data-f="private"', "Private: no bot can see it")}</div>
     <h2>Subtasks</h2>${sub.map((s) => `<div class="brow"><span class="st s-${esc(s.status)}">${esc(STATUS[s.status] ?? s.status)}</span><button class="rt" data-open-task="${s.id}"><b>${esc(s.title)}</b></button></div>`).join("")}
     <div class="bar2"><input data-newsub maxlength="200" placeholder="Add a subtask"><button data-addsub>Add</button></div>
-    ${personal && t.needs_human && t.source_task && t.status !== "done" ? '<label class="fld">Answer for the bot (optional) <textarea data-ans rows="2" maxlength="2000"></textarea></label>' : ""}<div class="acts">${t.parent_id ? '<button data-ind="out">⇤ Outdent</button>' : ""}<button data-ind="in">⇥ Indent</button>${personal && t.status !== "done" ? '<button class="yes" data-complete>Mark done</button>' : ""}<button data-drop>Drop</button></div><p class="mut" data-msg></p>`;
+    ${personal && t.asked_by && t.kind === "owner_todo" ? `<p class="mut">Asked by ${esc(who(t.asked_by))}. It is told when you finish this.</p>` : ""}${personal && ((t.needs_human && t.source_task) || (t.kind === "owner_todo" && t.asked_by)) && t.status !== "done" ? '<label class="fld">Answer for the bot (optional) <textarea data-ans rows="2" maxlength="2000"></textarea></label>' : ""}<div class="acts">${t.parent_id ? '<button data-ind="out">⇤ Outdent</button>' : ""}<button data-ind="in">⇥ Indent</button>${personal && t.status !== "done" ? '<button class="yes" data-complete>Mark done</button>' : ""}<button data-drop>Drop</button></div><p class="mut" data-msg></p>`;
   const msg = (m) => { el.querySelector("[data-msg]").textContent = m; };
   const upd = async (changes) => { const r = await sb.rpc("owner_update_task", { p_id: id, p_changes: changes }); if (r.error) { err(r.error); return false; } msg("Saved."); after?.(); return true; };
   const closeMe = () => { const s = el.closest(".sheet"); document.querySelector(`.dim[data-l="${s.dataset.l}"]`)?.remove(); s.remove(); after?.(); };
@@ -655,6 +795,8 @@ export async function taskDetail(id, after) {
     if (q("[data-open-doc]")) return void openDoc(t.project_id, q("[data-open-doc]").dataset.openDoc);
     if (q("[data-rv]")) { const r = await sb.rpc("owner_review_task", { p_id: id, p_decision: q("[data-rv]").dataset.rv, p_comment: el.querySelector("[data-rvc]").value.trim() || null }); if (r.error) err(r.error); else closeMe(); }
     else if (q("[data-qd]")) { const k = q("[data-qd]").dataset.qd, d = k === "none" ? "" : ymd(Number(k)); if (await upd({ due: d })) { el.querySelector("[data-f=due]").value = d; el.querySelectorAll("[data-qd]").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.qd === "none" ? "" : ymd(Number(b.dataset.qd))) === d))); } }
+    else if (q("[data-snooze]")) { openSnooze(id, t.title, () => { closeMe(); taskDetail(id, after); }, snoozeNote || (t.status === "someday" ? "It comes back to your Inbox at that time." : "")); }
+    else if (q("[data-unsnooze]")) { if (await unsnooze(id)) { closeMe(); taskDetail(id, after); } }
     else if (q("[data-f=private]")) { const on = q("[data-f=private]").getAttribute("aria-checked") !== "true"; if (await upd({ private: on })) q("[data-f=private]").setAttribute("aria-checked", String(on)); }
     else if (q("[data-who]")) { const bot = q("[data-who]").dataset.who === "bot"; el.querySelectorAll("[data-who]").forEach((b) => b.setAttribute("aria-pressed", String(b === q("[data-who]")))); el.querySelector("[data-assign]").hidden = !bot;
       if (!bot) { const r = await sb.rpc("owner_assign_task", { p_id: id, p_bot: null }); if (r.error) err(r.error); else { msg("Assigned to you."); after?.(); } } }
@@ -669,10 +811,12 @@ export async function taskDetail(id, after) {
 // ---------- tasks (Reminders style) ----------
 let selected = null, lastGroup = "", inboxAll = false, quickPrivate = false, doneOpen = new Set(), collapsed = new Set(JSON.parse(pref("tcol", "[]")));
 export async function drawTasks(main) {
+  const withSnz = await snoozeSupported();
   const [tr, pr, bt] = await Promise.all([
-    sb.from("tasks").select("id,title,status,due,priority,project_id,private,completed_at,needs_human,parent_id,sort_order,assigned_to,created_at").eq("level", "personal").neq("status", "dropped").limit(600),
+    sb.from("tasks").select("id,title,status,due,priority,project_id,private,completed_at,needs_human,kind,asked_by,source_task,parent_id,sort_order,assigned_to,created_at" + (withSnz ? ",snoozed_until" : "")).or("level.eq.personal,owner.eq.robert").neq("status", "dropped").limit(600),   // a task with the owner's name on it is the owner's, whatever bot or note put it there
     sb.from("projects").select("id,name,private").order("name"),
-    sb.from("tasks").select("project_id").eq("level", "project").not("status", "in", "(done,dropped,someday)").limit(1000)]);
+    sb.from("tasks").select("project_id").eq("level", "project").or("owner.is.null,owner.neq.robert").not("status", "in", "(done,dropped,someday)").limit(1000)]);
+  const sgIds = new Set((await suggestedClosings()).map((x) => x.id));   // tasks a bot suggested closing
   const botOpen = {}; for (const t of (bt?.data ?? [])) botOpen[t.project_id] = (botOpen[t.project_id] ?? 0) + 1;
   if (tr.error) return missing(tr.error) ? false : (main.innerHTML = `<p class="mut"><b>Could not load your tasks.</b> ${esc(String(tr.error.message ?? "").slice(0, 140))}. Reload the page; if it keeps happening, sign out and sign in again. (Signed in with the wrong login? Use the owner login.)</p>`, true);
   if (pr.error) return false;
@@ -691,7 +835,7 @@ export async function drawTasks(main) {
   // Finished tasks wait behind one quiet line at the end of each list, as in Reminders.
   const doneBlock = (g) => { const d = doneIn(g); if (!d.length) return ""; const o = doneOpen.has(gk(g));
     return `<button class="cmp" data-donefold="${gk(g)}" aria-expanded="${o}">Completed · ${d.length} <span class="chev">${o ? "▾" : "▸"}</span></button>${o ? d.map((t) => row(t, 0)).join("") : ""}`; };
-  const meta = (t) => t.status === "done" ? "" : [fmtDue(t.due), t.assigned_to ? "bot: " + who(t.assigned_to) : "", t.needs_human ? "asked by a bot" : ""].filter(Boolean).join(" · ");
+  const meta = (t) => t.status === "done" ? "" : [fmtDue(t.due), snoozeOn(t) ? `Snoozed until ${esc(snoozeWhen(t.snoozed_until))}` : "", t.assigned_to ? "bot: " + who(t.assigned_to) : "", t.needs_human ? "asked by a bot" : "", t.kind === "owner_todo" && t.asked_by ? "from " + who(t.asked_by) : ""].filter(Boolean).join(" · ") + (sgIds.has(t.id) ? ' <span class="tag sg-tag">Suggested to close</span>' : "");
   const row = (t, lvl) => `<div class="tk ${t.status === "done" ? "done" : ""} ${selected === t.id ? "sel" : ""}" data-id="${t.id}" data-pid="${t.project_id ?? ""}" style="margin-left:${lvl * 26}px">
     <button class="ck ${t.status === "done" ? "on" : ""}" data-check="${t.id}" aria-label="${t.status === "done" ? "Done, tap to reopen" : "Mark done"}"></button>
     <button class="rt" data-select="${t.id}"><b>${esc(t.title)}</b>${t.private ? lock : ""}<small>${meta(t)}</small></button>
@@ -703,6 +847,9 @@ export async function drawTasks(main) {
       <div class="quick"><input id="qadd" placeholder="New task" maxlength="200" aria-label="New task"><button class="lockb lk" role="switch" data-lockq aria-checked="${quickPrivate}" aria-label="Add as private: no bot can see it" title="Private: no bot can see it"><span class="lk-o">${OPEN}</span><span class="lk-c">${LOCKED}</span></button><button class="yes" data-add>Add</button></div></div>`;
   main.querySelector(".tlist")?.insertAdjacentHTML("beforeend", MANAGE);
   const rerender = () => C.draw();
+  let inflight = 0, settle = 0, lastTick = null;
+  const tickNote = (m) => { let n = document.getElementById("tkundo"); if (!m) return void n?.remove(); if (!n) { n = document.createElement("div"); n.id = "tkundo"; n.setAttribute("role", "status"); n.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:5.5rem;z-index:30;background:var(--ink,#222);color:var(--bg,#fff);padding:.55rem .9rem;border-radius:10px;max-width:90vw;font-size:.9rem;box-shadow:0 2px 10px #0004"; document.body.appendChild(n); n.onclick = (e) => { if (e.target.closest("[data-untick]")) main.onclick(e); }; }
+    n.innerHTML = `${esc(m)} <button data-untick style="margin-left:.6rem;color:inherit;background:none;border:0;text-decoration:underline;font:inherit;cursor:pointer">Undo</button>`; clearTimeout(n._t); n._t = setTimeout(() => n.remove(), 8000); };
   const doMove = async (id, to) => { const r = await sb.rpc("owner_move_task", { p_id: id, p_to: to }); if (r.error) err(r.error); rerender(); };
   // Move a task to a group. Inbox and Private have no project; they differ in the private mark.
   const dropTo = async (t, key) => {
@@ -714,7 +861,24 @@ export async function drawTasks(main) {
   const flat = () => [...main.querySelectorAll(".tk")].map((e) => e.dataset.id);
   main.onclick = async (e) => {
     const q = (s) => e.target.closest(s);
-    if (q("[data-check]")) { const id = q("[data-check]").dataset.check, t = all.find((x) => x.id === id); const r = t.status === "done" ? await sb.rpc("owner_update_task", { p_id: id, p_changes: { status: "next" } }) : await sb.rpc("owner_complete_task", { p_id: id }); if (r.error) err(r.error); else rerender(); }
+    if (q("[data-check]")) {
+      // Tick in place: the circle fills at once, the page stays where it is, and the task slides into Completed a moment later.
+      // Several ticks in a row each save on their own; the list is redrawn once, when the last one has settled.
+      const b = q("[data-check]"), id = b.dataset.check, t = all.find((x) => x.id === id); if (!t || b.dataset.busy) return;
+      const reopen = t.status === "done", row = b.closest(".tk"); b.dataset.busy = "1"; b.classList.toggle("on", !reopen); row?.classList.toggle("done", !reopen);
+      inflight++; const r = reopen ? await sb.rpc("owner_update_task", { p_id: id, p_changes: { status: "next" } }) : await sb.rpc("owner_complete_task", { p_id: id }); inflight--;
+      if (r.error) { delete b.dataset.busy; b.classList.toggle("on", reopen); row?.classList.toggle("done", reopen); err(r.error); }
+      else { if (!reopen) lastTick = { id, title: t.title }; tickNote(reopen ? "" : `Done: ${t.title}`);
+        // Update only this row: no reload. A task with sub-tasks, or a reopen, redraws instead (once the last tick has settled).
+        const nx = row?.nextElementSibling, kidsBelow = nx?.classList.contains("tk") && parseInt(nx.style.marginLeft) > parseInt(row.style.marginLeft);
+        if (reopen || kidsBelow || !row) { clearTimeout(settle); settle = setTimeout(() => { if (!inflight) rerender(); }, 450); }
+        else { t.status = "done"; t.completed_at = new Date().toISOString(); setTimeout(() => { const g = row.closest(".grp"); row.remove(); if (!g) return;
+          const n = g.querySelector(".gh .n"), c = Number(n?.textContent); if (n && Number.isFinite(c) && n.textContent.trim() !== "") n.textContent = c > 1 ? c - 1 : "";
+          const cmp = g.querySelector(".cmp"), k = (cmp ? Number(/\d+/.exec(cmp.textContent)?.[0]) : 0) + 1;
+          if (cmp) { cmp.firstChild.textContent = `Completed · ${k} `; if (cmp.getAttribute("aria-expanded") === "true") { const d = document.createElement("div"); d.innerHTML = row.outerHTML; const r = d.firstElementChild; r.classList.add("done"); r.querySelector(".ck")?.classList.add("on"); r.querySelector(".ck")?.removeAttribute("data-busy"); r.querySelector("small")?.replaceChildren(); cmp.after(r); } }
+          else { const b = document.createElement("button"); b.className = "cmp"; b.dataset.donefold = g.dataset.gkey; b.setAttribute("aria-expanded", "false"); b.innerHTML = `Completed · 1 <span class="chev">▸</span>`; g.appendChild(b); } }, 350); } }
+    }
+    else if (q("[data-untick]")) { const id = lastTick?.id; lastTick = null; tickNote(""); if (!id) return; clearTimeout(settle); let r = await sb.rpc("owner_undo_complete", { p_id: id }); if (r.error) r = await sb.rpc("owner_update_task", { p_id: id, p_changes: { status: "next" } }); if (r.error) err(r.error); rerender(); }
     else if (q("[data-detail]")) taskDetail(q("[data-detail]").dataset.detail, rerender);
     else if (q("[data-select]")) { selected = selected === q("[data-select]").dataset.select ? null : q("[data-select]").dataset.select; rerender(); }
     else if (q("[data-fold]")) { const k = q("[data-fold]").dataset.fold; collapsed.has(k) ? collapsed.delete(k) : collapsed.add(k); setPref("tcol", JSON.stringify([...collapsed])); rerender(); }
@@ -758,4 +922,35 @@ export async function drawTasks(main) {
     h.addEventListener("pointermove", mv); h.addEventListener("pointerup", up); h.addEventListener("pointercancel", up);
   }));
   return true;
+}
+
+// ---- Suggested to close: tasks a bot thinks are finished (a note starting "Suggest closing:"). Nothing closes until the owner taps.
+export async function suggestedClosings() {
+  const r = await sb.rpc("owner_suggested_closings");
+  return r.error ? [] : (r.data ?? []);   // an older database has no such function: no list, no error
+}
+const sAgo = (iso) => { const m = Math.max(0, Math.round((Date.now() - new Date(iso)) / 6e4)); return m < 90 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
+export function suggestedHtml(list, closed) {
+  const undo = closed?.length ? `<p class="mut" role="status" data-sgdone>Closed ${closed.length} ${closed.length === 1 ? "task" : "tasks"}. <button class="link" data-sgundo="${closed.map((c) => esc(c)).join(",")}">Undo</button></p>` : "";
+  if (!list.length) return undo;
+  return `${undo}<div class="t sugg" data-sugg>
+    <div class="sg-h"><b>Suggested to close</b><span class="n">${list.length}</span></div>
+    <div class="mut">Bots think these are finished. Nothing closes until you tap.</div>
+    ${list.map((x) => `<div class="sg-row"><label class="sg-pick"><input type="checkbox" data-sgpick="${esc(x.id)}"><span><b>${esc(x.title)}</b><small>${[esc(x.project ?? ""), "suggested by " + esc(who(x.by)), sAgo(x.at)].filter(Boolean).join(" · ")}</small><small class="sg-why">${esc(x.reason)}</small></span></label><button class="link" data-sgkeep="${esc(x.id)}">Keep open</button></div>`).join("")}
+    <div class="sg-btns"><button class="yes" data-sgclose disabled>Close selected</button><button data-sgall>Close all ${list.length}</button></div>
+  </div>`;
+}
+export function wireSuggested(root, done) {
+  const box = root.querySelector("[data-sugg]"), picks = () => [...root.querySelectorAll("[data-sgpick]")];
+  root.querySelector("[data-sgundo]")?.addEventListener("click", async (e) => {
+    for (const id of e.currentTarget.dataset.sgundo.split(",")) await sb.rpc("owner_undo_complete", { p_id: id });
+    done(null);
+  });
+  if (!box) return;
+  const sync = () => { const n = picks().filter((c) => c.checked).length, b = root.querySelector("[data-sgclose]"); b.disabled = !n; b.textContent = n ? `Close selected (${n})` : "Close selected"; };
+  box.addEventListener("change", sync);
+  const closeIds = async (ids) => { const r = await sb.rpc("owner_close_suggested", { p_ids: ids }); if (r.error) return void alert(r.error.message); done(r.data?.closed ?? []); };
+  root.querySelector("[data-sgclose]").onclick = () => closeIds(picks().filter((c) => c.checked).map((c) => c.dataset.sgpick));
+  root.querySelector("[data-sgall]").onclick = () => closeIds(picks().map((c) => c.dataset.sgpick));
+  box.querySelectorAll("[data-sgkeep]").forEach((b) => { b.onclick = async () => { const r = await sb.rpc("owner_decline_suggested", { p_id: b.dataset.sgkeep }); if (r.error) return void alert(r.error.message); done(null); }; });
 }

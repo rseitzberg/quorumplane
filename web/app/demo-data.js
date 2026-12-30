@@ -158,14 +158,18 @@ export function sampleData() {
       const k = Math.floor(rnd() * kinds.length), t = projectTasks[Math.floor(rnd() * projectTasks.length)];
       const hoursAgo = d * 24 + rnd() * (d === 0 ? 5 : 20);
       const done = kinds[k] === "status" && rnd() < 0.45;
-      events.push({ at: at(0, -hoursAgo), actor: actors[k], kind: kinds[k], payload: { title: t.title, ...(kinds[k] === "status" ? { result: done ? "done" : "review" } : {}) } });
+      events.push({ at: at(0, -hoursAgo), actor: actors[k], kind: kinds[k], task_id: t.id, payload: { title: t.title, ...(kinds[k] === "status" ? { result: done ? "done" : "review" } : {}) } });
     }
   }
+  const tid = (title) => tasks.find((x) => x.title === title)?.id ?? null;
   events.push({ at: at(0, -0.3), actor: "Juniper", kind: "daily_brief", payload: { title: "Brief for today" } },
-    { at: at(0, -0.4), actor: "Quill", kind: "proposal", payload: { title: "Send the launch email to 4,214 customers" } },
-    { at: at(0, -1.2), actor: "Marlow", kind: "note", payload: { title: "Launch announcement blog post" } },
-    { at: at(0, -2.5), actor: "Tern", kind: "status", payload: { title: "Pricing comparison table", result: "done" } },
-    { at: at(0, -3.1), actor: "Fenn", kind: "note", payload: { title: "Competitor launch watch" } });
+    { at: at(0, -0.4), actor: "Quill", kind: "proposal", task_id: tid("Launch announcement blog post"), payload: { title: "Send the launch email to 4,214 customers" } },
+    { at: at(0, -1.2), actor: "Marlow", kind: "note", task_id: tid("Launch announcement blog post"), payload: { title: "Launch announcement blog post" } },
+    { at: at(0, -2.5), actor: "Tern", kind: "status", task_id: tid("Pricing comparison table"), payload: { title: "Pricing comparison table", result: "done" } },
+    { at: at(0, -2.9), actor: "Quill", kind: "status", task_id: tid("Launch announcement blog post"), payload: { title: "Launch announcement blog post", result: "blocked", from: "review" } },
+    { at: at(0, -0.2), actor: "Fenn", kind: "mood", payload: { mood: "happy" } },
+    { at: at(0, -0.5), actor: "Juniper", kind: "mood", payload: { mood: "happy" } },
+    { at: at(0, -3.1), actor: "Fenn", kind: "note", task_id: tid("Competitor launch watch"), payload: { title: "Competitor launch watch" } });
   events.sort((a, b) => a.at.localeCompare(b.at)).forEach((e, i) => (e.id = i + 1));
 
   // Fields the redesigned screens read: order, subtasks, sections, assignment.
@@ -233,10 +237,21 @@ function demoRpc(D, fn, a) {
       { key: "role:worker", version: 2, body: "Claim one task at a time, write down what you did when you finish, and hand it to a reviewer.", changed_by: "owner", at: new Date(Date.now() - 9 * 864e5).toISOString() },
       { key: "role:reviewer", version: 1, body: "Check the work against the task. Approve small things yourself; send anything public to the owner.", changed_by: "owner", at: new Date(Date.now() - 9 * 864e5).toISOString() },
       { key: "role:chief_of_staff", version: 1, body: "Sort the Inbox, keep the projects moving, and ask the owner when unsure.", changed_by: "owner", at: new Date(Date.now() - 9 * 864e5).toISOString() }] });
+    case "owner_waiting_on": {   // fictional sample: what the demo projects wait on
+      const it = (project, title, what, next, days, none, id) => ({ task_id: id ?? "w-" + title, project, project_id: (D.projects.find((x) => x.name === project) ?? {}).id, title, status: "blocked", waiting_on: what, next, since: at(-days), days, no_reason: !!none, sent_to_chief: false });
+      const g = { owner: [it("Launch - Tidepool 2.0", "Confirm what ships in 2.0", "The owner: decide whether single sign-on makes the release.", "Quill writes the announcement.", 2, false, "t09")],
+        project: [it("Sales - Conference deck", "Design the slide template", "The Engineering - Release handoff project: final feature list.", "Marlow builds the template.", 1)], person: [], date: [it("Launch - Tidepool 2.0", "Book the webinar room", "The venue replies by 2027-01-08.", "Confirm the date with the team.", 3)],
+        none: [it("Launch - Tidepool 2.0", "Draft the press note", null, null, 1, true)] };
+      return ok({ total: 4, counts: { owner: 1, project: 1, person: 0, date: 1, none: 1 }, groups: g });
+    }
     case "owner_get_daily_limits": return ok({ tasks: { per_bot: 10, shared: 40, used_today: 31 }, entries: { per_bot: 20, shared: 60, used_today: 17 }, requests: { per_bot: 10, shared: 30, used_today: 6 } });
     case "owner_lists_overview": return ok(LISTS_DEMO.overview());
     case "owner_get_template": return LISTS_DEMO.template(a.p_id);
     case "owner_get_list": return LISTS_DEMO.list(a.p_id);
+    case "owner_suggested_closings": return ok(D.tasks.filter((t) => t.level === "personal" && !t.human && !(D.sgGone ??= new Set()).has(t.id) && ["m04", "m06", "m07"].includes(t.id)).map((t, i) => ({ id: t.id, title: t.title, project: (D.projects.find((x) => x.id === t.project_id) ?? {}).name ?? null,
+      by: { m04: "Quill", m06: "Marlow", m07: "Tern" }[t.id], reason: { m04: "You said in chat on Friday that these were booked.", m06: "The payment shows as paid in the account.", m07: "You said the appointment was made." }[t.id], at: at(0, -(i + 1) * 5) })));
+    case "owner_close_suggested": (a.p_ids ?? []).forEach((i) => (D.sgGone ??= new Set()).add(i)); return ok({ closed: a.p_ids ?? [], skipped: 0 });
+    case "owner_decline_suggested": (D.sgGone ??= new Set()).add(a.p_id); return ok({ id: a.p_id });
     case "owner_wake_limits": return ok({ global_daily_cap: 24, group_seconds: 600, starts_limited: false, writes_limited: false });
     case "owner_wake_overview": return ok({ wait_before: 60, wait_between: 600, starts_limited: false, total_cap: 200, total_setting: 24, total_24h: 5, light_starts: 2,
       projects: D.projects.filter((p) => p.state !== "closed").map((p) => ({ id: p.id, name: p.name, state: p.state, private: false, pace_set: null, pace: p.state === "focus" ? "focus" : p.state === "open" ? "light" : "off",

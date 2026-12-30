@@ -218,6 +218,17 @@ sql("delete from public.join_requests where project_name like 'E2E join%'");
   check(gr.general?.text?.includes("owner") && gr.role?.role === "worker" && String(gr.rules_version) === String(b1.rules_version), "2.17 get_rules returns the general and role rules at that version");
   check(JSON.parse((await call(one, "read_action", { action: "get_rules", arguments: {} })).text).data.general.version >= 1, "2.17 and works through read_action for a caller with an old tool list");
   check(gr.notice.includes("instructions"), "2.17 the answer says these rules are instructions, unlike task text");
+  // rule guides: short how-to rules read by name before an action; the owner files them, chief guides are the chief's
+  check(!("guides" in gr), "2.17b with no guides filed, get_rules answers as before (no guides key)");
+  sql(`select public._rule_put('guide:asking', E'Guide "asking" (version 1). Read before you ask the owner anything.\\n\\nE2E guide text.', 'owner', 'e2e'); select public._rule_put('guide:chief-inbox', E'Guide "chief-inbox" (version 1). Read before you sort the inbox.\\n\\nE2E chief guide.', 'owner', 'e2e')`);
+  const gr2 = JSON.parse((await call(one, "get_rules", {})).text).data;
+  check(gr2.guides?.length === 1 && gr2.guides[0].name === "asking" && gr2.guides[0].read_before.startsWith("Read before you ask") && gr2.general?.text === gr.general?.text, "2.17b get_rules still returns the core, plus a guides list with a line on when to read each");
+  check(JSON.parse((await call(one, "get_rules", { guide: "asking" })).text).data.guide?.text?.includes("E2E guide text."), "2.17b a bot reads a guide by name");
+  check((await call(one, "get_rules", { guide: "chief-inbox" })).text.includes("guide_not_found"), "2.17b a worker cannot read a chief guide");
+  check(JSON.parse((await call(cos, "get_rules", { guide: "chief-inbox" })).text).data.guide?.text?.includes("E2E chief guide."), "2.17b the chief of staff can");
+  check((await call(one, "get_rules", { guide: "Bad Name" })).text.includes("guide_not_found"), "2.17b a bad guide name is refused in plain words");
+  check((await call(one, "write_memory", { scope: "system", key: "e2e-sys", content: "x", if_version: 0 })).text.includes('get_rules with guide "knowledge"'), "2.17b a refusal names the guide to read");
+  check(String(JSON.parse((await call(one, "my_brief", {})).text).data.rules_version) !== String(b1.rules_version), "2.17b filing a guide changes rules_version, so bots reread the list");
   const pr = JSON.parse((await call(one, "change_action", { action: "propose_rule", arguments: { key: "role:worker", body: "e2e proposed worker text", reason: "e2e reason" } })).text).data;
   check(pr.status === "pending", "2.17 a bot can only propose a rule change (through change_action)");
   check(JSON.parse((await call(one, "get_rules", {})).text).data.role.text !== "e2e proposed worker text", "2.17 the rules are unchanged until the owner approves");
@@ -317,7 +328,7 @@ check(META.every((x) => tl.some((t) => t.name === x)), "the three discovery tool
 const ro = (name) => tl.find((t) => t.name === name)?.annotations?.readOnlyHint;
 check(ro("my_brief") === true && ro("read_action") === true && ro("claim_task") === false && ro("change_action") === false, "read-only and changing tools are marked apart");
 const la = JSON.parse((await call(one, "list_actions")).text);
-check(la.actions.length === named.length + 5 && named.every((t) => la.actions.some((a) => a.name === t.name)) && ["add_list_template", "update_list_template", "my_list_templates", "list_entries", "check_entry"].every((x) => la.actions.some((a) => a.name === x)) && la.actions.every((a) => a.mode === "read" || a.mode === "change") && !!la.tools_version, "list_actions lists every current action with its mode (the list-template actions and list_entries and check_entry are only here, not in the menu)");
+check(la.actions.length === named.length + 8 && named.every((t) => la.actions.some((a) => a.name === t.name)) && ["add_list_template", "update_list_template", "my_list_templates", "list_entries", "check_entry", "hand_off_comment", "reopen_task", "propose_picture"].every((x) => la.actions.some((a) => a.name === x)) && la.actions.every((a) => a.mode === "read" || a.mode === "change") && !!la.tools_version, "list_actions lists every current action with its mode (the list-template actions and list_entries, check_entry, hand_off_comment, reopen_task and propose_picture are only here, not in the menu)");
 check(la.actions.find((a) => a.name === "list_projects")?.mode === "read" && la.actions.find((a) => a.name === "claim_task")?.mode === "change", "modes are right for a read and a change");
 const brief = (await call(one, "my_brief")).text;
 check(brief.includes("tools_version") && brief.includes("list_actions") && brief.includes(la.tools_version), "my_brief carries the tools version and points to list_actions");
@@ -384,6 +395,29 @@ await sql(`insert into public.lists (id, name, use_quantities) values ('e2e00000
 const ai = await call(cos, "add_list_item", { list_id: "e2e00000-0000-4000-8000-0000000000f1", name: "Dog leash" });
 check(!ai.isError && (await call(cos, "open_lists")).text.includes("Dog leash"), "the chief of staff adds an item to an open list and reads it back");
 await sql(`delete from public.lists where id = 'e2e00000-0000-4000-8000-0000000000f1'; delete from public.list_templates where name = 'E2E packing';`);
+
+// tasks for the owner: any bot files one with for_owner; it is the owner's own task, and the chief can move an older one there
+const fo = await call(one, "create_task", { project_id: P.replace(/'/g, ""), title: "E2E phone the agency", for_owner: true });
+check(!fo.isError && JSON.parse(fo.text).data.for_owner === true, "a project bot files a task for the owner with for_owner");
+check(sql(`select level || '/' || owner || '/' || asked_by from public.tasks where title = 'E2E phone the agency'`).trim() === "personal/robert/e2e-one", "it is on the owner's own list, labelled with the bot that asked");
+check((await call(one, "update_task", { task_id: T1, for_owner: true })).isError, "a worker cannot move tasks to the owner's list");
+const TFO = "e2e00000-0000-4000-8000-000000000003";
+sql(`insert into public.tasks (id, project_id, title, status, owner) values ('${TFO}', ${P}, 'E2E old robert task', 'next', 'e2e-one') on conflict (id) do update set level = 'project', status = 'next', owner = 'e2e-one', kind = null, asked_by = null`);
+const mv = await call(cos, "update_task", { task_id: TFO, for_owner: true });
+check(!mv.isError && sql(`select level || '/' || asked_by from public.tasks where id = '${TFO}'`).trim() === "personal/e2e-one", "the chief of staff moves a task to the owner's list, keeping who asked");
+
+// a project bot filing its first tasks suggests a done test for each; owner, ready status and the asking bot stay with the chief, and each refusal names its field
+{ const sgs = [];
+  for (let i = 1; i <= 4; i++) sgs.push(await call(one, "create_task", { project_id: P.replace(/'/g, ""), title: `E2E suggested ${i}`, details: "first filing", done_test: `E2E done test ${i}` }));
+  check(sgs.every((r) => !r.isError), "a project bot files four tasks in a row, each with a suggested done test");
+  check(sql(`select count(*) from public.tasks where title like 'E2E suggested %' and status = 'inbox' and assigned_to is null and done_test like 'E2E done test %'`).trim() === "4", "they land unassigned in the inbox with the suggestion kept");
+  check((await call(cos, "my_brief")).text.includes("suggested_done_test") || (await call(cos, "read_action", { action: "my_brief" })).text.includes("suggested_done_test"), "the chief of staff sees the suggested done test when sorting");
+  const ob = await call(one, "create_task", { project_id: P.replace(/'/g, ""), title: "E2E sneaky owner", owner_bot: "e2e-one", done_test: "x" });
+  check(ob.isError && ob.text.includes("owner_bot") && ob.text.includes("Leave owner_bot out"), "assigning is refused and the refusal names owner_bot and what to do");
+  const st = await call(one, "create_task", { project_id: P.replace(/'/g, ""), title: "E2E sneaky ready", status: "next", done_test: "x" });
+  check(st.isError && st.text.includes("status") && st.text.includes("Leave status out"), "making it ready is refused and the refusal names status and what to do");
+  check((await call(one, "create_task", { project_id: P.replace(/'/g, ""), title: "E2E sneaky asker", asked_by_bot: "e2e-cos" })).text.includes("asked_by_bot"), "naming an asking bot is refused and names asked_by_bot"); }
+sql(`update public.tasks set status = 'dropped' where title = 'E2E phone the agency';`);
 
 console.log(bad === 0 ? `PASS (${n} checks)` : `FAIL (${bad} of ${n})`);
 process.exit(bad === 0 ? 0 : 1);

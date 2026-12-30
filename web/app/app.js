@@ -10,6 +10,9 @@ if (!DEMO && (!url || !key)) { document.getElementById("main").innerHTML = '<p c
 // The public demo never contacts a database: it draws these same screens from sample data (demo-data.js).
 const sb = DEMO ? (await import("./demo-data.js")).demoClient() : window.supabase.createClient(url, key);
 const $ = (id) => document.getElementById(id);
+const getP = (k, d) => { try { return localStorage.getItem("qp_" + k) ?? d; } catch { return d; } }, setP = (k, v) => { try { localStorage.setItem("qp_" + k, v); } catch {} };
+const holOff = () => new Set(String(getP("holidays_off", "")).split(",").filter(Boolean));
+import { FESTIVE } from "./characters.js";
 const esc = (s) => String(s ?? "").replace(/[&<>"'`]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "`": "&#96;" }[c]));
 const SS = DEMO ? null : await import("./second-step.js");   // the owner's second sign-in step (security keys, authenticator app, emergency key)
 if (SS) SS.init({ sb, esc, url });
@@ -21,7 +24,7 @@ const COLS = ["inbox", "next", "doing", "review", "done"];
 let view = DEMO ? "about" : "today", editing = null, lastDone = null;
 
 const ICO = { inbox: "M4 13l2-8h12l2 8 M4 13v6h16v-6 M4 13h5l1 2h4l1-2h5", today: "M5 5h14v15H5z M5 10h14 M9 3v4 M15 3v4", tasks: "M12 3a9 9 0 100 18 9 9 0 000-18z M8 12l3 3 5-6", lists: "M9 6h11 M9 12h11 M9 18h11 M4 6h.01 M4 12h.01 M4 18h.01", approvals: "M5 13l4 4L19 7",
-  projects: "M3 7h18v12H3z M3 7l2-3h5l2 3", bots: "M5 8h14v10H5z M12 4v4 M9 13h.01 M15 13h.01", dashboards: "M4 20V10 M10 20V4 M16 20v-7 M22 20H2", activity: "M3 12h4l3-8 4 16 3-8h4",
+  projects: "M3 7h18v12H3z M3 7l2-3h5l2 3", bots: "M9 11a3 3 0 100-6 3 3 0 000 6z M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6 M16.5 11a2.5 2.5 0 100-5 M17 14c2.4.2 4 2.2 4 5", dashboards: "M4 20V10 M10 20V4 M16 20v-7 M22 20H2", activity: "M3 12h4l3-8 4 16 3-8h4",
   about: "M12 3a9 9 0 100 18 9 9 0 000-18z M12 11v6 M12 7.5h.01", knowledge: "M5 4h10a3 3 0 013 3v13H8a3 3 0 01-3-3z M8 8h6 M8 12h6",
   rules: "M6 3h12v18H6z M9 8h6 M9 12h6 M9 16h4", settings: "M12 8a4 4 0 100 8 4 4 0 000-8z M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M4.9 19.1L7 17 M17 7l2.1-2.1" };
 const ICO_EXTRA = {};   // menu-only icons (not pages); the Inbox is a page now
@@ -29,7 +32,7 @@ const icon = (n) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none"
 const NAV = DEMO ? [["Start here", ["about"]], ["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["inbox", "tasks", "lists"]], ["Manage", ["projects", "approvals", "bots", "rules", "knowledge", "settings"]]]
   : [["Monitor", ["today", "dashboards", "activity"]], ["Personal", ["inbox", "tasks", "lists"]], ["Manage", ["projects", "approvals", "bots", "rules", "knowledge", "settings"]]];
 let LISTS_OK = true;   // false when the connected database has no list functions yet (the app can be newer than the database)
-const label = (v) => v === "about" ? "About this demo" : v[0].toUpperCase() + v.slice(1);
+const label = (v) => v === "about" ? "About this demo" : v === "bots" ? "Team" : v[0].toUpperCase() + v.slice(1);
 const left = (t) => { if (!t) return ""; const m = Math.round((new Date(t) - Date.now()) / 60000);
   return m < 0 ? "expired" : m < 60 ? `${m} min left` : m < 1440 ? `${Math.round(m / 60)} h left` : `${Math.round(m / 1440)} d left`; };
 const setMenu = (open) => { const wasOpen = document.body.classList.contains("menu-open"); document.body.classList.toggle("menu-open", open); $("menuB")?.setAttribute("aria-expanded", String(open)); if (open) $("nav")?.querySelector("[data-v]")?.focus(); else if (wasOpen) $("menuB")?.focus(); };
@@ -73,7 +76,7 @@ function shell() {
     if (act) return void sheetAct(act);
     if (info) return openSheet(info.dataset.info);
     if (goEl && goEl.dataset.go in ICO) { closeSheet(); go(goEl.dataset.go); return; }
-    const gt = t.closest("[data-goto]"); if (gt) return void go(gt.dataset.goto);
+    const gt = t.closest("[data-goto]"); if (gt) { closeSheet(); return void go(gt.dataset.goto); }
     const op = t.closest("[data-open]"); if (op && !t.closest(".sheet")) return void go(`${view}/${op.dataset.open}`);
     if (t.closest("[data-connect]")) return void openConnect();
     const pv = t.closest("[data-pv]"); if (pv) { try { localStorage.setItem("qp_pv", pv.dataset.pv); } catch { /* private mode */ } return void draw(); }
@@ -98,17 +101,19 @@ async function refreshBadge() {
 async function attention() {
   const n = async (q) => { try { const r = await q; return r.error ? 0 : r.count ?? 0; } catch { return 0; } };
   const live = ["done", "dropped", "someday", "waiting"], today = V.ymd(0);
+  const awake = (await V.snoozeSupported()) ? `snoozed_until.is.null,snoozed_until.lte.${new Date().toISOString()}` : null;   // a snoozed task is not overdue until its snooze ends
+  const nz = (q) => (awake ? q.or(awake) : q);
   const [p, r, j, q, od, hi, ua, rp, bl, lal, uq] = await Promise.all([
     n(sb.from("proposals").select("id", { count: "exact", head: true }).eq("status", "pending")),
     n(sb.from("tasks").select("id", { count: "exact", head: true }).eq("status", "review").eq("level", "project")),
     sb.rpc("owner_join_requests"),
-    n(sb.from("tasks").select("id", { count: "exact", head: true }).eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)")),
-    n(sb.from("tasks").select("id", { count: "exact", head: true }).eq("level", "personal").eq("needs_human", false).lt("due", today).not("status", "in", `(${live.join(",")})`)),
-    n(sb.from("tasks").select("id", { count: "exact", head: true }).eq("level", "personal").eq("needs_human", false).eq("due", today).gte("priority", 3).not("status", "in", `(${live.join(",")})`)),
+    n(nz(sb.from("tasks").select("id", { count: "exact", head: true }).eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)"))),
+    n(nz(sb.from("tasks").select("id", { count: "exact", head: true }).eq("level", "personal").eq("needs_human", false).lt("due", today).not("status", "in", `(${live.join(",")})`))),
+    n(nz(sb.from("tasks").select("id", { count: "exact", head: true }).eq("level", "personal").eq("needs_human", false).eq("due", today).gte("priority", 3).not("status", "in", `(${live.join(",")})`))),
     sb.rpc("owner_usage_alerts"),
     n(sb.from("rule_proposals").select("id", { count: "exact", head: true }).eq("status", "pending")),
     sb.from("bots").select("id,paused,parent_bot").order("name"), sb.rpc("owner_limit_alerts"),
-    n(sb.from("tasks").select("id", { count: "exact", head: true }).eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)").or(`priority.gte.3,due.lte.${today}`))]);
+    n(nz(sb.from("tasks").select("id", { count: "exact", head: true }).eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)").or(`priority.gte.3,due.lte.${today}`)))]);
   const joins = j.error ? 0 : (j.data ?? []).length, alerts = ua.error ? 0 : (ua.data ?? []).length;
   const limitAlerts = lal.error ? 0 : (lal.data ?? []).length;
   // A bot whose waking stopped working (a failed address, a rejected token) needs a look. Only bots with waking set up answer.
@@ -133,22 +138,28 @@ async function attention() {
   const nextU = { today: !!(uq + limReached + blocked + od + hi), approvals: !!(uq + limReached + blocked), bots: !!blocked, settings: !!limReached };
   if (JSON.stringify([next, nextU]) !== JSON.stringify([ATTN, ATTN_U])) { ATTN = next; ATTN_U = nextU; nav(); }
 }
-let drawSeq = 0;
+let drawSeq = 0, drawKey = "";
 async function draw() {
+  // A redraw of the same screen (a tick, a save, a refresh) keeps the page where it was; opening another screen starts at the top.
+  const key = view + "|" + location.hash, keep = key === drawKey ? scrollY : 0; drawKey = key;
+  const h0 = keep ? $("main").offsetHeight : 0;
   // A screen that is slow to load must never paint over the one opened after it: each draw gets a fresh page area, and an
   // earlier draw that finishes late writes into the one that was taken out.
-  const my = ++drawSeq, oldMain = $("main"), freshMain = oldMain.cloneNode(false); oldMain.replaceWith(freshMain);
+  const my = ++drawSeq, oldMain = $("main"), freshMain = oldMain.cloneNode(false); if (h0) freshMain.style.minHeight = h0 + "px"; oldMain.replaceWith(freshMain);
   document.querySelectorAll(".sheet[data-route]").forEach((sh) => { const d = sh.previousElementSibling; if (d?.classList.contains("dim")) d.remove(); sh.remove(); });
   await drawView();
   if (my !== drawSeq) return;
+  if (keep) { freshMain.style.minHeight = ""; if (scrollY !== keep) scrollTo(0, keep); }
   if (!DEMO && (await isOwner())) refreshBadge();
   if (sub[view] === "manage" && ["bots", "tasks"].includes(view)) $("main").insertAdjacentHTML("afterbegin", V.subSwitch(view, "manage"));
-  if (DEMO && view !== "settings") $("main").querySelectorAll("button:not([data-actmore],[data-back],[data-tab],[data-bot],[data-task],.rowb,.kcard,[data-info],[data-go],[data-brief],[data-open],[data-sub],[data-wake],[data-pv],[data-urange],[data-usort],[data-fold],[data-qfold],[data-donefold],[data-inboxmore],[data-select],[data-detail],[data-goto],[data-connect],.gh,.rt,.pcard,.prow,[data-lgo],[data-lhidden],[data-lt],[data-lon],[data-lq],[data-lcopy]),input,select,textarea").forEach((el) => { el.disabled = true; });
+  if (DEMO && view !== "settings") $("main").querySelectorAll("button:not([data-actmore],[data-how],[data-full],[data-openev],[data-back],[data-tab],[data-bot],[data-task],.rowb,.kcard,[data-info],[data-go],[data-brief],[data-open],[data-sub],[data-wake],[data-pv],[data-urange],[data-usort],[data-fold],[data-qfold],[data-donefold],[data-inboxmore],[data-select],[data-detail],[data-goto],[data-connect],.gh,.rt,.pcard,.prow,[data-lgo],[data-lhidden],[data-lt],[data-lon],[data-lq],[data-lcopy]),input,select,textarea").forEach((el) => { el.disabled = true; });
 }
 // Three different situations used to share one line: a failed read, a signed-in account that is not the owner
 // (row security hides everything from it), and an owner whose screen is simply empty. Say which one it is.
 let OWNER = null;
 async function isOwner() { if (DEMO) return true; if (OWNER === null) { const r = await sb.rpc("is_owner"); OWNER = r.data === true; } return OWNER; }
+// a post's "Open" sheet (used by the Activity screen and by the feed on project and bot pages)
+function feedInfo(k, d) { INFO[k] = { title: d.title, html: d.html, acts: d.go ? `<div class="acts"><button class="yes" data-go="${d.go}">${d.go === "today" ? "Go to Today" : "Go to Approvals"}</button></div>` : "" }; openSheet(k); }
 async function stateMsg(main, r, what, empty) {
   if (r.error) return (main.innerHTML = `<p class="mut"><b>Could not load ${what}.</b> ${esc(String(r.error.message ?? r.error).slice(0, 140))}. Reload the page; if it keeps happening, sign out and sign in again.</p>`);
   if (!(await isOwner())) return (main.innerHTML = `<p class="mut">You are signed in, but not as this project's owner, so nothing shows here. Sign out and sign in with the owner login.</p>`);
@@ -166,7 +177,7 @@ function parseHash() {
 }
 function go(h) { history.pushState(null, "", "#" + h); parseHash(); nav(); draw(); }
 L.init({ sb, esc, DEMO, go, draw: () => draw(), getNavLists: () => [], setNavLists: () => {} });   // open lists are no longer shown in the menu
-V.init({ sb, esc, who, ago, DEMO, noteHtml, go, draw: () => draw(), manage: (v) => { sub[v] = "manage"; go(v); }, routeTab: (t) => { if (route) route.tab = t; },
+V.init({ sb, esc, who, ago, DEMO, noteHtml, feedCtx: () => ({ names: NAMES, stateMsg, openInfo: feedInfo }), go, draw: () => draw(), manage: (v) => { sub[v] = "manage"; go(v); }, routeTab: (t) => { if (route) route.tab = t; },
   drawCapabilities: (el) => drawCapabilities(el), connectTexts });
 addEventListener("popstate", () => { parseHash(); nav(); draw(); });
 
@@ -290,12 +301,15 @@ function reviewRow(t, pjn, compact = true) {
 // What bots have asked of the owner (needs-you tasks) and the tasks they hold up. Today and Approvals both read it, so they agree.
 async function loadBotReqs(owner) {
   if (!owner) return { reqs: [], srcT: {} };
-  let rq = await sb.from("tasks").select("id,title,details,asked_by,source_task,project_id,created_at,priority,due").eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)").order("created_at");
+  SNZ_ON = await V.snoozeSupported();
+  const sz = SNZ_ON ? ",snoozed_until" : "";
+  let rq = await sb.from("tasks").select("id,title,details,asked_by,source_task,project_id,created_at,priority,due" + sz).eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)").order("created_at");
   if (rq.error) rq = await sb.from("tasks").select("id,title,details,source_task,project_id,created_at,priority,due").eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)").order("created_at");
-  const reqs = rq.error ? [] : rq.data ?? [];
+  const all = rq.error ? [] : rq.data ?? [];   // the rule for "waits for the owner" is also waitsForOwner() in feed.js, which the Activity feed uses
+  const reqs = all.filter((t) => !V.snoozeOn(t)), asleep = all.filter((t) => V.snoozeOn(t));   // a snoozed question waits (the bot keeps waiting) but is not shown until its time
   const srcIds = [...new Set(reqs.map((x) => x.source_task).filter(Boolean))];
   const srcT = srcIds.length ? Object.fromEntries(((await sb.from("tasks").select("id,title,project_id").in("id", srcIds)).data ?? []).map((x) => [x.id, x])) : {};
-  return { reqs, srcT };
+  return { reqs, srcT, asleep };
 }
 // One board for Today and Approvals, from one source: Urgent (red), Action needed (orange), In review, Completed.
 // It does not matter who or what asked: a bot's question, a proposal, a join request, a rule change or a limit all wait here.
@@ -305,10 +319,10 @@ async function loadBoard(owner) {
   const [pp, pj, ua, la] = await Promise.all([
     sb.from("proposals").select("id,bot,title,body,kind,preview_url,status,created_at").eq("status", "pending").order("created_at", { ascending: false }),
     sb.from("projects").select("id,name,private"), sb.rpc("owner_usage_alerts"), sb.rpc("owner_limit_alerts")]);
-  const B = { pj: pj.data ?? [], ua: ua.error ? [] : ua.data ?? [], la: la.error ? [] : la.data ?? [], rvs: [], rnotes: {}, done: [], dec: [], reqs: [], srcT: {}, bots: [], failed: !!pp.error };
+  const B = { pj: pj.data ?? [], ua: ua.error ? [] : ua.data ?? [], la: la.error ? [] : la.data ?? [], rvs: [], rnotes: {}, done: [], dec: [], reqs: [], asleep: [], srcT: {}, bots: [], failed: !!pp.error };
   B.pjn = Object.fromEntries(B.pj.map((x) => [x.id, x.name]));
   if (!owner) return B;
-  ({ reqs: B.reqs, srcT: B.srcT } = await loadBotReqs(owner));
+  ({ reqs: B.reqs, srcT: B.srcT, asleep: B.asleep } = await loadBotReqs(owner));
   const rvq = sb.from("tasks").select("id,title,details,done_test,claimed_by,project_id,updated_at").eq("status", "review").order("updated_at");
   const [jrq, bls, rv, dn, rcs] = await Promise.all([
     DEMO ? {} : sb.rpc("owner_join_requests"), DEMO ? {} : sb.from("bots").select("id,name,display_name,parent_bot"),
@@ -347,6 +361,7 @@ function boardHtml(B, { full = false } = {}) {
   return `${nU ? heading("u", "⚠", "Urgent", nU, "approvals") + urgent.join("") + (urgReq.length ? botReqs(urgReq, B.srcT, B.pjn) : "") : ""}
     ${heading("o", FLAG, "Action needed", nA, "approvals")}${action.join("")}${restReq.length ? botReqs(restReq, B.srcT, B.pjn) : ""}${bulk}
     ${full || B.rvs.length ? heading("y", "▣", "In review", B.rvs.length, "approvals") + rev : ""}
+    ${full && B.asleep?.length ? `<p class="mut quiet">${B.asleep.length} question${B.asleep.length === 1 ? "" : "s"} snoozed. The bot${B.asleep.length === 1 ? " keeps" : "s keep"} waiting; ${B.asleep.length === 1 ? "it comes" : "they come"} back at the time you chose. <button class="link" data-go="tasks">See in Tasks</button></p>` : ""}
     ${full ? heading("g", "✓", "Completed", c.done, "approvals") + done : ""}`;   // Today holds only what needs the owner: no Completed, and In review only when there is something to check
 }
 const FLAG = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>';
@@ -358,9 +373,9 @@ function botReqs(reqs, srcT, pjn) {
   const row = (t) => {
     const s = t.source_task ? srcT[t.source_task] : null, key = "q" + t.id, asker = t.asked_by ? who(t.asked_by) : "A bot";
     const holds = s ? `Holds up: ${esc(s.title)}${pjn?.[s.project_id] ? " · " + esc(pjn[s.project_id]) : ""}` : `Not tied to a task${t.project_id && pjn?.[t.project_id] ? " · " + esc(pjn[t.project_id]) : ""}`;
-    INFO[key] = { title: asker + " asks", html: `<p><b>${esc(first(t))}</b></p><p class="mut">${asker} · ${ago(t.created_at)}</p>${String(t.details ?? "").trim() && String(t.details).trim() !== first(t) ? `<div class="pre">${esc(t.details)}</div>` : ""}<div class="hold"><b>Holds up</b>${s ? `${esc(s.title)}${pjn?.[s.project_id] ? " · " + esc(pjn[s.project_id]) : ""} <span class="mut">(open task)</span>` : "Not tied to a task"}</div>
+    INFO[key] = { plain: first(t), title: asker + " asks", html: `<p><b>${esc(first(t))}</b></p><p class="mut">${asker} · ${ago(t.created_at)}</p>${String(t.details ?? "").trim() && String(t.details).trim() !== first(t) ? `<div class="pre">${linkify(t.details)}</div>` : ""}<div class="hold"><b>Holds up</b>${s ? `${esc(s.title)}${pjn?.[s.project_id] ? " · " + esc(pjn[s.project_id]) : ""} <span class="mut">(open task)</span>` : "Not tied to a task"}</div>
       <label class="mut">Your answer, in plain words<textarea id="sh_a" rows="3" maxlength="2000"></textarea></label>`,
-      acts: `<div class="acts"><button data-act="t-done0" data-id="${esc(t.id)}">Done, nothing to add</button><button class="yes" data-act="t-done" data-id="${esc(t.id)}" data-needs="sh_a" disabled aria-disabled="true">Send answer</button></div><p class="mut" style="font-size:.8rem">Sending marks this done and lets the bot carry on. Nothing is approved by it.</p>` };
+      acts: `<div class="acts">${SNZ_ON && !isUrgentReq(t) ? `<button data-act="t-snooze" data-id="${esc(t.id)}" data-key="q">Snooze</button>` : ""}<button data-act="t-done0" data-id="${esc(t.id)}">Done, nothing to add</button><button class="yes" data-act="t-done" data-id="${esc(t.id)}" data-needs="sh_a" disabled aria-disabled="true">Send answer</button></div><p class="mut" style="font-size:.8rem">Sending marks this done and lets the bot carry on. Nothing is approved by it.</p>` };
     return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(first(t))}</b><small>Question · ${t.asked_by ? who(t.asked_by) + " · " : ""}${holds}</small></button>${infoBtn(key)}</div>`;
   };
   const groups = {}; for (const t of reqs) (groups[t.asked_by ?? ""] ??= []).push(t);
@@ -392,10 +407,11 @@ function chiefAnswers(list) {
   }).join("");
   return `<div class="t"><b>Answered this week</b><div class="mut">Questions your chief of staff settled, and ones it passed on that you answered.</div>${body}</div>`;
 }
+let SNZ_ON = false, lastSnooze = null, lastClosed = null;   // lastClosed: tasks just closed from the suggestions, shown once with Undo   // does this database have snooze; the snooze just made (shown on Today with Undo)
 function taskRow(t, pjn) {
   const key = "t" + t.id;
   const meta = [esc(pjn?.[t.project_id] ?? "Inbox"), t.due ? V.fmtDue(t.due) : "", t.minutes ? `${t.minutes} min` : "", esc(t.place), t.energy ? `${esc(t.energy)} energy` : "", t.needs_human ? "asked by a bot" : ""].filter(Boolean).join(" · ");
-  INFO[key] = { title: t.title, html: `<p class="mut">${meta}</p>${t.details ? `<div class="pre">${esc(t.details)}</div>` : ""}${t.needs_human && t.source_task ? '<label class="mut">Answer for the bot (optional)<textarea id="sh_a" rows="2" maxlength="2000"></textarea></label>' : ""}`, acts: `<div class="acts"><button data-go="tasks">Open in Tasks</button><button class="yes" data-act="t-done" data-id="${esc(t.id)}">Mark done</button></div>` };
+  INFO[key] = { title: t.title, html: `<p class="mut">${meta}</p>${t.details ? `<div class="pre">${linkify(t.details)}</div>` : ""}${t.needs_human && t.source_task ? '<label class="mut">Answer for the bot (optional)<textarea id="sh_a" rows="2" maxlength="2000"></textarea></label>' : ""}`, acts: `<div class="acts"><button data-go="tasks">Open in Tasks</button>${SNZ_ON && !t.needs_human ? `<button data-act="t-snooze" data-id="${esc(t.id)}">Snooze</button>` : ""}<button class="yes" data-act="t-done" data-id="${esc(t.id)}">Mark done</button></div>` };
   return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(t.title)}</b><small>${meta}</small></button>${infoBtn(key)}</div>`;
 }
 function closeSheet() { document.querySelectorAll(".sheet:not([data-route])").forEach((sh) => { const d = sh.previousElementSibling; if (d?.classList.contains("dim")) d.remove(); sh.remove(); }); }
@@ -443,6 +459,10 @@ async function sheetAct(btn) {
     if (r0.error) return void alert(r0.error.message === "already_decided" ? "Already decided." : r0.error.message === "note_size" ? "The text must be 1 to 12000 characters." : r0.error.message === "rules_too_long" ? "With this change the rules would be longer than the 12000 characters allowed. Shorten the text here (or another rule), then approve again." : r0.error.message);
     closeSheet(); return void draw();
   }
+  if (kind === "t-snooze") {
+    const q = btn.dataset.key === "q", title = q ? INFO["q" + id]?.plain ?? "A question from a bot" : INFO["t" + id]?.title ?? "Task";
+    closeSheet(); return void V.openSnooze(id, title, (until) => { lastSnooze = { id, title, until }; draw(); refreshBadge(); }, q ? "The bot keeps waiting until you answer. This only hides the question from you until then." : "");
+  }
   if (kind === "e-yes") { const e = await sb.rpc("owner_set_entry_trust", { p_id: id, p_trust: "approved" }); if (e.error) return void alert(e.error.message); closeSheet(); return void draw(); }
   if (kind.startsWith("r-")) { const box = document.getElementById("sh_c"); c = box ? box.value.trim() : kind === "r-no" ? prompt("What should the bot change? (optional; it sees this as a note on the task)", "") : null; if (c === null) return; }
   if (kind.startsWith("p-")) {
@@ -468,9 +488,15 @@ async function drawView() {
   if (NEWV[view] && (sub[view] !== "manage" || view === "projects") && await NEWV[view](main, route)) return;
   if (view === "lists") return void (main.innerHTML = `<p class="mut">Lists are not available in this database yet.</p>`);
   if (view === "today") {
-    const [me, io, br, cs] = await Promise.all([
-      sb.from("tasks").select("id,title,details,status,place,minutes,energy,needs_human,source_task,due,project_id").eq("level", "personal").not("status", "in", "(done,dropped,someday)").or(`due.lte.${V.ymd(0)},needs_human.eq.true`).order("due").limit(30),
-      sb.rpc("is_owner"), sb.from("daily_briefs").select("day,bot,body").order("day", { ascending: false }).limit(1), sb.rpc("owner_chief_status")]);
+    SNZ_ON = await V.snoozeSupported();
+    const nowIso = new Date().toISOString();
+    const [me, io, br, cs, sn, sg] = await Promise.all([
+      (() => { let q = sb.from("tasks").select("id,title,details,status,place,minutes,energy,needs_human,source_task,due,project_id").eq("level", "personal").not("status", "in", "(done,dropped,someday)").or(`due.lte.${V.ymd(0)},needs_human.eq.true`);
+        if (SNZ_ON) q = q.or(`snoozed_until.is.null,snoozed_until.lte.${nowIso}`);   // snoozed tasks stay off Today until their time
+        return q.order("due").limit(30); })(),
+      sb.rpc("is_owner"), sb.from("daily_briefs").select("day,bot,body").order("day", { ascending: false }).limit(1), sb.rpc("owner_chief_status"),
+      SNZ_ON ? sb.from("tasks").select("id,title,snoozed_until").eq("level", "personal").gt("snoozed_until", nowIso).not("status", "in", "(done,dropped)").order("snoozed_until").limit(20) : Promise.resolve({ data: [] }),
+      V.suggestedClosings()]);
     const owner = DEMO || io.data === true;
     const B = await loadBoard(owner);
     const vapid = (CONF.vapid ?? {})[which];
@@ -494,7 +520,7 @@ async function drawView() {
     let firstRun = "";
     if (owner && !DEMO && !(pj.data ?? []).length && !anyWait && !mine.length) {
       const [nb, nt, nd] = await Promise.all([sb.from("bots").select("id", { count: "exact", head: true }), sb.from("tasks").select("id", { count: "exact", head: true }), sb.from("tasks").select("id", { count: "exact", head: true }).eq("status", "done")]);
-      const st = [[(nb.count ?? 0) > 0, "Connect a bot", "Tap Connect and follow the steps for the AI you use. It appears under Bots the first time it connects.", `<button class="yes" data-connect>Connect a bot</button>`],
+      const st = [[(nb.count ?? 0) > 0, "Connect a bot", "Tap Connect and follow the steps for the AI you use. It joins the Team the first time it connects.", `<button class="yes" data-connect>Connect a bot</button>`],
         [(nt.count ?? 0) > 0, "Add a task", "Open Tasks and type one in the box at the bottom. Pick a project later; it waits in your Inbox.", `<button data-go="tasks">Open Tasks</button>`],
         [(nd.count ?? 0) > 0, "Approve or finish something", "When a bot asks, or finishes work, it shows up here under Today. Tap it to answer or approve.", ""]];
       firstRun = `<div class="t" id="firstrun"><b>Getting started</b><div class="mut">Three steps. Each gets a tick when it is done, and this card goes away once you have projects.</div>${st.map(([ok, t, d, b], i) => `<div class="step"><span class="tick ${ok ? "on" : ""}" aria-hidden="true">${ok ? "✓" : i + 1}</span><div><b>${t}</b>${ok ? ' <span class="mut">done</span>' : ""}<div class="mut">${d}</div>${ok ? "" : b}</div></div>`).join("")}</div>`;
@@ -505,10 +531,18 @@ async function drawView() {
         const why = c.stopped ? (c.paused ? "is paused" : "was stopped by the usage limit") : c.silent_hours == null ? "has not connected yet" : `has been silent for ${Math.round(c.silent_hours)} hours`;
         return `<div class="t warnbox" role="status"><b>⚠ Your chief of staff ${why}.</b><div class="mut">${n ? `${n} thing${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} for you (${bc.urgent + bc.action} need action, ${bc.review} in review). Alerts that come through it may not reach you, so check here.` : "Alerts that come through it may not reach you."}</div></div>`; })()}
       ${owner ? boardHtml(B) : ""}
+      ${owner ? V.suggestedHtml(sg, lastClosed) : ""}
+      ${lastSnooze ? `<p class="mut" role="status" data-snzmsg>Snoozed: ${esc(lastSnooze.title)} until ${esc(V.snoozeWhen(lastSnooze.until))}. <button class="link" data-snzundo="${esc(lastSnooze.id)}">Undo</button></p>` : ""}
       ${section("m", "☐", "Your tasks", mine, "tasks", (t) => taskRow(t, pjn))}${mine.length ? "" : '<p class="mut quiet">Nothing is due today.</p>'}
+      ${(sn.data ?? []).length ? `<p class="mut quiet">${sn.data.length} snoozed · next back ${esc(V.snoozeWhen(sn.data[0].snoozed_until))}. <button class="link" data-go="tasks">See in Tasks</button></p>` : ""}
       ${pushOk ? `<p><button id="push">Turn on phone notifications</button> <span class="mut" id="pushmsg"></span></p>` : ""}`;
+    lastSnooze = null;   // shown once, until the next screen
+    lastClosed = null;
+    if (owner) V.wireSuggested(main, (closed) => { lastClosed = closed; draw(); refreshBadge(); });
+    main.querySelector("[data-snzundo]")?.addEventListener("click", async (e) => { if (await V.unsnooze(e.currentTarget.dataset.snzundo)) { draw(); refreshBadge(); } });
     main.querySelectorAll("[data-lal]").forEach((b) => { b.onclick = async () => { await sb.rpc("owner_ack_limit_alert", { p_id: b.dataset.lal }); draw(); refreshBadge(); }; });
     if (owner && !DEMO) drawQuiet(main);
+    if (owner) drawWaiting(main, B);
     if (pushOk) $("push").onclick = async () => {
       const msg = $("pushmsg");
       try {
@@ -611,6 +645,8 @@ async function drawView() {
       main.innerHTML = `<h1>Settings</h1><h2>Appearance</h2>${seg([["auto", "Match device"], ["light", "Light"], ["dark", "Dark"]], L.mode, "data-mode")}
         <h2>Color scheme</h2><div class="schemes">${cards}</div>
         ${L.scheme === "custom" ? `<h2>Your colors</h2><p class="mut">Pick a Go and a No color for light mode and for dark mode. Backgrounds and text stay as they are, and a color that is hard to read is adjusted automatically.</p>${row("light", "Light mode")}${row("dark", "Dark mode")}<p><button data-reset="1">Back to Ink blue</button></p>` : ""}
+        <h2>Holiday extras</h2><p class="mut">Bots wear a small festive extra (a hat, a scarf, hearts) around some dates, picked by the app from the calendar. Dates are for the northern hemisphere. Switch them all off, or just the ones you don't want.</p>${seg([["on", "On"], ["off", "Off"]], getP("holidays", "on"), "data-hol")}
+        <div class="seg" role="group" aria-label="Which holidays">${Object.entries(FESTIVE).map(([k, f]) => `<button data-holk="${k}" aria-pressed="${!holOff().has(k)}">${f.name}</button>`).join("")}</div>
         <h2>Preview</h2><div class="t"><b>Pay the sample invoice</b><small>Asked by a demo bot</small><p><button data-a="1">Approve</button> <button data-a="0">Reject</button> <span class="pill">Go pill</span></p></div>
         <p class="mut" id="smsg">${window.__ownerSynced ? "Saved on this device and on your other devices." : "Saved on this device. Sign in as the owner to have it follow you to other devices."}</p>`;
     };
@@ -621,6 +657,7 @@ async function drawView() {
     };
     draws(); extras();
     main.onclick = (e) => { const d = e.target.closest("button")?.dataset ?? {};
+      if (d.hol) setP("holidays", d.hol); else if (d.holk) { const o = holOff(); o.has(d.holk) ? o.delete(d.holk) : o.add(d.holk); setP("holidays_off", [...o].join(",")); } else
       if (d.mode) T.set({ mode: d.mode }); else if (d.scheme) T.set({ scheme: d.scheme }); else if (d.reset) T.set({ scheme: "inkblue" }); else return; draws(); extras(); };
     main.oninput = (e) => { const c = e.target.dataset?.c; if (!c || !hexOk(e.target.value)) return;
       const [m, k] = c.split("."), L = T.get(); L.custom[m][k] = e.target.value; T.set({ custom: L.custom });
@@ -630,7 +667,7 @@ async function drawView() {
   } else if (view === "about") {
     main.innerHTML = `<h1>Quorumplane</h1><p class="big" style="font-size:1.3rem">A shared task board and rules server that bots on any platform can work from, while you stay in charge.</p>
       <div class="t"><b>What you are looking at</b><div>An invented head of marketing at a small software startup. They are not a programmer, but they work every day with engineering, design and sales. Six bots on five platforms help: one scouts competitors, one analyses prices, one writes, one reviews, and a chief of staff keeps them on track. Work passes from bot to bot, and anything that spends money, sends a message or publishes waits for the owner. Everything is made up, and the dates move with today's date so it never looks stale.</div></div>
-      <div class="t"><b>Where to look</b><div><b>Today</b> is the one-screen answer to "what needs me?". <b>Projects</b> shows work moving across a board, with the sprint and its reports. <b>Approvals</b> is where bots ask and you decide: the launch email, the blog post and a stock-footage purchase are waiting. <b>Bots</b> shows who is working, on which platform, and who is paused. <b>Dashboards</b> shows what is stuck and how busy the week was.</div></div>
+      <div class="t"><b>Where to look</b><div><b>Today</b> is the one-screen answer to "what needs me?". <b>Projects</b> shows work moving across a board, with the sprint and its reports. <b>Approvals</b> is where bots ask and you decide: the launch email, the blog post and a stock-footage purchase are waiting. <b>Team</b> shows who is working, on which platform, and who is paused. <b>Dashboards</b> shows what is stuck and how busy the week was.</div></div>
       <div class="t"><b>The few rules that matter</b><div>Bots propose and you approve. Anything that spends money, sends a message as you, or publishes needs your yes. One bot is the chief of staff and coordinates the others. Every action is written to an append-only activity log.</div></div>
       <div class="t"><b>Private items stay private</b><div>In the real app you can mark any task or project private. A private item is hidden from every bot, including the chief of staff, and from anyone who is not signed in. The check lives in the database, not in the screens. The demo has no database connection at all, so nothing here can leak; its one private item (Weekly review, under Private on the Tasks screen) is made up and only there to show the lock.</div></div>
       <div class="t"><b>View only</b><div>Buttons are switched off here. The real app is sign-in only. Colors and light or dark mode can be changed in Settings, and that works.</div></div>
@@ -710,7 +747,7 @@ async function drawView() {
     if (r.error) r = await sb.from("bots").select("id,name,display_name,parent_bot,platform,role,paused,last_seen,doing_cap,lane_projects").order("name");
     const canName = !r.error;   // an older database has no display names yet: the screen still works, without Rename
     if (!canName) r = await sb.from("bots").select("id,name,platform,role,paused,last_seen,doing_cap,lane_projects").order("name");
-    if (r.error || !r.data.length) { await stateMsg(main, r, "bots", "No bots yet. A bot appears here the first time it connects: add the Quorumplane connector in the bot's app and approve it when asked."); return drawCapabilities(main); }
+    if (r.error || !r.data.length) { await stateMsg(main, r, "bots", "No team members yet. A bot joins the team the first time it connects: add the Quorumplane connector in the bot's app and approve it when asked."); return drawCapabilities(main); }
     const [held, pj] = await Promise.all([sb.from("tasks").select("claimed_by").eq("status", "doing"), sb.from("projects").select("id,name").order("name")]);
     const n = {}; (held.data ?? []).forEach((t) => (n[t.claimed_by] = (n[t.claimed_by] ?? 0) + 1));
     const pname = Object.fromEntries((pj.data ?? []).map((p) => [p.id, p.name]));
@@ -811,12 +848,7 @@ async function drawView() {
       <h2>No movement in 14 days (${idle.length})</h2>${list(idle.slice(0, 15))}
       <h2>Activity per actor, last 7 days</h2>${Object.keys(by).length ? `<table><tr><th>Actor</th><th>Events</th><th>Last</th></tr>${Object.entries(by).sort((a, b) => b[1].n - a[1].n).map(([k, v]) => `<tr><td>${who(k)}</td><td>${v.n}</td><td>${ago(v.last)}</td></tr>`).join("")}</table>` : '<p class="mut">No activity in the last 7 days.</p>'}`;
   } else {
-    const r = await sb.from("events").select("at,actor,kind,payload").order("id", { ascending: false }).limit(60);
-    if (r.error || !r.data.length) return stateMsg(main, r, "activity", "Nothing has happened yet. Every claim, note, approval and change will be listed here as it happens.");
-    const SHOW = 25;   // the newest 25 first; the rest (up to 60) one tap away
-    main.innerHTML = `<table><tr><th>When</th><th>Who</th><th>What</th></tr>${r.data.map((e, i) =>
-      `<tr${i >= SHOW ? " hidden data-later" : ""}><td>${ago(e.at)}</td><td>${who(e.actor)}</td><td>${esc(V.nice(e.kind))}${e.payload?.title && e.kind !== "daily_brief" ? ` <span class="mut">${esc(e.payload.title)}</span>` : ""}</td></tr>`).join("")}</table>${r.data.length > SHOW ? `<button class="more" data-actmore>Show ${r.data.length - SHOW} more</button>` : ""}`;
-    main.querySelector("[data-actmore]")?.addEventListener("click", (e) => { main.querySelectorAll("tr[data-later]").forEach((t) => { t.hidden = false; }); e.currentTarget.remove(); });
+    await (await import("./feed.js")).drawFeed(main, { sb, esc, who, ago, nice: V.nice, demo: DEMO, pref: (k, d) => { try { return localStorage.getItem("qp_" + k) ?? d; } catch { return d; } }, setPref: (k, v) => { try { localStorage.setItem("qp_" + k, v); } catch { /* private mode */ } }, names: NAMES, stateMsg, openInfo: feedInfo });
   }
 }
 
@@ -887,6 +919,14 @@ async function auth() {
     } catch { /* offline: try again next time */ }
   };
   checkBuild(); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkBuild(); });
+  // Coming back to the front after a minute or more away: re-read Today, Approvals, Inbox and Activity so they are not stale.
+  // Only when it cannot disturb anything (scrolled to the top, no sheet open, no text box in use; rules in live.js).
+  let hiddenAt = 0;
+  document.addEventListener("visibilitychange", async () => {
+    if (document.visibilityState === "hidden") return void (hiddenAt = Date.now());
+    const away = hiddenAt ? Date.now() - hiddenAt : 0; hiddenAt = 0;
+    if (away > 60000 && ["today", "approvals", "inbox", "activity"].includes(view) && scrollY < 30 && (await import("./live.js")).idle()) draw();
+  });
   if (!DEMO && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 })();
 
@@ -908,7 +948,7 @@ async function connectCard() {
   await connectTexts();
   if (!CONNECT_TEXT) return "";
   return `<div class="t" id="connect"><h2>Connect a project or bot</h2>
-    <p class="mut">Two setup texts below. To ask a bot what it can do, open the bot on the Bots screen: that is a different text.</p>
+    <p class="mut">Two setup texts below. To ask a bot what it can do, open the bot on the Team page: that is a different text.</p>
     <h3>A Claude project (shares one connection)</h3>
     <ol><li>Tap <b>Copy</b> and paste the text at the top of the Claude project's instructions and keep what is already there for now (the project needs it to write its brief). The text is the same for every project and never needs updating.</li>
     <li>Open a chat in that project and say "start". It sends a short brief taken from its old instructions and asks to join.</li>
@@ -929,6 +969,33 @@ function wireConnect() {
     };
   });
 }
+// "Waiting on": everything that waits on something, grouped by who it waits on. Hidden on a database without the function yet.
+async function drawWaiting(main, B) {
+  const r = await sb.rpc("owner_waiting_on");
+  if (r.error || !r.data?.groups || !r.data.total) return;
+  const G = [["owner", "On you"], ["project", "On another project"], ["person", "On someone else"], ["date", "On a date"], ["none", "No reason given yet"]];
+  const HELP = { owner: "A bot needs something from you. Look for it under Requests from bots on this screen and answer it there; the bot carries on once you do.",
+    project: "Another project has to finish something first. Open that project to see where it stands. You can ask your chief of staff to chase it.",
+    person: "Someone outside has to reply. You can nudge them yourself, or tell the project what they said so it can carry on.",
+    date: "Nothing to do until that date. If the date has passed, open the project and tell the bot to carry on.",
+    none: "The project has not said what it waits on. Your chief of staff has been told to ask it; opening the project shows its notes." };
+  const age = (i) => (i.days === 0 ? "since today" : i.days === 1 ? "1 day" : i.days + " days");
+  const k0 = (i) => (r.data.groups.owner ?? []).includes(i) ? "owner" : "";
+  const kindOf = (i) => { for (const [k] of G) if ((r.data.groups[k] ?? []).includes(i)) return k; return "none"; };
+  const row = (i) => {
+    // a wait on the owner opens the question itself (it is on this screen already), so it can be answered right there
+    const q = k0(i) === "owner" ? (B?.reqs ?? []).find((x) => x.source_task === i.task_id || x.id === i.task_id) : null;
+    if (q && INFO["q" + q.id]) { INFO["wq" + q.id] = INFO["q" + q.id]; return `<div class="wrow2"><button class="rt" data-info="wq${esc(q.id)}"><b>${esc(i.title)}</b><small>${esc(i.project ?? "No project")} · ${esc(i.waiting_on ?? "")}${i.next ? " Next: " + esc(i.next) : ""} · ${age(i)} · tap to answer</small></button>${infoBtn("wq" + q.id)}</div>`; }
+    const key = "w" + i.task_id, k = kindOf(i), what = i.no_reason ? "Has not said what it waits on." : esc(i.waiting_on ?? "");
+    INFO[key] = { title: i.title, html: `<p class="mut">${esc(i.project ?? "No project")} · ${age(i)}${i.sent_to_chief ? " · passed to your chief of staff" : ""}</p><p><b>Waiting on:</b> ${what}</p>${i.next ? `<p><b>Next:</b> ${esc(i.next)}</p>` : ""}<p><b>What you can do:</b> ${HELP[k]}</p>`,
+      acts: i.project_id ? `<div class="acts"><button class="yes" data-goto="projects/${esc(i.project_id)}">Open the project</button></div>` : "" };
+    return `<div class="wrow2"><button class="rt" data-info="${esc(key)}"><b>${esc(i.title)}</b><small>${esc(i.project ?? "No project")} · ${what}${i.next ? " Next: " + esc(i.next) : ""} · ${age(i)}</small></button>${infoBtn(key)}</div>`;
+  };
+  const box = document.createElement("details"); box.className = "waiting"; box.open = (r.data.counts.owner ?? 0) > 0 || (r.data.counts.none ?? 0) > 0;
+  box.innerHTML = `<summary class="hd ${r.data.counts.owner ? "o" : "q"}"><span aria-hidden="true">⏳</span><span>Waiting on</span><span class="n">${r.data.total}</span></summary>${G.filter(([k]) => (r.data.groups[k] ?? []).length).map(([k, t]) => `<h3>${t} (${r.data.counts[k]})</h3>${r.data.groups[k].map(row).join("")}`).join("")}`;
+  const anchor = main.querySelector('.hd[data-go="tasks"]');
+  if (anchor) anchor.insertAdjacentElement("beforebegin", box); else main.appendChild(box);
+}
 async function drawQuiet(main) {
   const r = await sb.rpc("owner_quiet_projects");
   if (r.error || !r.data?.length) return;
@@ -948,7 +1015,7 @@ async function drawDailyLimits(main) {
     return `<div class="lim"><h3>${t}</h3><p class="u">${sub}</p><div class="meter" role="img" aria-label="${used} of ${d.shared} used today"><i class="${pct >= 75 ? "hi" : ""}" style="width:${pct}%"></i></div>
       <p class="u" style="margin:0 0 .5rem">Today: <b>${used} of ${d.shared}</b> used by all bots on this connection</p>
       <div class="two2"><label>Each bot, per day<input type="number" inputmode="numeric" min="1" max="200" data-dl="${k}_per_bot" value="${d.per_bot}"></label><label>All bots on one connection, per day<input type="number" inputmode="numeric" min="1" max="500" data-dl="${k}_shared" value="${d.shared}"></label></div></div>`; };
-  box.innerHTML = `<h2>What each bot may add in a day</h2><p class="mut">These numbers count when "Limit what bots add" is switched on. A bot that reaches its limit is told to try again tomorrow. Your chief of staff has its own higher number on the Bots page.</p>${ROWS.map(row).join("")}
+  box.innerHTML = `<h2>What each bot may add in a day</h2><p class="mut">These numbers count when "Limit what bots add" is switched on. A bot that reaches its limit is told to try again tomorrow. Your chief of staff has its own higher number on the Team page.</p>${ROWS.map(row).join("")}
 
     <div class="acts"><button class="yes" data-dlsave>Save limits</button></div><p class="mut" data-dlmsg role="status" style="font-size:.85rem">Changes apply right away. Nothing already added is removed.</p>`;
   box.onclick = async (e) => {

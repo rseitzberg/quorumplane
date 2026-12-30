@@ -50,6 +50,11 @@ jobs:
           done
           cat functions.log; exit 1
 
+      - name: Size of what a bot reads at start (my_brief, get_rules) stays within its limit (first, on a clean board)
+        run: |
+          eval "$(supabase status -o env | sed 's/^/export /')"
+          node scripts/check-brief-size.mjs
+
       - name: Run the rules server checks
         run: node scripts/test-mcp.mjs
 
@@ -69,10 +74,18 @@ jobs:
           node scripts/check-connect-text.mjs
           node scripts/check-rules-seed.mjs
           node scripts/check-architecture.mjs
+          node scripts/check-migrations.mjs
+          node scripts/check-demo-guards.mjs
           node scripts/test-markdown.mjs
+          node scripts/test-feed-views.mjs
 
       - name: Run the whole start flow as a Claude-like and a Grok-like client
         run: node scripts/test-flow.mjs
+
+      - name: One owner comment from start to finish (wake, reply, chief hand-off)
+        run: |
+          eval "$(supabase status -o env | sed 's/^/export /')"
+          node scripts/test-comment-flow.mjs
 
       - name: Lists as bots use them (chief adds while the owner ticks; template limits)
         run: node scripts/test-lists-bots.mjs
@@ -153,6 +166,10 @@ jobs:
           supabase db reset
           eval "$(supabase status -o env | grep '^[A-Z_]*=' | sed 's/^/export /')"
           API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-ui.mjs
+          API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-owner-todo-ui.mjs
+          supabase db reset
+          eval "$(supabase status -o env | grep '^[A-Z_]*=' | sed 's/^/export /')"
+          API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-snooze-ui.mjs
 
       - name: Injection test (bot-written text must never run as script)
         run: |
@@ -178,6 +195,15 @@ jobs:
           supabase db reset
           API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-key-address.mjs
           node scripts/test-keytest-page.mjs
+
+      - name: Database from before snooze (the web code ships before the database release)
+        run: |
+          mkdir -p /tmp/snoozed
+          for f in supabase/migrations/*.sql; do [[ "$(basename "$f")" > "20261226200410" || "$(basename "$f")" == "20261226200410_snooze.sql" ]] && mv "$f" /tmp/snoozed/; done
+          supabase db reset
+          eval "$(supabase status -o env | grep '^[A-Z_]*=' | sed 's/^/export /')"
+          OLD_DB=1 API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-snooze-ui.mjs
+          mv /tmp/snoozed/*.sql supabase/migrations/
 
       - name: Database from before the redesign (classic screens must still work)
         run: |
