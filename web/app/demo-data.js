@@ -268,7 +268,7 @@ function demoRpc(D, fn, a) {
     case "owner_set_daily_limits": return ok({ saved: true });
     case "owner_wake_status": return ok(a.p_bot === "b-quill" ? { configured: true, enabled: true, daily_cap: 75, pace: "focus", queued: false, last_wake_at: at(-3), last_status: 200, empty_in_a_row: 0, wakes_24h: 1, state: { state: "nothing_waiting" } } : { configured: false });
     case "owner_projects_list": return ok(D.projects.map((p) => { const ts = D.tasks.filter((t) => t.project_id === p.id && t.level === "project");
-      return { id: p.id, name: p.name, area: p.name.split(" - ")[0], state: p.state, private: false, last_touched: at(0), created_at: at(-30), open_tasks: ts.filter(open).length, in_review: ts.filter((t) => t.status === "review").length,
+      return { id: p.id, name: p.name, area: p.name.split(" - ")[0], state: p.state, private: false, last_touched: at(0, -([0.3, 5, 27, 2, 0.7, 52, 200, 900][D.projects.indexOf(p)] ?? 100)), created_at: at(-30), open_tasks: ts.filter(open).length, in_review: ts.filter((t) => t.status === "review").length,
         blocked: ts.filter((t) => t.status === "blocked").length, done_this_week: ts.filter((t) => t.status === "done" && new Date(t.completed_at) > Date.now() - 7 * DAY).length,
         bots: botsOf(p.id).map((b) => ({ id: b.id, name: b.name, display_name: b.name, role: b.role, paused: b.paused })) }; }));
     case "owner_project_overview": { const p = D.projects.find((x) => x.id === a.p_id); if (!p) return { data: null, error: { message: "project_not_found" } };
