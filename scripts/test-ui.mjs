@@ -430,7 +430,14 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
     await rest(`tasks?title=like.*${dname}&chief_state=eq.passed`, "PATCH", { status: "dropped" }, "return=minimal"); }
   await p.locator("main .row2", { hasText: `Buy the domain ${dname}` }).locator(".rt").tap(); await p.waitForSelector(".sheet [data-act=p-yes]");
   await p.fill(".sheet #sh_n", "Fine, buy it once");
-  await p.tap(".sheet [data-act=p-yes]"); await settle(p);
+  // deciding must not blank or reload the screen: the row leaves, the rest stays where it was
+  await p.evaluate(() => { window.__sameDoc = true; window.__blanked = 0; new MutationObserver(() => { const m = document.querySelector("main"); if (m && m.style.visibility !== "hidden" && m.querySelector("[data-loading]")) window.__blanked++; }).observe(document.body, { childList: true, subtree: true }); scrollTo(0, 120); });
+  const before = await p.evaluate(() => scrollY);
+  await p.tap(".sheet [data-act=p-yes]"); await settle(p); await settle(p);
+  // (the page gets shorter as the row leaves, so the place is the old one or, if that no longer exists, the new end of the page)
+  const after = await p.evaluate(() => ({ same: window.__sameDoc === true, blanked: window.__blanked, y: scrollY, max: Math.max(0, document.documentElement.scrollHeight - innerHeight), mains: document.querySelectorAll("main").length, text: document.querySelector("main").innerText }));
+  const waiting = after.text.split(/\bdecided\b/i)[0];
+  check(pre + "approving keeps the screen: no reload, no Loading, one page, same place", after.same && after.blanked === 0 && after.mains === 1 && Math.abs(after.y - Math.min(before, after.max)) < 2 && !waiting.includes(`Buy the domain ${dname}`), JSON.stringify({ ...after, text: undefined, before }));
   rows = await db("proposals", `title=eq.Buy%20the%20domain%20${dname}`); check(pre + "approve a proposal from Today saves", rows[0].status === "approved", rows[0].status);
   check(pre + "the note on a proposal is kept", rows[0].decision_note === "Fine, buy it once", String(rows[0].decision_note));
   await p.locator("main .row2", { hasText: `Draft pricing page ${dname}` }).locator(".rt").tap(); await p.waitForSelector(".sheet [data-act=r-no]");

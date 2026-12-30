@@ -139,21 +139,63 @@ async function attention() {
   const nextU = { today: !!(uq + limReached + blocked + od + hi), approvals: !!(uq + limReached + blocked), bots: !!blocked, settings: !!limReached };
   if (JSON.stringify([next, nextU]) !== JSON.stringify([ATTN, ATTN_U])) { ATTN = next; ATTN_U = nextU; nav(); }
 }
-let drawSeq = 0, drawKey = "";
+let drawSeq = 0, drawKey = "", shownMain = null;
+const screenKey = () => [view, sub[view], route?.id, route?.full].join("|");
+// A redraw of the screen already showing (after an approval, a tick, a save, a timed refresh) never blanks it: the new page is
+// built out of sight and swapped in when it is ready, so the old one stays put and usable meanwhile. Opening another screen draws in view.
 async function draw() {
-  // A redraw of the same screen (a tick, a save, a refresh) keeps the page where it was; opening another screen starts at the top.
-  const key = view + "|" + location.hash, keep = key === drawKey ? scrollY : 0; drawKey = key;
-  const h0 = keep ? $("main").offsetHeight : 0;
+  if (location.hash.slice(1).split("/")[0] === view) parseHash();   // a tab picked inside a project or bot page is kept
   // A screen that is slow to load must never paint over the one opened after it: each draw gets a fresh page area, and an
   // earlier draw that finishes late writes into the one that was taken out.
-  const my = ++drawSeq, oldMain = $("main"), freshMain = oldMain.cloneNode(false); if (h0) freshMain.style.minHeight = h0 + "px"; oldMain.replaceWith(freshMain);
-  document.querySelectorAll(".sheet[data-route]").forEach((sh) => { const d = sh.previousElementSibling; if (d?.classList.contains("dim")) d.remove(); sh.remove(); });
-  await drawView();
+  const my = ++drawSeq, key = screenKey();
+  if (shownMain?.isConnected) document.querySelectorAll("main").forEach((m) => { if (m !== shownMain) m.remove(); });   // an unfinished quiet draw is dropped
+  if (document.body.classList.contains("swapping")) {
+    document.querySelectorAll(".sheet[data-route]:not(.stale)").forEach((sh) => { const d = sh.previousElementSibling; if (d?.classList.contains("dim")) d.remove(); sh.remove(); });
+    document.querySelectorAll(".stale").forEach((e) => e.classList.remove("stale")); document.body.classList.remove("swapping");
+  }
+  const oldMain = shownMain?.isConnected ? shownMain : $("main"), freshMain = oldMain.cloneNode(false);
+  const quiet = key === drawKey && oldMain.childElementCount > 0 && !oldMain.querySelector("[data-loading]");
+  const routeSheets = () => [...document.querySelectorAll(".sheet[data-route]")].flatMap((sh) => { const d = sh.previousElementSibling; return d?.classList.contains("dim") ? [d, sh] : [sh]; });
+  const oldSheets = routeSheets();
+  freshMain.removeAttribute("style");
+  if (quiet) {
+    freshMain.style.cssText = `position:absolute;left:0;top:0;box-sizing:border-box;width:${oldMain.getBoundingClientRect().width}px;visibility:hidden;pointer-events:none`;
+    oldMain.before(freshMain);   // first in the page, so look-ups by id find the new one
+    oldSheets.forEach((e) => e.classList.add("stale")); document.body.classList.add("swapping");
+  } else { oldMain.replaceWith(freshMain); oldSheets.forEach((e) => e.remove()); shownMain = freshMain; drawKey = ""; }
+  try { await drawView(); } finally {
+    if (my === drawSeq) {
+      if (quiet) swapIn(oldMain, freshMain, oldSheets);
+      shownMain = freshMain; drawKey = key;
+    }
+  }
   if (my !== drawSeq) return;
-  if (keep) { freshMain.style.minHeight = ""; if (scrollY !== keep) scrollTo(0, keep); }
   if (!DEMO && (await isOwner())) refreshBadge();
   if (sub[view] === "manage" && ["bots", "tasks"].includes(view)) $("main").insertAdjacentHTML("afterbegin", V.subSwitch(view, "manage"));
   if (DEMO && view !== "settings") $("main").querySelectorAll("button:not([data-actmore],[data-how],[data-full],[data-openev],[data-back],[data-tab],[data-bot],[data-task],.rowb,.kcard,[data-info],[data-go],[data-brief],[data-open],[data-sub],[data-wake],[data-pv],[data-urange],[data-usort],[data-fold],[data-qfold],[data-donefold],[data-inboxmore],[data-select],[data-detail],[data-goto],[data-connect],.gh,.rt,.pcard,.prow,[data-lgo],[data-lhidden],[data-lt],[data-lon],[data-lq],[data-lcopy]),input,select,textarea").forEach((el) => { el.disabled = true; });
+}
+// Put the finished page where the old one was, keeping what the person had open, typed or scrolled meanwhile.
+function swapIn(oldMain, freshMain, oldSheets) {
+  const y = scrollY, typed = document.activeElement, field = typed?.id && oldMain.contains(typed) && /^(INPUT|TEXTAREA)$/.test(typed.tagName) ? { id: typed.id, value: typed.value } : null;
+  const openOnes = [...oldMain.querySelectorAll("details")].map((d) => [d.querySelector("summary")?.textContent, d.open]);
+  const folds = [...oldMain.querySelectorAll("[data-qfold][aria-expanded=true]")].map((b) => b.textContent), brief = oldMain.querySelector("[data-brief].open");
+  const side = [...oldMain.querySelectorAll(".kb")].map((e) => e.scrollLeft), inSheet = oldSheets.filter((e) => e.matches(".sheet")).map((e) => [e.scrollTop, e.querySelector(".kb")?.scrollLeft ?? 0]);
+  oldMain.remove(); freshMain.removeAttribute("style");
+  freshMain.querySelectorAll("details").forEach((d) => { const was = openOnes.find(([t]) => t === d.querySelector("summary")?.textContent); if (was) d.open = was[1]; });
+  freshMain.querySelectorAll("[data-qfold]").forEach((b) => { if (folds.includes(b.textContent.replace("▸", "▾"))) b.click(); });
+  if (brief) freshMain.querySelector("[data-brief]:not(.open)")?.click();
+  oldSheets.forEach((e) => e.remove()); document.body.classList.remove("swapping");
+  if (!route) document.querySelectorAll(".sheet[data-route]").forEach((sh) => { const d = sh.previousElementSibling; if (d?.classList.contains("dim")) d.remove(); sh.remove(); });   // closed while the page was being rebuilt
+  [...document.querySelectorAll(".sheet[data-route]")].forEach((e, i) => { if (!inSheet[i]) return; e.style.animation = "none"; e.scrollTop = inSheet[i][0]; const kb = e.querySelector(".kb"); if (kb) kb.scrollLeft = inSheet[i][1]; });
+  freshMain.querySelectorAll(".kb").forEach((e, i) => { e.scrollLeft = side[i] ?? 0; });
+  if (field) { const el = freshMain.querySelector("#" + CSS.escape(field.id)); if (el) { el.value = field.value; el.focus({ preventScroll: true }); } }
+  if (scrollY !== y) scrollTo(0, y);
+}
+// The thing just decided leaves the screen at once; the quiet redraw behind it brings the counts up to date.
+function dropRow(id) {
+  if (!id) return;
+  const q = CSS.escape(id);
+  $("main").querySelectorAll(`[data-info$="${q}"], [data-id="${q}"]`).forEach((e) => e.closest(".row2, .wrow2")?.remove());
 }
 // Three different situations used to share one line: a failed read, a signed-in account that is not the owner
 // (row security hides everything from it), and an owner whose screen is simply empty. Say which one it is.
@@ -433,7 +475,7 @@ function taskRow(t, pjn) {
 }
 function closeSheet() { document.querySelectorAll(".sheet:not([data-route])").forEach((sh) => { const d = sh.previousElementSibling; if (d?.classList.contains("dim")) d.remove(); sh.remove(); }); }
 function closeTop() {
-  const sh = [...document.querySelectorAll(".sheet")].pop(); if (!sh) return;
+  const sh = [...document.querySelectorAll(".sheet")].filter((e) => getComputedStyle(e).visibility !== "hidden").pop(); if (!sh) return;
   if (sh.hasAttribute("data-route")) { route = null; history.replaceState(null, "", "#" + view); }
   const d = sh.previousElementSibling; if (d?.classList.contains("dim")) d.remove(); sh.remove();
 }
@@ -478,19 +520,20 @@ async function sheetAct(btn) {
     const err = await joinDecide(id, kind === "j-yes" ? "approve" : "decline", { name: g("[data-jn]"), project: g("[data-jp]"), link: g("[data-jb]"), brief: g("[data-jbr]") });
     if (err) return void alert(err);
     const pn = g("[data-jp]") ? null : JOINS[id]?.project_name, bn = g("[data-jn]") || JOINS[id]?.bot_name;
-    closeSheet(); draw();
-    if (kind === "j-yes" && !JOINS[id]?.invite) return void joinNext(pn, bn);
+    const invited = !!JOINS[id]?.invite;   // read before the redraw clears it
+    closeSheet(); dropRow(id); draw();
+    if (kind === "j-yes" && !invited) return void joinNext(pn, bn);
     return;
   }
   if (kind.startsWith("rc-")) {
     const ap = kind === "rc-yes", body = document.getElementById("sh_rb")?.value;
     const r0 = await sb.rpc("owner_decide_rule", { p_id: id, p_decision: ap ? "approve" : "reject", p_body: ap ? body : null });
     if (r0.error) return void alert(r0.error.message === "already_decided" ? "Already decided." : r0.error.message === "note_size" ? "The text must be 1 to 12000 characters." : r0.error.message === "rules_too_long" ? "With this change the rules would be longer than the 12000 characters allowed. Shorten the text here (or another rule), then approve again." : r0.error.message);
-    closeSheet(); return void draw();
+    closeSheet(); dropRow(id); return void draw();
   }
   if (kind === "t-snooze") {
     const q = btn.dataset.key === "q", title = q ? INFO["q" + id]?.plain ?? "A question from a bot" : INFO["t" + id]?.title ?? "Task";
-    closeSheet(); return void V.openSnooze(id, title, (until) => { lastSnooze = { id, title, until }; draw(); refreshBadge(); }, q ? "The bot keeps waiting until you answer. This only hides the question from you until then." : "");
+    closeSheet(); return void V.openSnooze(id, title, (until) => { lastSnooze = { id, title, until }; dropRow(id); draw(); refreshBadge(); }, q ? "The bot keeps waiting until you answer. This only hides the question from you until then." : "");
   }
   if (kind === "e-yes") { const e = await sb.rpc("owner_set_entry_trust", { p_id: id, p_trust: "approved" }); if (e.error) return void alert(e.error.message); closeSheet(); return void draw(); }
   if (kind.startsWith("r-")) { const box = document.getElementById("sh_c"); c = box ? box.value.trim() : kind === "r-no" ? prompt("What should the bot change? (optional; it sees this as a note on the task)", "") : null; if (c === null) return; }
@@ -507,7 +550,7 @@ async function sheetAct(btn) {
     if (ans && r?.error && /could not find the function|PGRST202/.test((r.error.code ?? "") + r.error.message)) r = await sb.rpc("owner_complete_task", { p_id: id });
   }
   if (r?.error) return void alert(r.error.message === "status_path_refused" ? "That task has already moved on." : r.error.message);
-  closeSheet(); draw();
+  closeSheet(); if (kind !== "c-fix") dropRow(id); draw();
 }
 async function drawView() {
   const main = $("main");
@@ -569,9 +612,8 @@ async function drawView() {
     lastClosed = null;
     if (owner) V.wireSuggested(main, (closed) => { lastClosed = closed; draw(); refreshBadge(); });
     main.querySelector("[data-snzundo]")?.addEventListener("click", async (e) => { if (await V.unsnooze(e.currentTarget.dataset.snzundo)) { draw(); refreshBadge(); } });
-    main.querySelectorAll("[data-lal]").forEach((b) => { b.onclick = async () => { await sb.rpc("owner_ack_limit_alert", { p_id: b.dataset.lal }); draw(); refreshBadge(); }; });
-    if (owner && !DEMO) drawQuiet(main);
-    if (owner) drawWaiting(main, B);
+    main.querySelectorAll("[data-lal]").forEach((b) => { b.onclick = async () => { await sb.rpc("owner_ack_limit_alert", { p_id: b.dataset.lal }); b.closest(".t")?.remove(); draw(); refreshBadge(); }; });
+    const late = [owner && !DEMO ? drawQuiet(main) : null, owner ? drawWaiting(main, B) : null];
     if (pushOk) $("push").onclick = async () => {
       const msg = $("pushmsg");
       try {
@@ -583,6 +625,7 @@ async function drawView() {
         msg.textContent = error ? error.message : "On. You will be told when something needs you.";
       } catch (err) { msg.textContent = String(err.message ?? err); }
     };
+    await Promise.allSettled(late);
   } else if (view === "tasks") {
     const [tr, pr] = await Promise.all([
       sb.from("tasks").select("id,title,details,status,due,priority,project_id,repeat,private,completed_at,needs_human,place,minutes,energy")
@@ -682,9 +725,9 @@ async function drawView() {
     // the rest of the page: how often projects start, usage, and Advanced (which holds the older limit cards). A database without the new functions keeps the old cards.
     const extras = async () => {
       if (!(await V.drawStarting(main, [drawDailyLimits, ...(DEMO ? [] : [drawLimits])]))) { main.insertAdjacentHTML("beforeend", '<p class="mut" id="startsoon">Simpler settings for how often projects start, with a usage screen, arrive with the next update.</p>'); await drawDailyLimits(main); if (!DEMO) await drawLimits(main); }
-      if (SS) SS.drawSettings(main, { reload: () => { view = "settings"; draw(); } });
+      if (SS) await SS.drawSettings(main, { reload: () => { view = "settings"; draw(); } });
     };
-    draws(); extras();
+    draws(); await extras();
     main.onclick = (e) => { const d = e.target.closest("button")?.dataset ?? {};
       if (d.hol) setP("holidays", d.hol); else if (d.holk) { const o = holOff(); o.has(d.holk) ? o.delete(d.holk) : o.add(d.holk); setP("holidays_off", [...o].join(",")); } else
       if (d.mode) T.set({ mode: d.mode }); else if (d.scheme) T.set({ scheme: d.scheme }); else if (d.reset) T.set({ scheme: "inkblue" }); else return; draws(); extras(); };
