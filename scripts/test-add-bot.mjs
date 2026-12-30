@@ -30,13 +30,13 @@ const server = http.createServer((q, s) => {
 const BASE = `http://127.0.0.1:${server.address().port}/app/index.html`;
 
 // ---- an owner, two connections (Grok is the chief of staff), a project ----
-const stamp = Date.now();
+const stamp = Date.now(), tag = SHOTS ? "" : ` ${stamp}`;   // screenshots use plain names, on a freshly reset database
 const email = `owner${stamp}@example.test`, password = "test-pass-12345";
 const u = await (await fetch(`${API}/auth/v1/admin/users`, { method: "POST", headers: sk, body: JSON.stringify({ email, password, email_confirm: true }) })).json();
 await rest("owners", "POST", { user_id: u.id });
 const session = await (await fetch(`${API}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: PK, "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) })).json();
 const hash = (t) => crypto.createHash("sha256").update(t).digest("hex");
-const [project] = await rest("projects", "POST", { name: `HVAC Business plan ${stamp}` });
+const [project] = await rest("projects", "POST", { name: `HVAC Business plan${tag}` });
 const [chief] = await rest("bots", "POST", { name: `chief-${stamp}`, display_name: "Grok chief", platform: "grok", role: "chief_of_staff", token_hash: hash(`chief-${stamp}`) });
 await rest("bots", "POST", { name: `gemini-conn-${stamp}`, platform: "gemini", token_hash: hash(`gemini-${stamp}`) });
 
@@ -131,11 +131,11 @@ check("and no project was made for it", (await rest("projects?name=eq.Gemini%20h
 
 // ---- a Claude project: the usual texts, approved on the same screen ----
 await openAdd();
-await sheet.locator("#ab_name").fill(`Garden ${stamp}`); await sheet.locator("#ab_next").tap();
+await sheet.locator("#ab_name").fill(`Garden${tag}`); await sheet.locator("#ab_next").tap();
 await sheet.locator('[data-copyit="start"]').tap();
-check("a Claude project gets the usual start message", (await clip()) === `start. This project's name in Quorumplane is "Garden ${stamp}".`);
+check("a Claude project gets the usual start message", (await clip()) === `start. This project's name in Quorumplane is "Garden${tag}".`);
 await rest("bots", "POST", { name: `claude-conn-${stamp}`, platform: "claude", token_hash: hash(`claude-${stamp}`) });
-await mcp(`claude-${stamp}`, "request_to_join", { project_name: `Garden ${stamp}`, purpose: "testing", brief: "Purpose: the garden." });
+await mcp(`claude-${stamp}`, "request_to_join", { project_name: `Garden${tag}`, purpose: "testing", brief: "Purpose: the garden." });
 await sheet.locator("[data-brief]").waitFor({ timeout: 15000 });
 check("its brief can be read before approving", (await sheet.locator("[data-brief]").inputValue()) === "Purpose: the garden.");
 await shot("7-claude-approve");
