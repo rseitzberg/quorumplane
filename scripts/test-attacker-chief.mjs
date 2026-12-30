@@ -154,7 +154,7 @@ check(seen.length === 0, `logged out on a personal deployment, no table shows a 
 
 // ---- 7. limits and pace: the chief may change other bots' numbers up to the ceiling, never its own, and nobody else may
 { const idOf = (n) => sql(`select id from public.bots where name = '${n}'`), IDA = idOf(NA), IDC = idOf(NC);
-  for (const [tool, args] of [["set_bot_limits", { bot_id: IDA, tasks: 400 }], ["set_project_pace", { project_id: PA, pace: "off" }], ["set_limit_switch", { kind: "writes", on: true }], ["limits_overview", {}]]) {
+  for (const [tool, args] of [["set_bot_limits", { bot_id: IDA, tasks: 400 }], ["set_project_pace", { project_id: PA, pace: "off" }], ["set_limit_switch", { kind: "writes", on: true }], ["create_project", { name: "atk made project" }], ["limits_overview", {}]]) {
     const direct = await call(A, tool, args), viaAction = await call(A, tool === "limits_overview" ? "read_action" : "change_action", { action: tool, arguments: args });
     check(direct.err && viaAction.err, `a worker cannot use ${tool}, by name or through the action tools`);
   }
@@ -171,6 +171,10 @@ check(seen.length === 0, `logged out on a personal deployment, no table shows a 
   const sw = await call(CH, "set_limit_switch", { kind: "writes", on: false });
   check(!sw.err && sql(`select value from public.deployment_settings where key = 'writes_limit_on'`) === "0", "the chief switches a limit (and it can only be starts or writes)");
   check((await call(CH, "set_limit_switch", { kind: "ceiling", on: false })).err, "there is no switch for the ceilings");
+  const np = await call(CH, "change_action", { action: "create_project", arguments: { name: "atk chief project", goal: "made up" } });
+  check(!np.err && sql(`select goal from public.projects where name = 'atk chief project'`) === "made up", "the chief adds a project through change_action");
+  check((await call(CH, "list_projects")).text.includes("atk chief project"), "and it shows in the chief's list_projects");
+  check(sql(`select count(*) from public.events where kind = 'project_created' and actor = '${NC}'`) === "1" && sql(`select count(*) from public.projects where name = 'atk made project'`) === "0", "logged once, and the worker's try added nothing");
   const lo = await call(CH, "limits_overview");
   check(!lo.err && lo.text.includes("ceilings") && lo.text.includes("light_starts"), "the chief reads the counts, switches and ceilings");
   check(Number(sql(`select count(*) from public.events where kind in ('bot_limits_changed','project_pace_changed','limit_switch_changed') and actor = '${NC}'`)) >= 3, "each change by the chief is logged under its name");
@@ -179,5 +183,6 @@ check(seen.length === 0, `logged out on a personal deployment, no table shows a 
 
 // ---- cleanup
 for (const kv of (oldCaps || "").split(",")) { const [k, v] = kv.split("="); sql(`update public.deployment_settings set value = '${v}' where key = '${k}'`); }
+sql(`delete from public.projects where name = 'atk chief project';`);
 sql(`update public.bots set paused = true where name in ('${NA}','${NB}','${NC}'); update public.bots set paused = false where id in (select id from public._atk_paused);`);
 console.log(bad === 0 ? "PASS" : `FAIL (${bad})`); process.exit(bad === 0 ? 0 : 1);
