@@ -24,9 +24,12 @@ const rest = async (p, method = "GET", body) => {
 const root = path.resolve("web");
 const server = http.createServer((q, s) => {
   if (serveProjects(q, s)) return;
-  let f = path.join(root, decodeURIComponent(q.url.split("?")[0])); if (f.endsWith("/")) f += "index.html";
+  const asked = decodeURIComponent(q.url.split("?")[0]);
+  const f = path.resolve(root, "." + (asked.endsWith("/") ? asked + "index.html" : asked));
+  if (!f.startsWith(root + path.sep)) { s.writeHead(404); return s.end(); }   // nothing outside web/
   fs.readFile(f, (e, d) => { if (e) { s.writeHead(404); return s.end(); } s.writeHead(200, { "Content-Type": { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".txt": "text/plain" }[path.extname(f)] ?? "application/octet-stream" }); s.end(d); });
-}).listen(0);
+}).listen(0, "127.0.0.1");
+await new Promise((done) => server.once("listening", done));
 const BASE = `http://127.0.0.1:${server.address().port}/app/index.html`;
 
 // ---- an owner, two connections (Grok is the chief of staff), a project ----
