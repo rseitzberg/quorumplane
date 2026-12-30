@@ -222,6 +222,7 @@ main .acts button[data-act$="-no"]{border-color:var(--alert);color:var(--alert)}
 .switch[aria-checked=true] .track{background:var(--go)}.switch[aria-checked=true] .track::after{left:23px;background:var(--goink);box-shadow:none}
 .chk{display:flex;gap:.5rem;align-items:center;min-height:40px}
 :is(main,.sheet) .link{border:0;background:none;color:var(--go);padding:0;min-height:0;font-weight:600;text-decoration:underline}
+.rpast{border:2px solid var(--alert);border-radius:8px;padding:0 .75rem;margin:.5rem 0;overflow-wrap:anywhere}
 .warnbox{border-color:var(--alert);border-width:2px}.warnbox .acts{margin-top:.5rem;justify-content:flex-start}
 .sheet.tall{height:88dvh;display:block}.sheet.short{height:auto;max-height:80dvh}
 @media(min-width:900px){.sheet.tall{height:100dvh;width:36rem}.sheet.short{max-height:100dvh;width:30rem}}

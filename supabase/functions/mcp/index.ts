@@ -566,9 +566,13 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     schema: { type: "object", properties: { project_id: { type: "string" }, guide: { type: "string" } } },
     args: (a) => ({ p_project: a.project_id ?? null, p_guide: a.guide ?? null }) },
   { name: "propose_rule", rpc: "propose_rule",
-    description: "Propose a rule change: key general, role:<role> or project:<id> (in your lane); body is the full new text (max 6000), or with rule_number (general only) just that one rule's new text (max 1500); reason 5 to 300 characters. Only the owner approves.",
+    description: "Propose a rule change (read rule_history first): key general, role:<role>, guide:<name> or project:<id>; body is the full new text (max 6000), or with rule_number (general only) that one rule (max 1500); reason 5-300 characters. Only the owner approves.",
     schema: { type: "object", properties: { key: { type: "string" }, body: { type: "string" }, reason: { type: "string" }, rule_number: { type: "integer" } }, required: ["key", "body", "reason"] },
     args: (a) => ({ p_key: a.key, p_body: a.body, p_reason: a.reason, p_rule_number: a.rule_number ?? null }) },
+  { name: "rule_history", rpc: "rule_history",
+    description: "Why a rule is worded as it is: the current text, each past change with its reason and the lines added and removed, and turned-down proposals with the owner's reason. Read it before proposing a change or reviewing rules. key as in propose_rule, or guide:<name>; before pages to older versions.",
+    schema: { type: "object", properties: { key: { type: "string" }, before: { type: "integer" } }, required: ["key"] },
+    args: (a) => ({ p_key: a.key, p_before: a.before ?? null }) },
   { name: "request_to_join", rpc: "request_to_join",
     description: "Ask the owner to let this project join. Call as the connection (no `as`) with project_name (from your project settings), purpose (one line) and, first time only, brief. Answers: pending (stop and wait), declined (tell the owner), approved (gives the name to pass as `as`). Safe to repeat. A nickname in brackets at the end of the project name, such as (Mason), is ignored, so a renamed project finds its own approved bot.",
     schema: { type: "object", properties: { project_name: { type: "string" }, purpose: { type: "string" }, brief: { type: "string", description: "optional, first call only: a cleaned-up brief drawn from the project's own instructions (purpose, scope, project rules, links), max 4000 characters, no secrets and no private details about health, family, money, other people or recovery" } }, required: ["project_name"] },
@@ -674,7 +678,7 @@ const json = (body: unknown, status = 200) =>
 // three permanent tools sit beside the named ones: list_actions (everything current, with inputs),
 // read_action (runs a read-only action by name) and change_action (runs an action that changes
 // something). They go through exactly the same code and database checks as the named tools.
-const READ_ONLY = new Set(["observer_overview", "usage_overview", "limits_overview", "get_rules", "search_knowledge", "read_entry", "my_brief", "list_tasks", "list_projects", "get_task", "read_memory", "list_bots", "list_entries", "my_list_templates", "open_lists", "brief_facts", "project_status", "standup_facts", "waiting_on", "get_capability_prompt", "list_memory", "list_memory_proposals", "capability_status", "list_capabilities", "capability_changes"]);
+const READ_ONLY = new Set(["rule_history", "observer_overview", "usage_overview", "limits_overview", "get_rules", "search_knowledge", "read_entry", "my_brief", "list_tasks", "list_projects", "get_task", "read_memory", "list_bots", "list_entries", "my_list_templates", "open_lists", "brief_facts", "project_status", "standup_facts", "waiting_on", "get_capability_prompt", "list_memory", "list_memory_proposals", "capability_status", "list_capabilities", "capability_changes"]);
 const mode = (name: string) => (READ_ONLY.has(name) ? "read" : "change");
 const WHATS_NEW = "Actions can be added after you connect. If an action you expect is missing from your tool menu, " +
   "call list_actions, then run it with read_action (reads) or change_action (changes). Your menu may be out of date.";
@@ -687,10 +691,10 @@ const CHIEF_ONLY = new Set(["list_memory_proposals", "review_memory_proposal", "
 const NOT_CHIEF = new Set(["request_to_join"]);
 const isChief = (role: unknown) => role === "chief_of_staff";
 // The observer role reads and changes nothing: it sees only these tools, and the server refuses every other call it makes.
-const OBSERVER_TOOLS = new Set(["my_brief", "list_tasks", "get_task", "list_projects", "search_knowledge", "read_entry", "list_entries", "get_rules", "observer_overview"]);
+const OBSERVER_TOOLS = new Set(["rule_history", "my_brief", "list_tasks", "get_task", "list_projects", "search_knowledge", "read_entry", "list_entries", "get_rules", "observer_overview"]);
 // Occasional actions stay out of the always-loaded menu (it must stay small); they are listed by list_actions and run through
 // read_action / change_action with the same checks.
-const ACTIONS_ONLY = new Set(["set_bot_limits", "set_project_pace", "set_limit_switch", "limits_overview", "add_list_template", "update_list_template", "my_list_templates", "list_entries", "check_entry", "hand_off_comment", "reopen_task", "propose_picture", "create_project"]);
+const ACTIONS_ONLY = new Set(["rule_history", "set_bot_limits", "set_project_pace", "set_limit_switch", "limits_overview", "add_list_template", "update_list_template", "my_list_templates", "list_entries", "check_entry", "hand_off_comment", "reopen_task", "propose_picture", "create_project"]);
 const visibleTools = (role: unknown) => role === "observer" ? tools.filter((t) => OBSERVER_TOOLS.has(t.name))
   : tools.filter((t) => t.name !== "observer_overview" && (isChief(role) ? !NOT_CHIEF.has(t.name) : !CHIEF_ONLY.has(t.name)));
 const toolsVersions = new Map<string, string>();

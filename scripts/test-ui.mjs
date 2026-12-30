@@ -477,9 +477,31 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
     await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1200);
     await p.locator(sel).locator(".rt").first().tap(); await p.waitForSelector(".sheet [data-act=rc-no]");
     check(pre + "an out-of-date proposal carries a warning in the sheet", (await p.locator(".sheet .warnbox").count()) === 1);
-    await p.tap(".sheet [data-act=rc-no]"); await settle(p);
+    await p.fill("#sh_why", "Workers must also take routine work."); await p.tap(".sheet [data-act=rc-no]"); await settle(p);
     const left = await rest("rule_proposals?status=eq.pending&key=eq.role:worker", "GET");
     check(pre + "rejecting from Today clears it everywhere", left.length === 0 && (await p.locator(sel).count()) === 0, JSON.stringify(left).slice(0, 120));
+    // why it changed is kept: a turned-down idea proposed again says so, and History shows why a version was replaced
+    const idea = `Workers only ever claim the urgent work (${dname}).`, cur = (await db("rule_history", "key=eq.role:worker&order=version.desc&limit=1"))[0];
+    await rest("rule_proposals", "POST", { ...prop, body: idea, base_version: cur.version, status: "rejected", decided_at: new Date().toISOString(), decision_note: "Routine work would pile up." });
+    await rest("rule_proposals", "POST", { ...prop, body: cur.body + "\n" + idea, base_version: cur.version });
+    await p.goto(BASE + "#rules"); await p.reload(); await p.waitForTimeout(1200);
+    const card = p.locator("[data-rp]").first();
+    check(pre + "a turned-down idea proposed again shows the owner's reason", (await card.locator(".rpast").innerText()).includes("Routine work would pile up."));
+    await shot(p, `${dname}-rulewhy-card`);
+    await card.locator("[data-rpn]").fill("Still no, for the same reason."); await card.locator("[data-rd=reject]").tap(); await settle(p);
+    const said = await rest("rule_proposals?status=eq.rejected&decision_note=eq.Still no, for the same reason.&select=id", "GET");
+    check(pre + "rejecting on Rules keeps the reason", said.length >= 1);
+    const workers = p.locator("details.t", { has: p.locator('[data-rhist="role:worker"]') });
+    await workers.locator("summary").first().tap(); await workers.locator('[data-rhist="role:worker"]').tap(); await p.waitForTimeout(900);
+    const older = workers.locator("[data-hist] details").nth(1);
+    await older.locator("summary").tap();
+    const ht = await workers.locator("[data-hist]").innerText();
+    check(pre + "History says why a version was replaced and lists what was turned down", ht.includes("Replaced because:") && /turned down/i.test(ht) && ht.includes("Still no, for the same reason."), ht.slice(0, 300));
+    await older.locator("[data-rrn]").fill("Back to the simpler wording for now.");
+    await shot(p, `${dname}-rulewhy-history`);
+    await older.locator("[data-rrest]").tap(); await settle(p);
+    const back = (await db("rule_history", "key=eq.role:worker&order=version.desc&limit=1"))[0];
+    check(pre + "going back keeps the reason", back.note.includes("Back to the simpler wording for now."), back.note);
   }
   await rest("tasks?id=eq." + rv.id, "PATCH", { status: "review" }).catch(() => {});
   await p.goto(BASE + "#tasks"); await p.reload(); await p.waitForTimeout(900);

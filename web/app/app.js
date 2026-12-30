@@ -219,7 +219,7 @@ function recordRow(x, pn) {
 // ---- Rule changes: a bot's proposal to change a rule. They show in Today (Decide), Approvals and Rules, counted together,
 // always labeled "Rule change", with what is added or removed compared with the rule as it stands now.
 const RULE_LAB = { general: "Rules for every bot", "role:worker": "Workers", "role:reviewer": "Reviewers", "role:scout": "Scouts", "role:observer": "Observers", "role:chief_of_staff": "Chief of staff" };
-const ruleName = (k, proj) => RULE_LAB[k] ?? "Brief: " + (proj ?? k);
+const ruleName = (k, proj) => RULE_LAB[k] ?? (k.startsWith("guide:") ? "Guide: " + k.slice(6) : "Brief: " + (proj ?? k));
 function lineDiff(a, b) {
   const A = String(a ?? "").split("\n"), B = String(b ?? "").split("\n"), n = A.length, m = B.length;
   if (n * m > 250000) return [...A.map((x) => ["-", x]), ...B.map((x) => ["+", x])];
@@ -242,6 +242,17 @@ function ruleDiffHtml(q) {
 }
 const ruleWarn = (q) => q.part === 0 ? '<p class="mut">This only adds a paragraph after the current text; your own text is kept.</p>' : q.part != null ? "" : q.base_version != null && q.current_version != null && q.current_version !== q.base_version
   ? `<p class="warnbox" role="status"><b>The rule has changed since this was proposed.</b> It was written against version ${q.base_version}; the rule is now version ${q.current_version}. Read the changes before approving. Approving it unchanged is refused, because it would replace the newer rules with older text.</p>` : "";
+// What earlier decisions say about this proposal (absent on a database before rule reasons: nothing is shown).
+const PAST_LAB = { brings_back: "Brings back wording that was removed", turned_down: "You turned this wording down before", takes_out: "Takes out wording that was added for a reason" };
+const rulePast = (q) => (q.earlier_reasons ?? []).length
+  ? `<div class="rpast" role="status">${q.earlier_reasons.map((x) => `<p><b>${esc(PAST_LAB[x.kind] ?? "Earlier decision")}</b> (${ago(x.at)}): “${esc(x.line)}”<br><span class="mut">Reason then:</span> ${esc(x.why ?? "none was written down")}</p>`).join("")}</div>` : "";
+const WHY_HINT = "Your reason (optional, bots read it)";
+// A reason is sent only when written, so these calls still work on a database that does not take one yet.
+async function ruleCall(fn, args, note) {
+  if (!note?.trim()) return sb.rpc(fn, args);
+  const r = await sb.rpc(fn, { ...args, p_note: note.trim() });
+  return r.error?.code === "PGRST202" ? sb.rpc(fn, args) : r;
+}
 let RULE_DOCS = [];
 async function loadRuleChanges() {
   try { const r = await sb.rpc("owner_rules"); if (r.error || !r.data) return []; RULE_DOCS = r.data.docs ?? []; return r.data.proposals ?? []; } catch { return []; }
@@ -249,8 +260,9 @@ async function loadRuleChanges() {
 function ruleRow(q) {
   const key = "rc" + q.id, proj = RULE_DOCS.find((d) => d.key === q.key)?.project, name = ruleName(q.key, proj);
   INFO[key] = { title: "Rule change: " + name, html: `<p class="mut"><span class="rtag">Rule change</span> proposed by ${who(q.bot)} · ${ago(q.created_at)}. Nothing changes until you approve it.</p>${ruleWarn(q)}
-    <p><b>Why:</b> ${esc(q.reason || "(no reason given)")}</p><h3 class="mut">What changes</h3>${ruleDiffHtml(q)}
-    <label class="mut">Proposed text (you can edit it before approving)<textarea id="sh_rb" rows="10" style="width:100%">${esc(q.body)}</textarea></label>`,
+    <p><b>Why:</b> ${esc(q.reason || "(no reason given)")}</p>${rulePast(q)}<h3 class="mut">What changes</h3>${ruleDiffHtml(q)}
+    <label class="mut">Proposed text (you can edit it before approving)<textarea id="sh_rb" rows="10" style="width:100%">${esc(q.body)}</textarea></label>
+    <p><input id="sh_why" placeholder="${WHY_HINT}" aria-label="${WHY_HINT}" maxlength="300" style="width:100%"></p>`,
     acts: `<div class="acts"><button data-act="rc-no" data-id="${esc(q.id)}">Reject</button><button class="yes" data-act="rc-yes" data-id="${esc(q.id)}">Approve</button></div>` };
   return `<div class="row2 rc"><button class="rt" data-info="${key}"><b>Rule change: ${esc(name)}</b><small>Rule change · ${who(q.bot)} · ${ago(q.created_at)}${q.part == null && q.current_version !== q.base_version ? " · the rule changed since" : ""}</small></button>${infoBtn(key)}</div>`;
 }
@@ -455,7 +467,7 @@ async function sheetAct(btn) {
   }
   if (kind.startsWith("rc-")) {
     const ap = kind === "rc-yes", body = document.getElementById("sh_rb")?.value;
-    const r0 = await sb.rpc("owner_decide_rule", { p_id: id, p_decision: ap ? "approve" : "reject", p_body: ap ? body : null });
+    const r0 = await ruleCall("owner_decide_rule", { p_id: id, p_decision: ap ? "approve" : "reject", p_body: ap ? body : null }, document.getElementById("sh_why")?.value);
     if (r0.error) return void alert(r0.error.message === "already_decided" ? "Already decided." : r0.error.message === "note_size" ? "The text must be 1 to 12000 characters." : r0.error.message === "rules_too_long" ? "With this change the rules would be longer than the 12000 characters allowed. Shorten the text here (or another rule), then approve again." : r0.error.message);
     closeSheet(); return void draw();
   }
@@ -795,18 +807,19 @@ async function drawView() {
     const { docs, proposals } = r.data;
     const pj4 = await sb.from("projects").select("id,name").order("name");
     const withBrief = new Set(docs.filter((d) => d.key.startsWith("project:")).map((d) => d.key.slice(8)));
-    const order = [...Object.keys(LAB).filter((k) => docs.some((d) => d.key === k)), ...docs.filter((d) => d.key.startsWith("project:")).map((d) => d.key)];
+    const order = [...Object.keys(LAB).filter((k) => docs.some((d) => d.key === k)), ...docs.filter((d) => d.key.startsWith("guide:")).map((d) => d.key), ...docs.filter((d) => d.key.startsWith("project:")).map((d) => d.key)];
     const doc = (k) => docs.find((d) => d.key === k);
     main.innerHTML = `<p class="mut">These are the rules and project briefs your bots fetch at the start of every session. They are instructions to the bots, so only you can change them; bots can propose a change and you decide. Every bot can read the rules for every bot and its own role, and a project's bots read that project's brief, so keep secrets and private details out. Every change keeps a version you can go back to.</p>
       ${proposals.length ? `<h2 class="rc-h">Waiting for your approval (${proposals.length})</h2><p class="mut">A bot proposed ${proposals.length === 1 ? "a change to a rule" : "changes to rules"}. Nothing changes until you approve. Each one also shows on Today and in Approvals.</p>${proposals.map((q) => `<details class="t rc-card" data-rp="${q.id}" open><summary><b>Rule change: ${esc(lab(q.key, docs.find((d) => d.key === q.key)?.project))}</b> <span class="rtag">Waiting for your approval</span> <span class="mut">${who(q.bot)} · ${ago(q.created_at)}</span></summary>
-        ${ruleWarn(q)}<div><span class="mut">Why:</span> ${esc(q.reason)}</div>
+        ${ruleWarn(q)}<div><span class="mut">Why:</span> ${esc(q.reason)}</div>${rulePast(q)}
         <h3 class="mut">What changes</h3>${ruleDiffHtml(q)}
         <details><summary class="mut">The current text (version ${q.current_version})</summary><pre style="white-space:pre-wrap">${esc(q.current_body ?? "(none yet)")}</pre></details>
         <p><label>Proposed text (you can edit it before approving)<textarea data-rpb rows="8" style="width:100%">${esc(q.body)}</textarea></label></p>
+        <p><input data-rpn placeholder="${WHY_HINT}" aria-label="${WHY_HINT}" maxlength="300" style="width:100%"></p>
         <div><button data-rd="approve" data-id="${q.id}">Approve</button> <button data-rd="reject" data-id="${q.id}">Reject</button></div></details>`).join("")}` : ""}
       <h2>Current rules</h2>${order.map((k) => { const d = doc(k); return `<details class="t"><summary><b>${esc(lab(k, d.project))}</b> <span class="mut">version ${d.version} · ${d.changed_by === "seed" ? "default" : esc(d.changed_by)} · ${ago(d.at)}</span></summary>
         <p><textarea data-rb="${esc(k)}" rows="12" style="width:100%">${esc(d.body)}</textarea></p>
-        <p><input data-rn="${esc(k)}" placeholder="What changed (optional)" maxlength="300" style="width:100%;max-width:24rem"></p>
+        <p><input data-rn="${esc(k)}" placeholder="Why this change? (optional, bots read it)" aria-label="Why this change? (optional, bots read it)" maxlength="300" style="width:100%;max-width:24rem"></p>
         <div><button data-rsave="${esc(k)}">Save as a new version</button> <button class="mut" data-rhist="${esc(k)}">History</button></div><div data-hist="${esc(k)}"></div></details>`; }).join("")}
       <details class="t"><summary><b>Add a project brief</b></summary><p class="mut">For a project that has none yet. Its project bot is served this at the start of every session.</p>
         <p><select id="nbp">${(pj4.data ?? []).filter((p) => !withBrief.has(p.id)).map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("")}</select></p>
@@ -814,12 +827,17 @@ async function drawView() {
     const why = { project_not_found: "That project no longer exists.", note_size: "The text must be 1 to 12000 characters.", rules_too_long: "With this change the rules would be longer than the 12000 characters allowed. Shorten the text here (or another rule), then approve again.", proposal_out_of_date: "The rules changed after this was proposed. Reject it and ask the bot to propose again.", already_decided: "Already decided." };
     main.onclick = async (e) => {
       const d = e.target.dataset ?? {};
-      const go = async (fn, args) => { const { error } = await sb.rpc(fn, args); if (error) alert(why[error.message] ?? error.message); else draw(); };
-      if (d.rd) { const q = e.target.closest("[data-rp]"); return go("owner_decide_rule", { p_id: d.id, p_decision: d.rd, p_body: d.rd === "approve" ? q.querySelector("[data-rpb]").value : null }); }
+      const go = async (fn, args, note) => { const { error } = await ruleCall(fn, args, note); if (error) alert(why[error.message] ?? error.message); else draw(); };
+      if (d.rd) { const q = e.target.closest("[data-rp]"); return go("owner_decide_rule", { p_id: d.id, p_decision: d.rd, p_body: d.rd === "approve" ? q.querySelector("[data-rpb]").value : null }, q.querySelector("[data-rpn]").value); }
       if (d.rsave) return go("owner_set_rule", { p_key: d.rsave, p_body: main.querySelector(`[data-rb="${CSS.escape(d.rsave)}"]`).value, p_note: main.querySelector(`[data-rn="${CSS.escape(d.rsave)}"]`).value || null });
-      if (d.rhist) { const h = await sb.rpc("owner_rule_history", { p_key: d.rhist }); const box = main.querySelector(`[data-hist="${CSS.escape(d.rhist)}"]`);
-        box.innerHTML = (h.data ?? []).map((v) => `<details><summary class="mut">Version ${v.version} · ${v.changed_by === "seed" ? "default" : esc(v.changed_by)} · ${ago(v.at)}${v.note ? " · " + esc(v.note) : ""}</summary><pre style="white-space:pre-wrap">${esc(v.body)}</pre><button data-rrest="${esc(d.rhist)}" data-v="${v.version}" class="mut">Go back to this version</button></details>`).join("") || '<p class="mut">No history.</p>'; return; }
-      if (d.rrest) return go("owner_restore_rule", { p_key: d.rrest, p_version: Number(d.v) });
+      if (d.rhist) { const [h, no] = await Promise.all([sb.rpc("owner_rule_history", { p_key: d.rhist }),
+          sb.from("rule_proposals").select("*").eq("key", d.rhist).eq("status", "rejected").order("decided_at", { ascending: false }).limit(8)]);
+        const box = main.querySelector(`[data-hist="${CSS.escape(d.rhist)}"]`), vs = h.data ?? [];
+        // the note of the next version says why this one was replaced
+        const gone = (i) => { const n = i > 0 ? vs[i - 1].note : null; return n && !/^(edited|default|added by owner)$/.test(n) ? n : null; };
+        box.innerHTML = (vs.map((v, i) => `<details><summary class="mut">Version ${v.version} · ${v.changed_by === "seed" ? "default" : esc(v.changed_by)} · ${ago(v.at)}${v.note ? " · " + esc(v.note) : ""}</summary>${gone(i) ? `<p><b>Replaced because:</b> ${esc(gone(i))}</p>` : ""}${i ? `<p><input data-rrn placeholder="Why go back? (optional, bots read it)" aria-label="Why go back? (optional, bots read it)" maxlength="300" style="width:100%;max-width:24rem"></p><button data-rrest="${esc(d.rhist)}" data-v="${v.version}" class="mut">Go back to this version</button>` : ""}<pre style="white-space:pre-wrap">${esc(v.body)}</pre></details>`).join("") || '<p class="mut">No history.</p>')
+          + ((no.data ?? []).length ? `<h3 class="mut">Turned down</h3>${no.data.map((q) => `<details><summary class="mut">${who(q.bot)} · ${ago(q.decided_at)} · ${esc(q.decision_note ?? "no reason written down")}</summary><p><span class="mut">The bot's reason:</span> ${esc(q.reason)}</p><pre style="white-space:pre-wrap">${esc(q.body)}</pre></details>`).join("")}` : ""); return; }
+      if (d.rrest) return go("owner_restore_rule", { p_key: d.rrest, p_version: Number(d.v) }, e.target.closest("details").querySelector("[data-rrn]")?.value);
       if (e.target.id === "nbs") { const pid = $("nbp").value; if (!pid) { $("nbm").textContent = "Every project already has a brief."; return; } return go("owner_set_rule", { p_key: "project:" + pid, p_body: $("nbb").value, p_note: "added by owner" }); }
     };
   } else if (view === "dashboards") {
