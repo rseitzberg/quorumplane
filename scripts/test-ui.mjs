@@ -651,7 +651,7 @@ if (!OLD_DB) { const p = await open(devices["iPhone 13"]);   // an empty project
   await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1500);
   const fr = await p.locator("#firstrun").count() ? await p.locator("#firstrun").innerText() : "";
   check("an empty project shows three first-run steps", /Connect a bot/.test(fr) && /Add a task/.test(fr) && /Approve or finish/.test(fr), fr.slice(0, 120) + " MAIN:" + (await p.locator("main").innerText()).slice(0, 200).replace(/\n/g," ") + p.errors.join());
-  if (fr) { await p.tap("#firstrun [data-connect]"); await p.waitForTimeout(500); check("the first step opens the connect texts", /Connect a project or bot/.test(await p.locator(".sheet, main").first().innerText().catch(() => "")) || (await p.locator("#connect").count()) > 0, "no connect view"); }
+  if (fr) { await p.tap("#firstrun [data-connect]"); await p.waitForTimeout(500); check("the first step opens Add a bot", (await p.locator(".sheet #ab_name").count()) === 1, "no Add a bot sheet"); }
   await p.context().close(); }
 { const ctx = await browser.newContext(devices["iPhone 13"]), page = await ctx.newPage();   // keyboard: sheets trap focus and give it back; the menu takes focus and returns it
   await page.goto(BASE.replace("/app/index.html", "/demo/index.html#today")); await page.waitForTimeout(1500);
