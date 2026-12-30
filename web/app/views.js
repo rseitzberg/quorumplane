@@ -159,8 +159,8 @@ export async function drawProjects(main, route) {
   const ps = main.querySelector("#psearch");
   if (ps) ps.oninput = () => { psearch = ps.value; const q = psearch.trim().toLowerCase(), rows = q ? all.filter((p) => p.name.toLowerCase().includes(q)) : all; main.querySelector(".pgrid, .plist").innerHTML = rows.map(item).join("") || '<p class="mut">No project matches.</p>'; };
   if (route?.id) {
-    if (full) { main.innerHTML = `<div class="page" id="pp"></div>`; openProject(document.getElementById("pp"), route.id, route.tab, "page"); }
-    else openProject(layer({ route: true }), route.id, route.tab, "sheet");
+    if (full) { main.innerHTML = `<div class="page" id="pp"></div>`; await openProject(document.getElementById("pp"), route.id, route.tab, "page"); }
+    else await openProject(layer({ route: true }), route.id, route.tab, "sheet");
   }
   return true;
 }
@@ -193,10 +193,12 @@ async function openProject(el, id, tab0, mode) {
     ${mode === "sheet" ? '<button class="x" data-expand aria-label="Open as full page" title="Open as full page">⤢</button><button class="x" data-close aria-label="Close">×</button>' : ""}</div>
     ${mode === "sheet" ? `<div class="acts"><button class="yes" data-expand>Open full profile ›</button></div>` : `<div class="ptabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="false">${l}</button>`).join("")}</div>`}<div class="pbody"></div>`;
   const body = el.querySelector(".pbody");
+  let painted = null;
   async function paint() {
     el.querySelectorAll("[data-tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
     history.replaceState(null, "", "#" + hashFor("projects", id, mode === "page", tab));
-    body.innerHTML = '<p class="mut">Loading…</p>';
+    if (painted !== tab) body.innerHTML = '<p class="mut">Loading…</p>';   // the same tab again (after an edit) repaints over itself
+    painted = tab;
     await TAB[tab](body);
   }
   const taskRows = async (status) => { const r = await sb.rpc("owner_project_tasks", { p_id: id, p_status: status, p_limit: 500 }); if (r.error && quiet) return null; if (r.error) { body.innerHTML = `<p class="mut">${esc(r.error.message)}</p>`; return null; } return r.data.tasks; };
@@ -284,7 +286,7 @@ async function openProject(el, id, tab0, mode) {
     if (q("[data-closesprint]")) { const retro = prompt("One sentence: what should change next sprint?"); if (retro === null) return; const r = await sb.rpc("owner_close_sprint", { p_sprint: q("[data-closesprint]").dataset.closesprint, p_retro: retro }); if (r.error) return err(r.error); return void C.draw(); }
   };
   el.onchange = null;
-  paint();
+  await paint();
 }
 
 // The picture picker on a bot's or project's settings (the column arrives with the next release: before it, a short note).
@@ -362,8 +364,8 @@ export async function drawBots(main, route) {
     <div class="pgrid">${person()}${bots.map(item).join("") || '<p class="mut">No bots on the team yet. Use + Connect: a bot joins the team the first time it connects.</p>'}</div>`;
   if (!full) main.insertAdjacentHTML("beforeend", MANAGE);
   if (route?.id) {
-    if (full) { main.innerHTML = `<div class="page" id="pp"></div>`; openBot(document.getElementById("pp"), route.id, route.tab, "page", hasUsage); }
-    else openBot(layer({ route: true }), route.id, route.tab, "sheet", hasUsage);
+    if (full) { main.innerHTML = `<div class="page" id="pp"></div>`; await openBot(document.getElementById("pp"), route.id, route.tab, "page", hasUsage); }
+    else await openBot(layer({ route: true }), route.id, route.tab, "sheet", hasUsage);
   }
   return true;
 }
@@ -549,10 +551,12 @@ async function openBot(el, id, tab0, mode, hasUsage) {
     ${mode === "sheet" ? '<button class="x" data-expand aria-label="Open as full page" title="Open as full page">⤢</button><button class="x" data-close aria-label="Close">×</button>' : ""}</div>
     ${mode === "sheet" ? `<div class="acts"><button class="yes" data-expand>Open full profile ›</button></div>` : `<div class="ptabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="false">${l}</button>`).join("")}</div>`}<div class="pbody"></div>`;
   const body = el.querySelector(".pbody");
+  let painted = null;
   async function paint() {
     el.querySelectorAll("[data-tab]").forEach((x) => x.setAttribute("aria-selected", String(x.dataset.tab === tab)));
     history.replaceState(null, "", "#" + hashFor("bots", id, mode === "page", tab));
-    body.innerHTML = '<p class="mut">Loading…</p>'; await TAB[tab](body);
+    if (painted !== tab) body.innerHTML = '<p class="mut">Loading…</p>';
+    painted = tab; await TAB[tab](body);
   }
   const prow = (p) => `<button class="rowb" data-proj="${p.id}"><b>${esc(p.name)}</b>${p.private ? lock : ""}</button>`;
   const TAB = {
@@ -660,7 +664,7 @@ async function openBot(el, id, tab0, mode, hasUsage) {
     if (t.dataset.rename !== undefined && t.value.trim()) save({ display_name: t.value.trim() });
     if (t.dataset.cap !== undefined) { const r = await sb.rpc("owner_update_bot", { p_target: id, p_changes: { [t.dataset.cap]: Number(t.value) } }); if (r.error) { alert(r.error.message === "limit_out_of_range" ? "That number is out of range." : r.error.message); C.draw(); } }
     if (t.dataset.lane !== undefined) save({ lane_projects: [...el.querySelectorAll("[data-lane]:checked")].map((i) => i.value) }); };
-  paint();
+  await paint();
 }
 
 // ---------- snooze (put a task away until a chosen date and time, like Gmail) ----------

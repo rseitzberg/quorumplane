@@ -426,3 +426,5 @@ main details.waiting h3{font-size:.95rem;margin:.9rem 0 .3rem;color:var(--mute)}
 .sg-tag{color:var(--accent,#c26a00);border-color:var(--accent,#c26a00);margin:0 0 0 .3rem}
 main .sg-pick{display:flex!important;flex-direction:row;gap:.7rem;align-items:flex-start;margin:0}.sg-pick>span{flex:1;min-width:0;display:block}main .sg-pick input[type=checkbox]{width:1.35rem;height:1.35rem;min-height:0;padding:0;margin:.2rem 0 0;flex:none}
 .sg-tag{white-space:nowrap;font-size:.7rem;padding:0 .45rem}
+/* a quiet redraw builds the new project or bot sheet behind the one on screen */
+body.swapping .sheet[data-route]:not(.stale),body.swapping .dim:not(.stale):has(+ .sheet[data-route]:not(.stale)){visibility:hidden}
