@@ -10,6 +10,7 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 import { vapidAuth } from "./push.ts";
 import { sendPing, isRecovery, type PingInfo } from "./ping.ts";
+import { wakeHosts, wakeRequest } from "./wake.ts";
 const PROTOCOL = "2025-03-26";
 
 // OAuth 2.1 (Supabase Auth is the authorization server; clients register themselves).
@@ -155,12 +156,11 @@ async function usageTick(): Promise<Response> {
   return json({ sent });
 }
 
-// Waking Claude projects: a scheduled database job calls POST .../mcp/wake-tick every minute. It needs no login
+// Waking bots: a scheduled database job calls POST .../mcp/wake-tick every minute. It needs no login
 // because it can only send wakes the database says are due (grouped, capped, only for waiting work), so a stranger
-// calling it changes nothing. The fire URL and token come from the database for one call and are never logged,
-// returned or sent anywhere except the Claude task's own fire address.
-const WAKE_URL_RE = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/[A-Za-z0-9_]{6,100}\/fire$/;
-const WAKE_TEXT = "There is waiting work in Quorumplane.";
+// calling it changes nothing. The address and token come from the database for one call and are never logged,
+// returned or sent anywhere except the bot's own start address (see wake.ts for what each platform is sent).
+const WAKE_HOSTS = wakeHosts(PING_URL, Deno.env.get("WAKE_HOSTS"));
 async function wakeTick(): Promise<Response> {
   let sent = 0;
   await snoozeTick();   // the owner's snoozed tasks that came due this minute
@@ -174,13 +174,10 @@ async function wakeTick(): Promise<Response> {
       for (const w of due.data as Json[]) {
         let status = 0; let ok = false;
         try {
-          if (!WAKE_URL_RE.test(String(w.url))) throw new Error("bad url");
-          const r = await fetch(String(w.url), {
-            method: "POST", signal: AbortSignal.timeout(15000),
-            headers: { Authorization: `Bearer ${String(w.token)}`, "anthropic-beta": "experimental-cc-routine-2026-04-01",
-                       "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
-            body: JSON.stringify({ text: WAKE_TEXT }),
-          });
+          const q = wakeRequest(String(w.url), String(w.token), WAKE_HOSTS);
+          // an address that must not be called counts as a refused one, so waking stops and the owner is told
+          if (!q) { status = 400; throw new Error("bad url"); }
+          const r = await fetch(q.url, { method: "POST", redirect: "manual", signal: AbortSignal.timeout(15000), headers: q.headers, body: q.body });
           status = r.status; ok = r.ok; await r.body?.cancel();
         } catch { /* recorded below as a failed fire */ }
         await rpc("wake_result", { p_log: w.log_id, p_status: status, p_ok: ok });

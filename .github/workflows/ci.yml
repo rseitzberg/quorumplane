@@ -116,6 +116,8 @@ jobs:
 
       - name: Check the chief of staff ping
         run: node --experimental-strip-types scripts/test-ping.mjs
+      - name: Wake requests per platform
+        run: node --experimental-strip-types scripts/test-wake-request.mjs
 
   restore-check:
     runs-on: ubuntu-latest
