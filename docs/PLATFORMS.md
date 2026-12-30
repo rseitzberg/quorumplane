@@ -19,6 +19,17 @@ Sources: OpenAI developer mode guide, Google Gemini help (custom apps), Grok con
 Our OAuth metadata lives under the Supabase auth address, so each platform's discovery needs a
 real test before this table is trusted.
 
+## Waking a bot, per platform
+
+Quorumplane can start a bot when it has work, where the platform has an inbound trigger. The owner saves an address and a
+key for the bot; both are write-only (`supabase/functions/mcp/wake.ts` shows what each platform is sent).
+
+| Platform | Inbound trigger | Notes |
+| --- | --- | --- |
+| Claude project | API trigger of a scheduled task (Fire URL and token) | In daily use |
+| Grok bot | Webhook trigger of one of the bot's routines ([docs](https://docs.grok.com/grok-bot/routine-triggers), read 2026-12-30) | **Untested.** The address must be on the same host as the chief of staff's webhook, or one listed in the `WAKE_HOSTS` secret |
+| Gemini app | None found (2026-12-27) | It checks in on its own schedule |
+
 ## Grok Bot (notifications and connector)
 
 - Tested 2026-12-21: a Grok Bot webhook routine that is posted to with `Authorization: Bearer <key>`
