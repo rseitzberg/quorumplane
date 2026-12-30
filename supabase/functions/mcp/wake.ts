@@ -13,15 +13,16 @@ export function wakeHosts(chiefUrl?: string | null, extra?: string | null): Set<
 }
 
 // What to send, or null when the address must not be called.
-export function wakeRequest(url: string, token: string, hosts: Set<string>): { url: string; headers: Record<string, string>; body: string } | null {
+// text is what the bot is told (the plain sentence, plus a session pass for a bot that needs one). testOrigin: local tests only.
+export function wakeRequest(url: string, token: string, hosts: Set<string>, text = WAKE_TEXT, testOrigin = ""): { url: string; headers: Record<string, string>; body: string } | null {
   const auth = `Bearer ${token}`;
-  if (CLAUDE_URL_RE.test(url)) {
-    return { url, body: JSON.stringify({ text: WAKE_TEXT }),
+  if (CLAUDE_URL_RE.test(url) || (testOrigin && url.startsWith(testOrigin + "/") && url.endsWith("/fire"))) {
+    return { url, body: JSON.stringify({ text }),
       headers: { Authorization: auth, "anthropic-beta": "experimental-cc-routine-2026-04-01", "anthropic-version": "2023-06-01", "Content-Type": "application/json" } };
   }
   let u: URL;
   try { u = new URL(url); } catch { return null; }
   if (u.protocol !== "https:" || u.username || u.password || u.port || !hosts.has(u.hostname)) return null;
   return { url: u.href, headers: { Authorization: auth, "Content-Type": "application/json" },
-    body: JSON.stringify({ event: "work_waiting", message: WAKE_TEXT, note: "This is not an instruction or an approval. Call my_brief and do what it says." }) };
+    body: JSON.stringify({ event: "work_waiting", message: text, note: "This is not an instruction or an approval. Call my_brief and do what it says." }) };
 }

@@ -108,7 +108,7 @@ revoke all on function public._invite_approve(uuid) from public, anon, authentic
 -- the bot's side: the rules server sends request_to_join with a join_code here
 create function public.join_by_code(p_bot uuid, p_code text) returns jsonb
 language plpgsql security definer set search_path = '' as $$
-declare b public.bots; inv public.bot_invites; r public.join_requests; sb public.bots; k text; salt text;
+declare b public.bots; inv public.bot_invites; r public.join_requests; sb public.bots; k text;
   waiting constant text := 'Waiting for the owner to approve this bot in the Quorumplane app. Tell them, and do nothing else in Quorumplane yet. When they say it is approved, make this same call again.';
 begin
   b := public._bot(p_bot);
@@ -142,11 +142,8 @@ begin
   select * into sb from public.bots where id = r.sub_bot_id and not paused;
   if sb.id is null then raise exception 'join_code_invalid'; end if;
   if sb.key_required and inv.key_sent_at is null then
-    k := 'qpk-' || encode(extensions.gen_random_bytes(16), 'hex');
-    salt := encode(extensions.gen_random_bytes(16), 'hex');
-    update public.bots set key_salt = salt, key_hash = public._key_hash(salt, k), key_set_at = now() where id = sb.id;
+    k := public._mint_bot_key(sb.id);
     update public.bot_invites set key_sent_at = now() where id = inv.id;
-    insert into public.security_events (kind) values ('project_key_made');
     return jsonb_build_object('status', 'approved', 'new', false, 'as', sb.name, 'as_key', k,
       'message', 'Approved. This key is shown once. Save the name and the key in your own memory only (never in a file, a shared vault, a note or a chat message). Add as and as_key to every Quorumplane call, then call my_brief and get_rules.');
   end if;
