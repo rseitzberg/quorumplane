@@ -431,3 +431,5 @@ main .sg-pick{display:flex!important;flex-direction:row;gap:.7rem;align-items:fl
 .pcard .av.pi,.phead .av.pi{width:40px;height:40px}.prow .av.pi{width:28px;height:28px}.av.pi svg{width:24px;height:24px}.prow .av.pi svg{width:17px;height:17px}
 .pjw{display:flex;align-items:stretch;gap:.2rem;min-width:0}.pjw>.pcard,.pjw>.prow{flex:1;min-width:0}
 :is(main,.sheet) .pjw>.l-grip{border:0;background:none;padding:0;min-width:32px;color:var(--mute)}
+/* a quiet redraw builds the new project or bot sheet behind the one on screen */
+body.swapping .sheet[data-route]:not(.stale),body.swapping .dim:not(.stale):has(+ .sheet[data-route]:not(.stale)){visibility:hidden}
