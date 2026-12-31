@@ -42,6 +42,7 @@ jobs:
       - name: Serve the rules server
         run: |
           echo PUBLIC_URL=http://127.0.0.1:54321 > functions.env
+          echo "WAKE_TEST_ORIGIN=http://$(docker network inspect supabase_network_quorumplane --format '{{(index .IPAM.Config 0).Gateway}}'):18999" >> functions.env
           nohup supabase functions serve --no-verify-jwt --env-file functions.env > functions.log 2>&1 &
           for i in $(seq 1 60); do
             code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:54321/functions/v1/mcp || true)
@@ -90,6 +91,12 @@ jobs:
       - name: Lists as bots use them (chief adds while the owner ticks; template limits)
         run: node scripts/test-lists-bots.mjs
 
+      - name: Run the project key checks
+        run: node scripts/test-project-key.mjs
+
+      - name: Private-project access through a fake start address
+        run: node scripts/test-access-wake.mjs
+
       - name: The whole loop past the first wake, and work between two projects
         run: node scripts/test-loop.mjs
 
@@ -116,6 +123,8 @@ jobs:
 
       - name: Check the chief of staff ping
         run: node --experimental-strip-types scripts/test-ping.mjs
+      - name: Wake requests per platform
+        run: node --experimental-strip-types scripts/test-wake-request.mjs
 
   restore-check:
     runs-on: ubuntu-latest
@@ -167,6 +176,7 @@ jobs:
           supabase db reset
           eval "$(supabase status -o env | grep '^[A-Z_]*=' | sed 's/^/export /')"
           API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-snooze-ui.mjs
+          API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-schedules-ui.mjs
 
       - name: Injection test (bot-written text must never run as script)
         run: |
@@ -192,6 +202,8 @@ jobs:
           supabase db reset
           API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-key-address.mjs
           node scripts/test-keytest-page.mjs
+          supabase db reset
+          API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-access-ui.mjs
 
       - name: Database from before snooze (the web code ships before the database release)
         run: |
@@ -209,3 +221,15 @@ jobs:
           supabase db reset
           eval "$(supabase status -o env | grep '^[A-Z_]*=' | sed 's/^/export /')"
           OLD_DB=1 API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-ui.mjs
+
+      - name: Add a bot, end to end (last, because it serves the rules server the way it is deployed)
+        run: |
+          mv /tmp/newer/*.sql supabase/migrations/
+          nohup supabase functions serve --no-verify-jwt > functions.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -s -X POST http://127.0.0.1:54321/functions/v1/mcp | grep -q "missing bearer token" && break
+            sleep 2
+          done
+          supabase db reset
+          eval "$(supabase status -o env | grep '^[A-Z_]*=' | sed 's/^/export /')"
+          API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-add-bot.mjs || { cat functions.log; exit 1; }

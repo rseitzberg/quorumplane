@@ -56,6 +56,9 @@ const shot = (p, n) => SHOTS && p.screenshot({ path: path.join(SHOTS, n + ".png"
 const one = async (id) => (await rest(`tasks?id=eq.${id}&select=due,status,snoozed_until,snooze_alerted_at`))[0];
 
 const page = await open(devices["iPhone 13"]);
+// Today opens on All; the Tasks tab narrows it to the owner's own tasks.
+const myTasks = () => page.locator("#main [data-ttab=tasks]").click();
+await myTasks();
 if (process.env.OLD_DB === "1") {   // a database from before snooze: the screens work and show no snooze controls
   check("Today still lists both tasks", /Call the temp agencies/.test(await page.locator("#main").innerText()));
   await page.locator('[data-info]', { hasText: "Call the temp agencies" }).first().click(); await page.waitForTimeout(500);
@@ -100,7 +103,7 @@ check("the task sheet has End snooze", (await page.locator("[data-unsnooze]").co
 await page.locator("[data-unsnooze]").click(); await page.waitForTimeout(1200);
 row = await one(agency.id);
 check("ending the snooze clears it", row.snoozed_until === null);
-await page.goto(BASE + "#today"); await page.reload(); await page.waitForTimeout(1500);
+await page.goto(BASE + "#today"); await page.reload(); await page.waitForTimeout(1500); await myTasks();
 check("and the task is back on Today", /Call the temp agencies/.test(await page.locator("#main").innerText()));
 // snooze again, then let the time pass: it returns by itself
 await page.locator('[data-info]', { hasText: "Call the temp agencies" }).first().click(); await page.waitForTimeout(400);
@@ -109,10 +112,10 @@ await page.locator('.sheet [data-sz]', { hasText: "Tomorrow morning" }).click();
 await page.locator("[data-snzundo]").click(); await page.waitForTimeout(1000);
 check("Undo on Today ends the snooze", (await one(agency.id)).snoozed_until === null);
 await rest(`tasks?id=eq.${agency.id}`, "PATCH", { snoozed_until: new Date(Date.now() + 3600e3).toISOString() });
-await page.reload(); await page.waitForTimeout(1500);
+await page.reload(); await page.waitForTimeout(1500); await myTasks();
 check("a snooze an hour away keeps it off Today", !(await page.locator('#main .row2', { hasText: "Call the temp agencies" }).count()));
 await rest(`tasks?id=eq.${agency.id}`, "PATCH", { snoozed_until: new Date(Date.now() - 60e3).toISOString() });
-await page.reload(); await page.waitForTimeout(1500);
+await page.reload(); await page.waitForTimeout(1500); await myTasks();
 check("when the time has passed it is back on Today", (await page.locator('#main .row2', { hasText: "Call the temp agencies" }).count()) === 1);
 
 // ---- second step: a bot's question, an urgent question, and a Someday idea ----
