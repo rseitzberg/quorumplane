@@ -624,13 +624,16 @@ async function latestBrief() {
   const r = await q("day,bot,body,read_at,read_by");
   return r.error ? q("day,bot,body") : r;
 }
+let briefOpen = null;   // the day of a read brief that is opened again, so a redraw leaves it open
 function briefHtml(brief, owner) {
   if (!brief) return '<p class="mut quiet">No daily brief yet. Your chief of staff writes it.</p>';
-  const can = owner && "read_at" in brief;
-  const foot = !can ? "" : brief.read_at
-    ? `<p class="mut bfoot" role="status">✓ Read ${esc(ago(brief.read_at))} · marked by ${brief.read_by === "owner" ? "you" : who(brief.read_by)}. <button class="link" data-bread="0" data-day="${esc(brief.day)}">Mark as unread</button></p>`
-    : `<div class="acts"><button class="yes" data-bread="1" data-day="${esc(brief.day)}">Mark as read</button></div>`;
-  return `<div class="t briefc" data-briefcard><span class="mut">DAILY BRIEF · ${esc(dshort(brief.day))} · ${who(brief.bot)}</span><div class="bt">${esc(brief.body)}</div>${foot}</div>`;
+  const can = owner && "read_at" in brief, day = esc(brief.day), text = `<div class="bt">${esc(brief.body)}</div>`;
+  const head = `DAILY BRIEF · ${esc(dshort(brief.day))} · ${who(brief.bot)}`;
+  if (!can || !brief.read_at) return `<div class="t briefc" data-briefcard><span class="mut">${head}</span>${text}${can ? `<div class="acts"><button class="yes" data-bread="1" data-day="${day}">Mark as read</button></div>` : ""}</div>`;
+  // Once read, by you or your chief of staff, it takes one line. Tapping the line opens it.
+  return `<details class="briefd" data-briefcard data-day="${day}"${briefOpen === brief.day ? " open" : ""}><summary><span class="shut">✓ Daily brief read · ${esc(dshort(brief.day))}</span><span class="opened">${head}</span></summary>${text}
+    <p class="mut bfoot" role="status">✓ Read ${esc(ago(brief.read_at))} · marked by ${brief.read_by === "owner" ? "you" : who(brief.read_by)}. <button class="link" data-bread="0" data-day="${day}">Mark as unread</button></p>
+    <div class="acts"><button data-bclose>Close</button></div></details>`;
 }
 async function drawView() {
   const main = $("main");
@@ -705,8 +708,11 @@ async function drawView() {
       const b = e.currentTarget; b.disabled = true;
       const r = await sb.rpc("owner_mark_brief_read", { p_day: b.dataset.day, p_read: b.dataset.bread === "1" });
       if (r.error) { b.disabled = false; return void alert(r.error.message); }
-      draw();
+      briefOpen = null; draw();
     });
+    const bd = main.querySelector("details.briefd");
+    if (bd) { bd.ontoggle = () => { briefOpen = bd.open ? bd.dataset.day : null; };
+      bd.querySelector("[data-bclose]").onclick = () => { bd.open = false; bd.querySelector("summary").focus(); }; }
     lastSnooze = null;   // shown once, until the next screen
     lastClosed = null;
     if (owner) V.wireSuggested(main, (closed) => { lastClosed = closed; draw(); refreshBadge(); });

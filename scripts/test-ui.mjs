@@ -433,10 +433,23 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
     await p.locator("main [data-bread='1']").tap(); await settle(p); await settle(p);
     let b = (await db("daily_briefs", `day=eq.${day}`))[0];
     check(pre + "Mark as read saves who and when", !!b.read_at && b.read_by === "owner", JSON.stringify(b));
-    check(pre + "the tab stays, says it was read, and the dot is gone", /Read .* marked by you/.test(await p.locator("main").innerText()) && (await p.locator("main [data-ttab=all] .n.dot").count()) === 0);
+    const line = p.locator("main details.briefd > summary"), isOpen = () => p.locator("main details.briefd").evaluate((d) => d.open);
+    const seen = () => p.locator("main").innerText();
+    check(pre + "once read, the brief is one line and the dot is gone", !(await isOpen()) && /Daily brief read/.test(await seen()) && !(await seen()).includes(`Morning brief ${dname}`) && (await line.boundingBox()).height <= 48 && (await p.locator("main [data-ttab=all] .n.dot").count()) === 0);
+    await line.tap(); await p.waitForTimeout(150);
+    check(pre + "tapping the line opens the whole brief and who read it", (await isOpen()) && (await seen()).includes(`Morning brief ${dname}`) && /Read .* marked by you/.test(await seen()));
+    await p.locator("main [data-bclose]").tap(); await p.waitForTimeout(150);
+    check(pre + "Close puts it back to one line", !(await isOpen()));
+    await line.tap(); await p.waitForTimeout(150); await line.tap(); await p.waitForTimeout(150);
+    check(pre + "tapping the line again closes it too", !(await isOpen()));
+    await line.tap(); await p.waitForTimeout(150);
     await p.locator("main [data-bread='0']").tap(); await settle(p); await settle(p);
     b = (await db("daily_briefs", `day=eq.${day}`))[0];
-    check(pre + "Mark as unread puts it back", b.read_at === null && (await p.locator("main [data-bread='1']").count()) === 1, JSON.stringify(b)); }
+    check(pre + "Mark as unread puts it back", b.read_at === null && (await p.locator("main [data-bread='1']").count()) === 1, JSON.stringify(b));
+    await rest(`daily_briefs?day=eq.${day}`, "PATCH", { read_at: new Date().toISOString(), read_by: "Testchief" });
+    await p.reload(); await p.waitForTimeout(1200);
+    check(pre + "a brief your chief of staff marked read is one line too", (await p.locator("main details.briefd:not([open])").count()) === 1 && (await p.locator("main [data-bread='1']").count()) === 0);
+    await rest(`daily_briefs?day=eq.${day}`, "PATCH", { read_at: null, read_by: null }); }
   await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1000);
   await p.locator("main [data-ttab=action]").tap();
   const today = await p.locator("main").innerText();
