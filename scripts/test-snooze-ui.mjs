@@ -56,7 +56,7 @@ const shot = (p, n) => SHOTS && p.screenshot({ path: path.join(SHOTS, n + ".png"
 const one = async (id) => (await rest(`tasks?id=eq.${id}&select=due,status,snoozed_until,snooze_alerted_at`))[0];
 
 const page = await open(devices["iPhone 13"]);
-// Today opens on whatever needs the owner; the owner's own tasks have their own tab.
+// Today opens on All; the Tasks tab narrows it to the owner's own tasks.
 const myTasks = () => page.locator("#main [data-ttab=tasks]").click();
 await myTasks();
 if (process.env.OLD_DB === "1") {   // a database from before snooze: the screens work and show no snooze controls

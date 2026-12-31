@@ -151,7 +151,8 @@ main .ttabs button[aria-selected=true]{background:var(--card);color:var(--ink);b
 .ttabs .n.dot{min-width:0;width:.6rem;height:.6rem;padding:0;background:var(--go)}.ttabs .n.dot.o{background:var(--act)}
 .ttabs{container-type:inline-size}
 @container (max-width:620px){.ttabs .lbl{display:none}}   /* by the room there is, so a narrow tablet gets icons too */
-[data-tpanel]>.hd:first-child,[data-tpanel]>details.waiting:first-child>.hd{margin-top:.2rem}
+#tpanel>[data-sec]:not([hidden])>.hd:first-child,#tpanel>[data-sec=waiting]>details.waiting:first-child>.hd{margin-top:.6rem}
+main .row2 .ck{flex:none;margin:0 0 0 -.45rem}.row2.done .rt b{text-decoration:line-through;color:var(--mute)}
 .briefc .bt{margin:.4rem 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .briefc .bfoot,.briefc .acts{margin:.7rem 0 0}
 .row2,.wrow2{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.55rem .7rem;margin:.4rem 0}

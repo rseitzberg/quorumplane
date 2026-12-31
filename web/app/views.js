@@ -858,6 +858,14 @@ export async function taskDetail(id, after) {
 
 // ---------- tasks (Reminders style) ----------
 let selected = null, lastGroup = "", inboxAll = false, quickPrivate = false, doneOpen = new Set(), collapsed = new Set(JSON.parse(pref("tcol", "[]")));
+// The "Done: ... Undo" note at the foot of the screen after a tick, on Tasks and on Today. An empty message takes it away.
+export function undoNote(m, onUndo) {
+  let n = document.getElementById("tkundo"); if (!m) return void n?.remove();
+  if (!n) { n = document.createElement("div"); n.id = "tkundo"; n.setAttribute("role", "status"); n.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:5.5rem;z-index:30;background:var(--ink,#222);color:var(--bg,#fff);padding:.55rem .9rem;border-radius:10px;max-width:90vw;font-size:.9rem;box-shadow:0 2px 10px #0004"; document.body.appendChild(n); }
+  n.onclick = (e) => { if (e.target.closest("[data-untick]")) onUndo(e); };
+  n.innerHTML = `${esc(m)} <button data-untick style="margin-left:.6rem;color:inherit;background:none;border:0;text-decoration:underline;font:inherit;cursor:pointer">Undo</button>`; clearTimeout(n._t); n._t = setTimeout(() => n.remove(), 8000);
+}
+
 export async function drawTasks(main) {
   const withSnz = await snoozeSupported();
   const [tr, pr, bt] = await Promise.all([
@@ -896,9 +904,7 @@ export async function drawTasks(main) {
   main.querySelector(".tlist")?.insertAdjacentHTML("beforeend", MANAGE);
   const rerender = () => C.draw();
   let inflight = 0, settle = 0, lastTick = null, swiped = 0;
-  const tickNote = (m) => { let n = document.getElementById("tkundo"); if (!m) return void n?.remove(); if (!n) { n = document.createElement("div"); n.id = "tkundo"; n.setAttribute("role", "status"); n.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:5.5rem;z-index:30;background:var(--ink,#222);color:var(--bg,#fff);padding:.55rem .9rem;border-radius:10px;max-width:90vw;font-size:.9rem;box-shadow:0 2px 10px #0004"; document.body.appendChild(n); }
-    n.onclick = (e) => { if (e.target.closest("[data-untick]")) main.onclick(e); };   // the note outlives redraws: it undoes with the screen that last wrote it
-    n.innerHTML = `${esc(m)} <button data-untick style="margin-left:.6rem;color:inherit;background:none;border:0;text-decoration:underline;font:inherit;cursor:pointer">Undo</button>`; clearTimeout(n._t); n._t = setTimeout(() => n.remove(), 8000); };
+  const tickNote = (m) => undoNote(m, (e) => main.onclick(e));   // the note outlives redraws: it undoes with the screen that last wrote it
   const doMove = async (id, to) => { const r = await sb.rpc("owner_move_task", { p_id: id, p_to: to }); if (r.error) err(r.error); rerender(); };
   // Move a task to a group. Inbox and Private have no project; they differ in the private mark.
   const dropTo = async (t, key) => {
