@@ -143,7 +143,7 @@ export function sampleData() {
     `Moving: the launch sprint is on day three of seven. Quill is on the launch email and the release notes, and Marlow is checking the blog post.\n` +
     `Blocked: engineering has not said whether single sign-on ships, and design has not sent the logo files.\n` +
     `Done since yesterday: the competitor watch and the pricing table reached the pricing page, which is ready and waiting for engineering to switch the plans on.\n\n` +
-    `Nothing else is waiting.`, updated_at: at(0, -2) }];
+    `Nothing else is waiting.`, read_at: null, read_by: null, updated_at: at(0, -2) }];
 
   // Activity: a few recent events, then deterministic filler across the last two weeks.
   const events = [];

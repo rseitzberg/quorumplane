@@ -626,7 +626,7 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
       project_id: { type: "string" }, status: { type: "string" }, for_owner: { type: "boolean" } }, required: ["task_id"] },
     args: (a) => { const { task_id, ...changes } = a; return { p_task: task_id, p_changes: changes }; } },
   { name: "brief_facts", rpc: "brief_facts",
-    description: "Chief of staff only. The counts and lists to write the daily brief from: done in 24h, review, blocked, needs owner, pending proposals, sprints, paused and silent bots.",
+    description: "Chief of staff only. The counts and lists to write the daily brief from: done in 24h, review, blocked, needs owner, pending proposals, sprints, paused and silent bots. latest_brief is the last one filed and whether the owner has read it.",
     schema: { type: "object", properties: {} }, args: () => ({}) },
   { name: "project_status", rpc: "project_status",
     description: "Chief of staff only. Where every project stands in one read: status (stalled, waiting_on_owner, working, ready, idle, empty, paused) with a plain reason, task counts, top tasks, and what is next for the owner (questions, approvals, join requests, his own tasks due). Use its say line to answer by voice.",
@@ -638,6 +638,10 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     description: "Chief of staff only. File today's brief for the owner: plain text under 3000 characters, what got done, what is stuck, what needs him. Filing again today replaces it. Sends no notification.",
     schema: { type: "object", properties: { body: { type: "string" } }, required: ["body"] },
     args: (a) => ({ p_body: a.body }) },
+  { name: "mark_brief_read", rpc: "mark_brief_read",
+    description: "Chief of staff only. Mark the owner's daily brief as read on his Today screen. Only when he asks you to, or says yes after you told him the brief (ask first). brief_facts has the latest brief and whether it is read. day (YYYY-MM-DD) defaults to the latest; read false makes it unread again.",
+    schema: { type: "object", properties: { day: { type: "string" }, read: { type: "boolean" } } },
+    args: (a) => ({ p_day: a.day ?? null, p_read: a.read !== false }) },
   { name: "submit_proposal", rpc: "submit_proposal",
     description: "Ask the owner to approve something (purchase, publish, send, scope, release). He decides on his screen; you cannot approve. Pass task_id if it is about a task: the task waits, and the decision and his note come back in my_brief (decisions). A daily limit applies (3; the chief of staff 10).",
     schema: { type: "object", properties: { title: { type: "string" }, body: { type: "string" },
@@ -729,7 +733,7 @@ const WHATS_NEW = "Actions can be added after you connect. If an action you expe
 // or change_action, with exactly the same database checks, and is refused there for a role that may not use it.
 const CHIEF_ONLY = new Set(["list_memory_proposals", "review_memory_proposal", "list_bots", "update_bot", "create_sub_bot", "pause_bot",
   "file_pasted_capability_report", "capability_status", "list_capabilities", "capability_changes", "request_capability_reports",
-  "dispute_capability", "prove_capability", "usage_overview", "usage_owner_answer", "review_task", "update_task", "brief_facts", "project_status", "standup_facts", "waiting_on", "submit_daily_brief", "propose_sprint", "open_lists", "add_list_item", "chief_answer", "relay_to_owner", "set_bot_limits", "set_project_pace", "set_limit_switch", "limits_overview", "create_project"]);
+  "dispute_capability", "prove_capability", "usage_overview", "usage_owner_answer", "review_task", "update_task", "brief_facts", "project_status", "standup_facts", "waiting_on", "submit_daily_brief", "mark_brief_read", "propose_sprint", "open_lists", "add_list_item", "chief_answer", "relay_to_owner", "set_bot_limits", "set_project_pace", "set_limit_switch", "limits_overview", "create_project"]);
 const NOT_CHIEF = new Set(["request_to_join"]);
 const isChief = (role: unknown) => role === "chief_of_staff";
 // The observer role reads and changes nothing: it sees only these tools, and the server refuses every other call it makes.
