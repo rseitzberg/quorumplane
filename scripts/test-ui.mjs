@@ -289,14 +289,14 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   await p.selectOption("#main [data-psort]", "az"); await settle(p);
   const az = await shown(); check(pre + "A to Z sorts by name", az.join("|") === az.slice().sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" })).join("|"), az.join("|"));
   await p.selectOption("#main [data-psort]", "mine"); await settle(p);
-  const before = await shown(); check(pre + "My order shows a handle beside each project", (await p.locator("#main [data-grip]").count()) === before.length && before.length > 1);
+  const orderWas = await shown(); check(pre + "My order shows a handle beside each project", (await p.locator("#main [data-grip]").count()) === orderWas.length && orderWas.length > 1);
   await touchDrag(p, p.locator("#main .pjw [data-grip]").first(), "#main .pjw:nth-child(2)", 0.8);
-  const after = await shown(), saved = await names("owner_order.asc.nullslast");
-  check(pre + "touch drag reorders projects and saves the order", after[0] === before[1] && after[1] === before[0] && saved.slice(0, after.length).join("|") === after.join("|"), JSON.stringify({ before, after, saved }));
+  const orderNow = await shown(), saved = await names("owner_order.asc.nullslast");
+  check(pre + "touch drag reorders projects and saves the order", orderNow[0] === orderWas[1] && orderNow[1] === orderWas[0] && saved.slice(0, orderNow.length).join("|") === orderNow.join("|"), JSON.stringify({ orderWas, orderNow, saved }));
   await p.locator("#main .pjw [data-grip]").nth(1).press("ArrowUp"); await settle(p);
-  check(pre + "the arrow keys move a project too", (await shown())[0] === before[0] && (await names("owner_order.asc.nullslast"))[0] === before[0]);
+  check(pre + "the arrow keys move a project too", (await shown())[0] === orderWas[0] && (await names("owner_order.asc.nullslast"))[0] === orderWas[0]);
   await p.reload(); await p.waitForSelector("#main .pcard, #main .prow"); await settle(p);
-  check(pre + "my order is still there after a reload", (await shown()).join("|") === before.join("|"), (await shown()).join("|"));
+  check(pre + "my order is still there after a reload", (await shown()).join("|") === orderWas.join("|"), (await shown()).join("|"));
   if (await p.locator("#psearch").count()) { await p.fill("#psearch", "a"); check(pre + "no handles while searching", (await p.locator("#main [data-grip]").count()) === 0); await p.fill("#psearch", ""); }
   await shot(p, `${dname}-projects-my-order`);
   await p.selectOption("#main [data-psort]", "recent"); await settle(p);
