@@ -186,6 +186,8 @@ async function wakeTick(): Promise<Response> {
   try {
     const wc = await rpc("waiting_check", {});   // waiting tasks with no reason: ask the bot once, then tell the chief once
     if (wc.ok && Number((wc.data as Json | null)?.to_chief ?? 0) > 0) await pingChief({ kind: "waiting", count: Number((wc.data as Json).to_chief) }, "grok-waiting", 0);
+    // a wait on another project filed a request in that project's inbox: the chief sorts it like any proposed task
+    if (wc.ok && Number((wc.data as Json | null)?.handed ?? 0) > 0) await pingChief({ kind: "tasks", count: Number((wc.data as Json).handed) }, "grok-tasks", 0);
     await rpc("comments_sweep", { p_hours: 2 });   // an owner comment unseen for 2 hours goes to the chief of staff
     await rpc("schedules_tick", {});   // scheduled jobs whose time has come become tasks (a database without them answers 404: nothing to do)
     await rpc("wake_leftovers", { p_hours: 2 });   // assigned work still waiting for a bot that was not woken again
