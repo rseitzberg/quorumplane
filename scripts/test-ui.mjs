@@ -56,6 +56,14 @@ async function open(device, hash = "") {
   return page;
 }
 const settle = (p) => p.waitForTimeout(700);
+async function touchSwipe(page, row, dx, hold) {
+  const cdp = await page.context().newCDPSession(page);
+  await row.evaluate((e) => e.scrollIntoView({ block: "center" })); await page.waitForTimeout(200);
+  const b = await row.locator(".rt").boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2, touch = (type, px) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: px, y }] });
+  await touch("touchStart", x); for (let i = 1; i <= 10; i++) await touch("touchMove", x + dx * i / 10);
+  if (hold) await hold();
+  await touch("touchEnd"); await settle(page);
+}
 async function touchDrag(page, handle, targetSel, where = 0.5) {
   const cdp = await page.context().newCDPSession(page);
   await handle.evaluate((e) => { e.scrollIntoView({ block: "start" }); scrollBy(0, -140); }); await page.waitForTimeout(200);
@@ -105,7 +113,50 @@ if (process.env.GALLERY && SHOTS) {
   const wk0 = (await rest("rule_history?key=eq.role:worker&order=version.desc&limit=1"))[0];
   await rest("rule_proposals", "POST", { key: "role:worker", body: (wk0?.body ?? "") + "\nWhen a task is urgent, say so in its notes.", reason: "Urgent work sat unclaimed over a weekend", bot: "quill-tidepool", base_version: wk0?.version ?? 0 });
   for (const [n, d] of devs) await shots(d, n, "items");
-  await browser.close(); server.close(); process.exit(0);
+  // ---- nothing blanks: opening, closing and acting keep a filled screen in view ----
+if (!OLD_DB) for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...devices["iPad (gen 7)"], viewport: { width: 1180, height: 820 } }]]) {
+  const p = await open(device, "#today");
+  const arm = () => p.evaluate(() => {
+    window.__blank = []; window.__seen?.disconnect();
+    const look = () => { const m = [...document.querySelectorAll("main")].find((x) => x.style.visibility !== "hidden");
+      if (!m || !m.textContent.trim() || m.querySelector(":scope > [data-loading]") || (m.textContent.trim().startsWith("Loading") && m.textContent.length < 40)) window.__blank.push("page: " + (m?.textContent ?? "no page").slice(0, 40)); };
+    (window.__seen = new MutationObserver(look)).observe(document.body, { childList: true, subtree: true });
+  });
+  const step = async (name, act) => { await arm(); await act(); await p.waitForTimeout(1500); const b = await p.evaluate(() => window.__blank); check(`${dname}: no blank screen: ${name}`, b.length === 0, b.slice(0, 2).join(" | ")); };
+  const closeSheets = () => p.locator(".sheet").last().locator("[data-close]").last().tap();
+  for (const pg of ["today", "approvals", "inbox", "tasks", "lists", "projects", "bots", "rules", "knowledge", "settings", "activity", "dashboards"]) {
+    await p.goto(BASE + "#" + pg); await p.waitForTimeout(1500);
+    const info = p.locator("main :is([data-info], [data-detail])").first();
+    if (await info.count() && await info.isVisible()) { await step(`${pg}, open details`, () => info.tap()); if (await p.locator(".sheet").count()) await step(`${pg}, close details`, closeSheets); }
+    if (pg === "today") { for (const tab of ["brief", "action", "waiting", "tasks"]) await step(`today, the ${tab} tab`, () => p.locator(`main [data-ttab="${tab}"]`).tap());
+      await step("today, a tab stays through a refresh", () => p.evaluate(() => dispatchEvent(new PopStateEvent("popstate"))));
+      check(`${dname}: the chosen Today tab is kept`, (await p.locator('main [data-ttab="tasks"]').getAttribute("aria-selected")) === "true"); }
+    await step(`${pg}, the screen refreshes itself`, () => p.evaluate(() => dispatchEvent(new PopStateEvent("popstate"))));
+  }
+  for (const [list, toggle] of [["projects", "[data-pv]"], ["bots", "[data-urange]"]]) {
+    await p.goto(BASE + "#" + list); await p.waitForTimeout(1500);
+    const card = () => p.locator("main [data-open]").first();
+    await step(`${list}, open a sheet`, () => card().tap());
+    check(`${dname}: the ${list} sheet opens`, (await p.locator(".sheet[data-route] h3").count()) === 1);
+    await step(`${list}, close the sheet`, closeSheets);
+    await step(`${list}, first action after closing`, async () => { const t = p.locator(`main ${toggle}[aria-pressed=false]`).first(); if (await t.count()) await t.tap(); });
+    await step(`${list}, open another sheet`, () => p.locator("main [data-open]").last().tap());
+    await step(`${list}, go back with a sheet open`, () => p.goBack());
+    check(`${dname}: going back closes the ${list} sheet`, (await p.locator(".sheet[data-route]").count()) === 0);
+    await card().tap(); await p.waitForSelector(".sheet [data-expand]"); await p.locator(".sheet [data-expand]").last().tap(); await p.waitForSelector("main [data-tab]");
+    await p.waitForTimeout(1200);
+    for (const tab of list === "projects" ? ["board", "settings", "overview"] : ["tasks", "settings", "overview"]) { await p.locator(`main [data-tab="${tab}"][role=tab]`).tap(); await p.waitForTimeout(900); }
+    await step(`${list}, a page refreshes itself`, () => p.evaluate(() => dispatchEvent(new PopStateEvent("popstate"))));
+    await step(`${list}, back from the full page`, () => p.locator("main [data-back]").tap());
+  }
+  await p.goto(BASE + "#tasks"); await p.waitForTimeout(1500);
+  await step("tasks, add one", async () => { await p.fill("#qadd", `Blank check ${dname}`); await p.tap("[data-add]"); });
+  await step("tasks, fold a list", () => p.locator("main .gh").first().tap());
+  await step("tasks, mark done from its details", async () => { await p.locator("main .tk", { hasText: `Blank check ${dname}` }).locator("[data-detail]").tap(); await p.waitForSelector(".sheet [data-complete]"); await p.locator(".sheet [data-complete]").tap(); });
+  check(`${dname}: no script errors while checking for blanks`, p.errors.length === 0, p.errors.join(" | "));
+  await p.context().close();
+}
+await browser.close(); server.close(); process.exit(0);
 }
 for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...devices["iPad (gen 7)"], viewport: { width: 1180, height: 820 } }]]) {
   console.log(`\n== ${dname} ==`);
@@ -177,8 +228,9 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
     rows = await db("tasks", `title=eq.Call two installers ${dname}`);
     check(pre + "quick Today button sets the due date to the local day", rows[0].due === today, rows[0].due + " vs " + today);
     await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1200);
+    await p.locator("main [data-ttab=tasks]").tap();
     let tt = await p.locator("main").innerText();
-    check(pre + "Today lists a task due today with its project, not its status", tt.includes(`Call two installers ${dname}`) && tt.includes(`Home - HVAC notebook ${dname}`) && !/\bnext\b/i.test(tt.split("Your tasks")[1] ?? ""), tt.slice(0, 400));
+    check(pre + "Today lists a task due today with its project, not its status", tt.includes(`Call two installers ${dname}`) && tt.includes(`Home - HVAC notebook ${dname}`) && !/\bnext\b/i.test(tt.split("Today's tasks")[1] ?? ""), tt.slice(0, 400));
     check(pre + "Today leaves out tasks with no date", !tt.includes(`Order parts ${dname}`));
     await p.goto(BASE + "#tasks"); await p.reload(); await p.waitForTimeout(900);
     await p.locator(".tk", { hasText: `Call two installers ${dname}` }).locator("[data-detail]").tap(); await p.waitForSelector(".sheet [data-f=due]");
@@ -232,6 +284,26 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   await touchDrag(p, h2, `.tk:has-text("Order parts ${dname}")`, 0.2);
   rows = await db("tasks", `project_id=eq.${wk.id}&level=eq.personal&order=sort_order`);
   check(pre + "touch drag above another row reorders", rows.map((r) => r.title).join() === `Write launch email ${dname},Order parts ${dname}`, rows.map((r) => r.title).join());
+  // swipes: right indents, left outdents a sub-task, left on a top-level task archives it, and Undo brings it back
+  await p.reload(); await p.waitForTimeout(900);
+  const sw = () => p.locator(".tk", { hasText: `Order parts ${dname}` });
+  await touchSwipe(p, sw(), 120, () => shot(p, `${dname}-swipe-indent`));
+  rows = await db("tasks", `title=eq.Order parts ${dname}`); check(pre + "swipe right indents", rows[0].parent_id !== null, JSON.stringify(rows[0]));
+  await touchSwipe(p, sw(), -120);
+  rows = await db("tasks", `title=eq.Order parts ${dname}`); check(pre + "swipe left on a sub-task outdents it", rows[0].parent_id === null && rows[0].status !== "dropped", JSON.stringify(rows[0]));
+  await touchSwipe(p, sw(), -40);
+  rows = await db("tasks", `title=eq.Order parts ${dname}`); check(pre + "a short swipe does nothing", rows[0].status !== "dropped" && rows[0].parent_id === null, JSON.stringify(rows[0]));
+  const was = rows[0].status;
+  await touchSwipe(p, sw(), -150, () => shot(p, `${dname}-swipe-archive`));
+  await shot(p, `${dname}-swipe-undo`);
+  rows = await db("tasks", `title=eq.Order parts ${dname}`); check(pre + "swipe left on a top-level task archives it", rows[0].status === "dropped", JSON.stringify(rows[0]));
+  await p.tap("#tkundo [data-untick]"); await settle(p);
+  rows = await db("tasks", `title=eq.Order parts ${dname}`); check(pre + "Undo brings an archived task back", rows[0].status === was && (await sw().count()) === 1, JSON.stringify(rows[0]));
+  // a picture of a row being dragged
+  if (SHOTS) { const cdp = await p.context().newCDPSession(p), g = sw().locator("[data-drag]"); await g.evaluate((e) => e.scrollIntoView({ block: "center" })); await p.waitForTimeout(300);
+    const b = await g.boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2, t = (type, py) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: py }] });
+    await t("touchStart", y); for (let i = 1; i <= 8; i++) await t("touchMove", y - 70 * i / 8); await p.waitForTimeout(400); await shot(p, `${dname}-drag`);
+    for (let i = 1; i <= 8; i++) await t("touchMove", y - 70 + 70 * i / 8); await t("touchEnd"); await settle(p); }
   // move to… without dragging
   await p.reload(); await p.waitForTimeout(900);
   await p.locator(".tk", { hasText: `Write launch email ${dname}` }).locator("[data-select]").tap(); await settle(p);
@@ -315,7 +387,27 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   await shot(p, `${dname}-bot-usage`);
 
   // ---- today and approvals ----
+  // ---- Today's tabs, and marking the daily brief as read ----
+  { const day = new Date().toISOString().slice(0, 10);
+    await rest("daily_briefs?on_conflict=day", "POST", { day, bot: "chief", body: `Morning brief ${dname}` }, "resolution=merge-duplicates,return=minimal");
+    await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1200);
+    const order = await p.locator("main [data-ttab]").evaluateAll((e) => e.map((x) => x.dataset.ttab).join());
+    check(pre + "Today has four tabs, with today's tasks before Waiting on", order === "brief,action,tasks,waiting", order);
+    check(pre + "tab names show on a wide screen and only icons on a phone", (await p.locator("main [data-ttab=brief] .lbl").isVisible()) === (dname !== "phone"));
+    check(pre + "one tab's content shows at a time", (await p.locator("main [data-tpanel]:visible").count()) === 1);
+    check(pre + "an unread brief puts a dot on its tab", (await p.locator("main [data-ttab=brief] .n.dot").count()) === 1);
+    await p.locator("main [data-ttab=brief]").tap(); await p.waitForTimeout(200);
+    check(pre + "the brief tab shows the whole brief", (await p.locator("main").innerText()).includes(`Morning brief ${dname}`));
+    await shot(p, `${dname}-today-brief`);
+    await p.locator("main [data-bread='1']").tap(); await settle(p); await settle(p);
+    let b = (await db("daily_briefs", `day=eq.${day}`))[0];
+    check(pre + "Mark as read saves who and when", !!b.read_at && b.read_by === "owner", JSON.stringify(b));
+    check(pre + "the tab stays, says it was read, and the dot is gone", /Read .* marked by you/.test(await p.locator("main").innerText()) && (await p.locator("main [data-ttab=brief] .n.dot").count()) === 0);
+    await p.locator("main [data-bread='0']").tap(); await settle(p); await settle(p);
+    b = (await db("daily_briefs", `day=eq.${day}`))[0];
+    check(pre + "Mark as unread puts it back", b.read_at === null && (await p.locator("main [data-bread='1']").count()) === 1, JSON.stringify(b)); }
   await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1000);
+  await p.locator("main [data-ttab=action]").tap();
   const today = await p.locator("main").innerText();
   check(pre + "Today shows Action needed and never a Completed group", today.includes("Action needed") && !today.includes("Completed"));
   await shot(p, `${dname}-today`);
@@ -401,7 +493,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
       check(pre + "Approvals shows the same Action needed group as Today, with the bots' questions in it, so the dot is never lit for nothing", /action needed/i.test(at) && /question/i.test(at) && at.includes(`Colors ${dname}`) && /in review/i.test(at) && !/bots need you|decide\b/i.test(at.split("Decided")[0]), at.slice(0, 200)); }
     if (await p.locator("#menuB").isVisible()) { await p.tap("#menuB"); await p.waitForTimeout(300); }
     await p.tap("#nav [data-v=today]"); await p.waitForTimeout(500);
-    check(pre + "bot requests do not also appear in Your tasks", !(await p.locator("main").innerText()).split("Your tasks")[1]?.includes(`Colors ${dname}`));
+    check(pre + "bot requests do not also appear in today's tasks", !(await p.locator("main [data-tpanel=tasks]").textContent()).includes(`Colors ${dname}`));
     await p.locator("[data-qfold]").tap(); await p.waitForTimeout(300);
     await p.locator("main .row2", { hasText: `Plan names ${dname}` }).locator(".rt").tap(); await p.waitForSelector(".sheet #sh_a");
     { const sh = await p.locator(".sheet").innerText(), q = `Which plan names should the page use? ${dname}`;
@@ -422,7 +514,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
     await rest("tasks", "POST", { ...base, title: `Needs you: Security check ${dname}`, details: `Security check question ${dname}`, status: "done", completed_at: now });
     await rest("tasks", "POST", { ...base, title: `Needs you: Still open ${dname}`, details: `Still open question ${dname}`, status: "inbox" });
     await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1200);
-    const tx = await p.locator("main").innerText();
+    const tx = await p.locator("main").textContent();
     check(pre + "Today has no chief-answered history box", !/answered this week|your chief of staff answered/i.test(tx) && !tx.includes(`Security check question ${dname}`), tx.slice(0, 200));
     await p.goto(BASE + "#approvals"); await p.reload(); await p.waitForTimeout(1200);
     const ax = await p.locator("main").innerText();
@@ -430,7 +522,14 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
     await rest(`tasks?title=like.*${dname}&chief_state=eq.passed`, "PATCH", { status: "dropped" }, "return=minimal"); }
   await p.locator("main .row2", { hasText: `Buy the domain ${dname}` }).locator(".rt").tap(); await p.waitForSelector(".sheet [data-act=p-yes]");
   await p.fill(".sheet #sh_n", "Fine, buy it once");
-  await p.tap(".sheet [data-act=p-yes]"); await settle(p);
+  // deciding must not blank or reload the screen: the row leaves, the rest stays where it was
+  await p.evaluate(() => { window.__sameDoc = true; window.__blanked = 0; new MutationObserver(() => { const m = document.querySelector("main"); if (m && m.style.visibility !== "hidden" && m.querySelector("[data-loading]")) window.__blanked++; }).observe(document.body, { childList: true, subtree: true }); scrollTo(0, 120); });
+  const before = await p.evaluate(() => scrollY);
+  await p.tap(".sheet [data-act=p-yes]"); await settle(p); await settle(p);
+  // (the page gets shorter as the row leaves, so the place is the old one or, if that no longer exists, the new end of the page)
+  const after = await p.evaluate(() => ({ same: window.__sameDoc === true, blanked: window.__blanked, y: scrollY, max: Math.max(0, document.documentElement.scrollHeight - innerHeight), mains: document.querySelectorAll("main").length, text: document.querySelector("main").innerText }));
+  const waiting = after.text.split(/\bdecided\b/i)[0];
+  check(pre + "approving keeps the screen: no reload, no Loading, one page, same place", after.same && after.blanked === 0 && after.mains === 1 && Math.abs(after.y - Math.min(before, after.max)) < 2 && !waiting.includes(`Buy the domain ${dname}`), JSON.stringify({ ...after, text: undefined, before }));
   rows = await db("proposals", `title=eq.Buy%20the%20domain%20${dname}`); check(pre + "approve a proposal from Today saves", rows[0].status === "approved", rows[0].status);
   check(pre + "the note on a proposal is kept", rows[0].decision_note === "Fine, buy it once", String(rows[0].decision_note));
   await p.locator("main .row2", { hasText: `Draft pricing page ${dname}` }).locator(".rt").tap(); await p.waitForSelector(".sheet [data-act=r-no]");
@@ -522,7 +621,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   const tt = await p.locator("main").innerText();
   await rest("bots", "POST", { name: `chief-${dname}`, platform: "grok", role: "chief_of_staff", token_hash: `c-${dname}`, paused: dname === "ipad" }).catch(() => {});
   await p.reload(); await p.waitForTimeout(1200);
-  { const tx = await p.locator("main").innerText(), b = tx.match(/(\d+) need action, (\d+) in review/), sec = (k) => Number((tx.match(new RegExp(k + "\\s+(\\d+)")) ?? [])[1]);
+  { const tx = await p.locator("main").innerText(), b = tx.match(/(\d+) need action, (\d+) in review/), heads = await p.locator("main [data-tpanel=action]").innerText(), sec = (k) => Number((heads.match(new RegExp(k + "\\s+(\\d+)")) ?? [])[1]);   // the headings, not the tab counts
     check(pre + "the banner and the sections show the same numbers", !!b && Number(b[2]) === sec("In review") && Number(b[1]) === (sec("Action needed") || 0) + (sec("Urgent") || 0), `${b?.slice(1)} vs ${sec("In review")}/${sec("Action needed")}/${sec("Urgent")}`); }
   check(pre + "Today's Action needed lists a project asking to join but not records", tt.includes(jn) && !tt.includes(rtitle), tt.slice(0, 300));
   check(pre + "the menu marks what waits on you with a dot", (await p.locator(".nav[data-v=approvals] .adot").count()) > 0);
@@ -673,7 +772,7 @@ if (!OLD_DB) { const p = await open(devices["iPhone 13"]);   // an empty project
   await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1500);
   const fr = await p.locator("#firstrun").count() ? await p.locator("#firstrun").innerText() : "";
   check("an empty project shows three first-run steps", /Connect a bot/.test(fr) && /Add a task/.test(fr) && /Approve or finish/.test(fr), fr.slice(0, 120) + " MAIN:" + (await p.locator("main").innerText()).slice(0, 200).replace(/\n/g," ") + p.errors.join());
-  if (fr) { await p.tap("#firstrun [data-connect]"); await p.waitForTimeout(500); check("the first step opens the connect texts", /Connect a project or bot/.test(await p.locator(".sheet, main").first().innerText().catch(() => "")) || (await p.locator("#connect").count()) > 0, "no connect view"); }
+  if (fr) { await p.tap("#firstrun [data-connect]"); await p.waitForTimeout(500); check("the first step opens Add a bot", (await p.locator(".sheet #ab_name").count()) === 1, "no Add a bot sheet"); }
   await p.context().close(); }
 { const ctx = await browser.newContext(devices["iPhone 13"]), page = await ctx.newPage();   // keyboard: sheets trap focus and give it back; the menu takes focus and returns it
   await page.goto(BASE.replace("/app/index.html", "/demo/index.html#today")); await page.waitForTimeout(1500);

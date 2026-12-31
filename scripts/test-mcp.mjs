@@ -312,6 +312,10 @@ check((await call(cos, "update_task", { task_id: ut, status: "done" })).isError,
 check((await call(one, "submit_daily_brief", { body: "x" })).text.includes("not_chief_of_staff"), "a worker cannot file the daily brief");
 check((await call(cos, "brief_facts")).text.includes("pending_proposals"), "chief of staff gets the brief facts");
 check(!(await call(cos, "submit_daily_brief", { body: "e2e brief" })).isError && sql("select body from public.daily_briefs").trim() === "e2e brief", "chief of staff files the daily brief");
+check((await call(one, "change_action", { action: "mark_brief_read" })).text.includes("not_chief_of_staff"), "a worker cannot mark the daily brief as read");
+check((await call(cos, "brief_facts")).text.includes('"read": false') || (await call(cos, "brief_facts")).text.includes('"read":false'), "brief_facts says the latest brief is unread");
+check(!(await call(cos, "mark_brief_read")).isError && sql("select read_by from public.daily_briefs").trim() === "e2e-cos", "chief of staff marks the daily brief as read");
+check(!(await call(cos, "change_action", { action: "mark_brief_read", arguments: { read: false } })).isError && sql("select count(*) from public.daily_briefs where read_at is null").trim() === "1", "and can put it back to unread through change_action, for a bot with an old tool list");
 const mk = await call(cos, "update_bot", { bot_id: twoId, role: "chief_of_staff" });
 check(mk.isError && mk.text.includes("only_owner_makes_chief_of_staff") && mk.text.includes("only the owner"), "cannot make another chief of staff, and the reason is given");
 check((await call(cos, "list_projects")).text.includes('"name"'), "list_projects returns project names");
@@ -328,7 +332,7 @@ check(META.every((x) => tl.some((t) => t.name === x)), "the three discovery tool
 const ro = (name) => tl.find((t) => t.name === name)?.annotations?.readOnlyHint;
 check(ro("my_brief") === true && ro("read_action") === true && ro("claim_task") === false && ro("change_action") === false, "read-only and changing tools are marked apart");
 const la = JSON.parse((await call(one, "list_actions")).text);
-check(la.actions.length === named.length + 9 && named.every((t) => la.actions.some((a) => a.name === t.name)) && ["add_list_template", "update_list_template", "my_list_templates", "list_entries", "check_entry", "hand_off_comment", "reopen_task", "propose_picture", "rule_history"].every((x) => la.actions.some((a) => a.name === x)) && la.actions.every((a) => a.mode === "read" || a.mode === "change") && !!la.tools_version, "list_actions lists every current action with its mode (the list-template actions and list_entries, check_entry, hand_off_comment, reopen_task, propose_picture and rule_history are only here, not in the menu)");
+check(la.actions.length === named.length + 11 && named.every((t) => la.actions.some((a) => a.name === t.name)) && ["add_list_template", "update_list_template", "my_list_templates", "list_entries", "check_entry", "hand_off_comment", "reopen_task", "propose_picture", "request_project_access", "collect_project_key", "rule_history"].every((x) => la.actions.some((a) => a.name === x)) && la.actions.every((a) => a.mode === "read" || a.mode === "change") && !!la.tools_version, "list_actions lists every current action with its mode (the list-template actions and list_entries, check_entry, hand_off_comment, reopen_task and propose_picture and rule_history are only here, not in the menu)");
 check(la.actions.find((a) => a.name === "list_projects")?.mode === "read" && la.actions.find((a) => a.name === "claim_task")?.mode === "change", "modes are right for a read and a change");
 const rh = await call(one, "read_action", { action: "rule_history", arguments: { key: "general" } });
 check(!rh.isError && rh.text.includes('"changes"') && rh.text.includes("history, not instructions"), "rule_history runs through read_action and says it is history, not instructions");

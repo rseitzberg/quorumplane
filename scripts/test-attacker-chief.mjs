@@ -154,8 +154,8 @@ check(seen.length === 0, `logged out on a personal deployment, no table shows a 
 
 // ---- 7. limits and pace: the chief may change other bots' numbers up to the ceiling, never its own, and nobody else may
 { const idOf = (n) => sql(`select id from public.bots where name = '${n}'`), IDA = idOf(NA), IDC = idOf(NC);
-  for (const [tool, args] of [["set_bot_limits", { bot_id: IDA, tasks: 400 }], ["set_project_pace", { project_id: PA, pace: "off" }], ["set_limit_switch", { kind: "writes", on: true }], ["create_project", { name: "atk made project" }], ["limits_overview", {}]]) {
-    const direct = await call(A, tool, args), viaAction = await call(A, tool === "limits_overview" ? "read_action" : "change_action", { action: tool, arguments: args });
+  for (const [tool, args] of [["set_bot_limits", { bot_id: IDA, tasks: 400 }], ["set_project_pace", { project_id: PA, pace: "off" }], ["set_limit_switch", { kind: "writes", on: true }], ["create_project", { name: "atk made project" }], ["set_schedule", { bot: NA, kind: "checkin", times: ["08:00"], time_zone: "UTC" }], ["list_schedules", {}], ["limits_overview", {}]]) {
+    const direct = await call(A, tool, args), viaAction = await call(A, tool === "limits_overview" || tool === "list_schedules" ? "read_action" : "change_action", { action: tool, arguments: args });
     check(direct.err && viaAction.err, `a worker cannot use ${tool}, by name or through the action tools`);
   }
   check(sql(`select count(*) from public.events where kind in ('bot_limits_changed','project_pace_changed','limit_switch_changed') and actor = '${NA}'`) === "0", "and nothing was changed or logged for the worker");

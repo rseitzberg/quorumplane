@@ -26,12 +26,12 @@ Every write appends to `events`, which cannot be edited. Tasks with history cann
 | Group | Tables | What they hold |
 | --- | --- | --- |
 | Work | `projects`, `project_sections`, `sprints`, `sprint_reports`, `tasks`, `events`, `proposals` | Projects and their sections, sprints and bots' end-of-sprint reports, every task (personal and project, repeating tasks, subtasks), the append-only log, and changes waiting for the owner |
-| Bots | `bots`, `join_requests`, `bot_plans` | One row per bot or connection (project bots sit under their connection), projects asking to join, and each bot's one-line plan for today |
+| Bots | `bots`, `join_requests`, `bot_invites`, `bot_plans`, `bot_key_misses`, `project_access`, `access_requests`, `access_misses`, `bot_passes` | One row per bot or connection (project bots sit under their connection), projects asking to join, and each bot's one-line plan for today A project bot can require a key (`bots.key_required`; only a salted hash is stored, shown once when made, wrong tries counted in `bot_key_misses`). |
 | Usage and alerts | `bot_usage_hourly`, `bot_usage_daily`, `bot_tool_daily`, `bot_usage_live`, `bot_usage_sigs`, `bot_usage_sorts`, `bot_usage_episodes` | What each bot did, its normal level, repeated-call detection, real task sorting counted as progress, and alert episodes with the owner's answer |
-| Waking | `bot_wake`, `wake_log` | The wake setting per project bot (the address and token themselves live only in Supabase Vault) and one row per wake sent |
+| Waking | `bot_wake`, `wake_log`, `bot_schedules` | The wake setting per project bot (the address and token themselves live only in Supabase Vault), one row per wake sent, and each bot's check times and scheduled jobs |
 | Knowledge and memory | `entries`, `memory_notes`, `memory_proposals` | Structured records with a trust level, notes in three scopes (bot, project, system), and project-note changes waiting for the chief of staff |
 | Rules | `rule_history`, `rule_proposals` | Versions of the owner-approved rulebook bots fetch each session, and changes bots proposed |
-| Briefs | `daily_briefs`, `standup_windows` | The chief of staff's daily brief and the span each standup covers |
+| Briefs | `daily_briefs`, `standup_windows` | The chief of staff's daily brief (and whether the owner has read it) and the span each standup covers |
 | Capabilities | `capability_reports`, `capability_proofs` | What each bot or chat says it can do, and tests that proved a claim |
 | Owner and server | `owners`, `owner_prefs`, `deployment_settings`, `push_endpoints`, `notify_state`, `ping_sent` | Who the owner is (set on purpose, never by signing up), their look settings, a few server settings, and phone-alert plumbing |
 | Second step | `owner_recovery`, `second_step_tests`, `security_events`, `bot_enroll_ok`, `owner_keys`, `key_challenges`, `verified_sessions` | The owner's emergency key (hash only, single use), which security keys were tested, an append-only log of sign-in security events (announced on the phone), and the 15-minute permission the consent page gives a new bot (see SECOND_STEP.md) |
@@ -47,10 +47,10 @@ Every bot gets one tool list through the rules server; some tools are kept for o
 - **Every bot:** `my_brief` (start here), `list_tasks`, `list_projects`, `get_task`, `claim_task`, `release_task`, `heartbeat`,
   `add_note`, `set_status`, `create_task`, `flag_needs_human`, `ask_owner`, `reply_comment`, `hand_off_comment`, `reopen_task`, `submit_proposal`, `submit_sprint_report`, `set_plan`,
   `log_entry`, `check_entry`, `list_entries`, `read_entry`, `search_knowledge`, `read_memory`, `list_memory`, `write_memory`,
-  `propose_system_memory`, `get_rules`, `propose_rule`, `request_to_join`, `get_capability_prompt`, `file_capability_report`.
+  `propose_system_memory`, `get_rules`, `propose_rule`, `request_to_join`, `request_project_access`, `collect_project_key`, `get_capability_prompt`, `file_capability_report`.
   Three more are always available, even when a platform's tool list is out of date: `list_actions`, `read_action`, `change_action`.
 - **Chief of staff only:** `list_bots`, `update_bot`, `create_sub_bot`, `pause_bot`, `update_task`, `review_task`, `brief_facts`,
-  `standup_facts`, `project_status`, `waiting_on`, `submit_daily_brief`, `propose_sprint`, `list_memory_proposals`, `review_memory_proposal`, `usage_overview`,
+  `standup_facts`, `project_status`, `waiting_on`, `submit_daily_brief`, `mark_brief_read`, `propose_sprint`, `list_memory_proposals`, `review_memory_proposal`, `usage_overview`,
   `usage_owner_answer`, `capability_status`, `list_capabilities`, `capability_changes`, `request_capability_reports`,
   `dispute_capability`, `prove_capability`, `file_pasted_capability_report`. It also creates and assigns a task in one step.
   It still cannot approve its own proposals, spend money or send as the owner.
@@ -92,6 +92,21 @@ light bot slows to one a day after two wakes in which it wrote nothing; with it 
 waiting work, or a parked or closed project is never woken, and a project set to Off is never started whatever the switch says. The day is a rolling 24 hours, not midnight to midnight. Why a project has or has not woken is one plain
 state (`_wake_state`): on the bot's Wake box in the app and in `observer_overview` (`wakes`, with the last 30 wakes and how each went). Details and the passed test: [WAKE_TEST.md](WAKE_TEST.md).
 
+## Bot schedules
+
+Schedules live in Quorumplane, so they are the same for a bot on any platform (table `bot_schedules`). **Check times**
+(one set per bot) hold a queued start until the next of those times; without them a bot is started whenever work waits.
+Urgent tasks (priority 3, or due today or overdue), anything the owner just did (assigned, answered, commented) and a
+scheduled job whose time has come do not wait. **Scheduled jobs** put a task on the bot's list at each time
+(`schedules_tick`, run by the one-minute `/wake-tick`), one open copy per job; a time missed by more than 12 hours is
+skipped, and a paused bot or project gets none. Every limit on starts still applies. The owner sets schedules on the bot's
+page (`owner_save_schedule`, `owner_remove_schedule`, `owner_schedules`); the chief of staff does it for them with the
+actions `set_schedule` and `list_schedules`. A bot sees its own under `schedule` in `my_brief`. A bot Quorumplane cannot
+start (it runs on its own routine) still gets its jobs as tasks, and is told its check times.
+Private projects follow the automatic-start rule: urgent work there starts only a bot on the project's access list. A
+job cannot be put in a private project, and one whose project is made private later stops running and is shown only to the
+owner.
+
 ## Owner screens
 
 Today (what needs you, the daily standup, bots needing attention), Projects, Team (profile tabs including the bot's scratch pad
@@ -114,6 +129,7 @@ Owner-only lists made from reusable templates (stores, packing, any checklist). 
 - **Next release (start waits, migration 20261226080000):** two waits for all projects, set in Settings: wait before starting (`wake_delay_seconds`, default 60, 0 to 3600) and wait between starts (`wake_gap_seconds`, default 600, 0 to 14400). A bot is due when both have passed; work arriving during the second wait stays queued. Replaces the single 10 minute grouping window. A third start in a row that does nothing puts one "Stuck" item on the owner's list. Settings no longer shows the last-24-hours box (a bot's Usage tab has the counts). The wake setup copies one chat message that makes Claude create the scheduled task, with the bot's name first.
 - **Next release (one project setting, migration 20261226060000):** the project's state and wake pace become one setting, Pause, Light or Focus (design doc decision-log row: "One setting per project, Pause / Light / Focus; Close is separate; no Focus limit; new projects start on Focus").
 - **Next release (the chief of staff adds a project, migration 20261230000000):** the chief's action `create_project` (name, optional goal; listed by `list_actions`, run with `change_action`) calls `chief_create_project`: chief only, never private, never a name about recovery, no name another project has, at most 10 in 24 hours, logged as `project_created`. No bot joins by it: a Claude project still asks to join.
+- **Next release (bot schedules, migration 20261231100000):** check times and scheduled jobs per bot, kept in Quorumplane (see Bot schedules above). Tests: pgTAP 098, `scripts/test-flow.mjs`.
 - **Next release (simpler waking and limits):** one setting per project (Pause, Light, Focus) on the project page, replacing the separate state and pace; two switches (starts, writes), both off after the release, with the numbers under Advanced; fixed ceilings in `_ceiling`; counts per bot over 24 hours (`owner_limits_overview`, `limits_overview` for the chief, `observer_overview` `limits`); alerts at about 80% and at 100% (table `limit_alerts`, shown on Today and sent as a ping of kind `limit` through the chief); the chief's tools `set_bot_limits`, `set_project_pace`, `set_limit_switch` and `limits_overview`. Migration 20261225000000.
 - **v0.9.1:** lists made from reusable templates (`list_templates`, `list_template_items`, `lists`, `list_items`; docs/LISTS.md), Knowledge templates (kind `template`, system notes `template-<type>`) and rule 17 telling bots to use them, drag and drop in the template editor, refusal tool and code for the observer, and several app fixes.
 - **Next release:** `owner_wake_status` also says why a queued wake is held (`held`: the bot's own limit, the all-projects limit, or empty wakes) and the bot page shows it in plain words; new tests cover several project bots waking at once (pgTAP 053) and lists as bots use them (`scripts/test-lists-bots.mjs`, in CI).
@@ -153,3 +169,8 @@ A bot passes `for_owner: true` to `create_task` to put a to-do on the owner's ow
 
 - **Mood (migration 20261226231300):** a bot may pass an optional `mood` (happy, worried or frustrated) on `reply_comment` or `set_status` (advertised in the schema; `add_note` accepts it too but is not advertised, because the worker menu is at its size limit). After the call succeeds the edge function hands it to `note_mood`, which keeps only the fixed list (anything else is ignored, no error, at most one every ten seconds) as a plain `mood` log entry. The feed gives a post the mood from the same call, and the Team page shows a bot's latest mood from the last six hours. The app's own signs win: a Problem always looks worried or frustrated and a Needs you post is never cheerful. No approval, no separate call, no tokens.
 - **Chief key (draft, migration 20261227040000):** the owner can lock the chief of staff's connection with a key (`owner_chief_key_make`, shown once, only a salted hash kept; `owner_chief_key_remove`). Locked, every call from that connection needs `chief_key` (checked by `chief_key_ok` in the rules server before anything else; only `get_rules` and `list_actions` answer without it); a miss is refused with `chief_key_needed`, three in fifteen minutes make one phone alert (misses kept in `chief_key_misses`). Why: Grok shares connected apps between all of an account's bots, so another Grok bot opening the chief's connection would act as the chief. It guards against mistakes, not against a bot talked into asking for the key. Off by default. Test: pgTAP 091.
+- **Add a bot (migrations 20261231200000 and 20261231200100):** one four-step sheet for every platform (`web/app/addbot.js`). A Claude project keeps its setup text, start message and join approval. Any other bot gets a message with a one-time code (`owner_bot_invite`, `bot_invites`, only a hash kept, 24 hours); it sends it with `request_to_join` (`join_code`), the owner approves, and the same call then answers with its name and, on a connection that needs one, its own key (`join_by_code`). A Grok bot joins under the chief's connection, so the chief key must be on first. Q wakes a Grok bot through its routine's webhook, only at a host the owner's setup already uses (`wake.ts`, `WAKE_HOSTS`); Gemini and others check in on their own schedule. Tests: pgTAP 097, `scripts/test-add-bot.mjs`, `scripts/test-wake-request.mjs`. Not yet tried with a real Grok bot.
+
+## Private projects and the access list
+A private project is closed to every bot unless the owner lists it in `project_access` (the chief only if listed; recovery projects and tasks marked private by hand never). Others see only a lock (the owner can hide even the name). A project bot on a shared connection also needs its project key (`as_key`), which only proves who it is. Asking: `request_project_access` creates an `access_requests` row. With a start address the approved request fires the project's own run with a one-time code (`qpw-`); otherwise the asker gets a ticket (`qpt-`) and a 4-character code the owner must type. `collect_project_key` hands the new key over once; only hashes are stored, wrong tries land in `access_misses` and alert the phone.
+Proof, not lock: a key (or a run pass, `qps-`, made fresh for each automatic start of a bot with a grant, valid 6 hours, only its hash kept in `bot_passes`) only proves who is calling. A call without one works exactly as before for the bot's ordinary projects and sees nothing private; a wrong key is refused and counted. The owner's "Require a key" (PR 194) still locks a bot's every call if wanted.

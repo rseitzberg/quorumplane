@@ -10,6 +10,7 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 import { vapidAuth } from "./push.ts";
 import { sendPing, isRecovery, type PingInfo } from "./ping.ts";
+import { wakeHosts, wakeRequest, WAKE_TEXT } from "./wake.ts";
 const PROTOCOL = "2025-03-26";
 
 // OAuth 2.1 (Supabase Auth is the authorization server; clients register themselves).
@@ -75,6 +76,14 @@ const SECURITY_PING: Record<string, string> = {
   recovery_key_wrong: "A wrong emergency sign-in key was tried",
   key_added: "A security key was added",
   key_removed: "A security key was removed",
+  project_key_made: "A project key was made or replaced",
+  project_key_removed: "A project key was removed",
+  access_requested: "A bot asked for access to a private project",
+  access_granted: "A bot was given access to a private project",
+  access_wrong_code: "A wrong access code was typed",
+  access_collect_misses: "A wrong project-access ticket or code was tried",
+  access_request_flood: "Too many access requests from one connection",
+  project_key_misses: "A project bot was tried with a wrong or missing key",
   recovery_key_locked: "The emergency sign-in key was locked after wrong tries",
   second_step_required_on: "The second sign-in step is now required",
   second_step_required_off: "The second sign-in step is no longer required",
@@ -155,12 +164,22 @@ async function usageTick(): Promise<Response> {
   return json({ sent });
 }
 
-// Waking Claude projects: a scheduled database job calls POST .../mcp/wake-tick every minute. It needs no login
+// Waking bots: a scheduled database job calls POST .../mcp/wake-tick every minute. It needs no login
 // because it can only send wakes the database says are due (grouped, capped, only for waiting work), so a stranger
-// calling it changes nothing. The fire URL and token come from the database for one call and are never logged,
-// returned or sent anywhere except the Claude task's own fire address.
-const WAKE_URL_RE = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/[A-Za-z0-9_]{6,100}\/fire$/;
-const WAKE_TEXT = "There is waiting work in Quorumplane.";
+// calling it changes nothing. The address and token come from the database for one call and are never logged,
+// returned or sent anywhere except the bot's own start address (see wake.ts for what each platform is sent).
+const WAKE_HOSTS = wakeHosts(PING_URL, Deno.env.get("WAKE_HOSTS"));
+// Local tests only: a fake start address on this one origin may also be fired. Never set in a real deployment (an environment variable is trusted).
+const WAKE_TEST_ORIGIN = /supabase\.co/i.test(Deno.env.get("SUPABASE_URL") ?? "") ? "" : (Deno.env.get("WAKE_TEST_ORIGIN") ?? "");   // ignored on a hosted project
+// Every automatic start of a project bot that holds a private-project grant carries a fresh session pass: it proves the bot for this run
+// only (6 hours, then dead), so the saved start task never holds a key. The text goes only to that bot's own start address and is never logged.
+async function wakeTextFor(botId: string): Promise<string> {
+  try {
+    const r = await rpc("wake_pass", { p_bot: botId });
+    if (r.ok && typeof r.data === "string") return `${WAKE_TEXT} Session pass for your private projects (valid for this run only): ${r.data}. Pass it as as_key in every Quorumplane call you make with as; never repeat it in a task, note or message, and never save it.`;
+  } catch { /* an ordinary start without a pass */ }
+  return WAKE_TEXT;
+}
 async function wakeTick(): Promise<Response> {
   let sent = 0;
   await snoozeTick();   // the owner's snoozed tasks that came due this minute
@@ -168,19 +187,32 @@ async function wakeTick(): Promise<Response> {
     const wc = await rpc("waiting_check", {});   // waiting tasks with no reason: ask the bot once, then tell the chief once
     if (wc.ok && Number((wc.data as Json | null)?.to_chief ?? 0) > 0) await pingChief({ kind: "waiting", count: Number((wc.data as Json).to_chief) }, "grok-waiting", 0);
     await rpc("comments_sweep", { p_hours: 2 });   // an owner comment unseen for 2 hours goes to the chief of staff
+    await rpc("schedules_tick", {});   // scheduled jobs whose time has come become tasks (a database without them answers 404: nothing to do)
     await rpc("wake_leftovers", { p_hours: 2 });   // assigned work still waiting for a bot that was not woken again
+    // approved access requests: the start message carries a one-time code for that project's own run only
+    const acc = await rpc("access_wake_claim", { p_limit: 3 });
+    if (acc.ok && Array.isArray(acc.data)) {
+      for (const w of acc.data as Json[]) {
+        let ok = false;
+        try {
+          const q = wakeRequest(String(w.url), String(w.token), WAKE_HOSTS,
+            `${WAKE_TEXT} The owner approved your access request. Your access code is ${String(w.code)}. Use it only if you asked for access: call collect_project_key with it (do not pass \`as\`), save the new key in this project's own memory (never in a task, note or message), and never repeat the code.`, WAKE_TEST_ORIGIN);
+          if (!q) throw new Error("bad url");
+          const r = await fetch(q.url, { method: "POST", redirect: "manual", signal: AbortSignal.timeout(15000), headers: q.headers, body: q.body });
+          ok = r.ok; await r.body?.cancel();
+        } catch { /* recorded below */ }
+        await rpc("access_wake_result", { p_id: w.id, p_ok: ok });   // only the result is kept, never the text or code
+      }
+    }
     const due = await rpc("wake_claim", { p_limit: 5 });
     if (due.ok && Array.isArray(due.data)) {
       for (const w of due.data as Json[]) {
         let status = 0; let ok = false;
         try {
-          if (!WAKE_URL_RE.test(String(w.url))) throw new Error("bad url");
-          const r = await fetch(String(w.url), {
-            method: "POST", signal: AbortSignal.timeout(15000),
-            headers: { Authorization: `Bearer ${String(w.token)}`, "anthropic-beta": "experimental-cc-routine-2026-04-01",
-                       "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
-            body: JSON.stringify({ text: WAKE_TEXT }),
-          });
+          const q = wakeRequest(String(w.url), String(w.token), WAKE_HOSTS, await wakeTextFor(String(w.bot_id)), WAKE_TEST_ORIGIN);
+          // an address that must not be called counts as a refused one, so waking stops and the owner is told
+          if (!q) { status = 400; throw new Error("bad url"); }
+          const r = await fetch(q.url, { method: "POST", redirect: "manual", signal: AbortSignal.timeout(15000), headers: q.headers, body: q.body });
           status = r.status; ok = r.ok; await r.body?.cancel();
         } catch { /* recorded below as a failed fire */ }
         await rpc("wake_result", { p_log: w.log_id, p_status: status, p_ok: ok });
@@ -275,6 +307,15 @@ const WHY: Record<string, string> = {
   project_exists: "a project with that name already exists; nothing was added",
   title_size: "give a name of 1 to 80 characters",
   goal_size: "give the goal in one line, up to 300 characters",
+  schedule_times: "times are a list like [\"08:00\",\"18:30\"]: at least one, up to 24 for a job and 96 for check times",
+  schedule_days: "days are numbers 1 (Monday) to 7 (Sunday)",
+  timezone_needed: "give time_zone, such as America/Chicago; none is saved for the owner yet",
+  timezone_unknown: "that time zone is not known; use a name such as America/Chicago",
+  schedule_title: "a job needs a title of up to 160 characters",
+  schedule_project: "a job needs a project_id the bot works on, one that is not private or closed",
+  schedule_limit: "a bot keeps up to 10 jobs; change or remove one first",
+  schedule_not_for_role: "an observer only reads, so it has no schedule",
+  unknown_schedule: "no schedule with that id; list_schedules shows them",
   too_many_requests: "too many projects are waiting for approval; ask the owner to approve some first",
   invalid_rule_key: "key is general, role:worker, role:reviewer, role:scout, role:chief_of_staff or project:<id>",
   too_many_proposals: "too many rule proposals are waiting for the owner; wait for a decision",
@@ -282,6 +323,8 @@ const WHY: Record<string, string> = {
   entry_not_found: "no entry with that id that you may read",
   unknown_sub_bot: "no sub-bot with that name belongs to this connection; ask the chief of staff or the owner to create it, or leave `as` out. A Claude project that is not set up yet should call request_to_join",
   sub_bot_not_allowed: "this connection cannot act as a sub-bot",
+  join_code_invalid: "that join code does not work (wrong, used by another connection, replaced or older than a day); ask the owner to copy a new message from Add a bot",
+  chief_key_off: "the owner must turn on the chief key before a bot can join over this connection; tell them and stop",
   invalid_connection: "the connection must be an ordinary connected bot (not a sub-bot and not the chief of staff)",
   invalid_bot_name: "a name is 1 to 40 letters, numbers, spaces, dots, dashes or underscores, starting with a letter or number",
   name_taken: "a bot with that name already exists",
@@ -472,6 +515,15 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     description: "Chief of staff only. Add a project when the owner asks for one: name (up to 80 characters, not already used) and an optional one-line goal (up to 300). It is never private and no bot joins it; up to 10 a day. Logged.",
     schema: { type: "object", properties: { name: { type: "string" }, goal: { type: "string" } }, required: ["name"] },
     args: (a) => ({ p_name: a.name, p_goal: a.goal ?? null }) },
+  { name: "list_schedules", rpc: "chief_schedules",
+    description: "Chief of staff only. The schedules Quorumplane keeps: each bot's check times and its scheduled jobs, with the next time. Give bot (its name) for one bot only.",
+    schema: { type: "object", properties: { bot: { type: "string" } } }, args: (a) => ({ p_name: a.bot ?? null }) },
+  { name: "set_schedule", rpc: "chief_set_schedule",
+    description: "Chief of staff only. Set when a bot works, when the owner asks. kind checkin: the times it is started to check for work (one set per bot; urgent work and the owner's own actions never wait). kind job: a task put on its list at each time (title, details; project_id if the bot has more than one). times are [\"08:00\",\"18:00\"] in the owner's time zone unless time_zone is given; days [1..7], 1 = Monday, default every day. id changes one; enabled false pauses it; remove true with id deletes it. Logged.",
+    schema: { type: "object", properties: { bot: { type: "string" }, kind: { type: "string", enum: ["checkin", "job"] }, times: { type: "array", items: { type: "string" } },
+      days: { type: "array", items: { type: "integer" } }, time_zone: { type: "string" }, title: { type: "string" }, details: { type: "string" },
+      project_id: { type: "string" }, enabled: { type: "boolean" }, id: { type: "string" }, remove: { type: "boolean" } } },
+    args: (a) => ({ p_schedule: a }) },
   { name: "set_limit_switch", rpc: "set_limit_switch",
     description: "Chief of staff only. Switch the starts limit (Light's number and the total for all projects) or the writes limit (what bots may add) on or off. The fixed ceilings stay either way. Logged.",
     schema: { type: "object", properties: { kind: { type: "string", enum: ["starts", "writes"] }, on: { type: "boolean" } }, required: ["kind", "on"] },
@@ -573,9 +625,17 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     description: "Why a rule is worded as it is: the current text, each past change with its reason and the lines added and removed, and turned-down proposals with the owner's reason. Read it before proposing a change or reviewing rules. key as in propose_rule, or guide:<name>; before pages to older versions.",
     schema: { type: "object", properties: { key: { type: "string" }, before: { type: "integer" } }, required: ["key"] },
     args: (a) => ({ p_key: a.key, p_before: a.before ?? null }) },
+  { name: "request_project_access", rpc: "request_project_access",
+    description: "Ask the owner for access to a private project listed as locked. Call as the connection (no `as`) with project (its name) and name (your project bot's name); a bot with its own connection leaves name out. If you already hold a working key, call as yourself (`as` plus as_key) instead: the owner then only adds the access, no new key is made. Answers: a ticket and a 4-character code (tell the owner the code in the app's chat; they type it to approve), or pending. After approval call collect_project_key (also without `as`) with the ticket, or with the start code you were sent, within 10 minutes. Never repeat a code or key anywhere else.",
+    schema: { type: "object", properties: { project: { type: "string" }, name: { type: "string" } }, required: ["project"] },
+    args: (a) => ({ p_project: a.project, p_name: a.name ?? null }) },
+  { name: "collect_project_key", rpc: "collect_project_key",
+    description: "After the owner approved your request: pass the ticket (qpt-...) or the start code (qpw-...) you were given. Returns your new key once, or nothing. Save the key only where your own project instructions say; never post it in a task or note.",
+    schema: { type: "object", properties: { secret: { type: "string" } }, required: ["secret"] },
+    args: (a) => ({ p_secret: a.secret }) },
   { name: "request_to_join", rpc: "request_to_join",
     description: "Ask the owner to let this project join. Call as the connection (no `as`) with project_name (from your project settings), purpose (one line) and, first time only, brief. Answers: pending (stop and wait), declined (tell the owner), approved (gives the name to pass as `as`). Safe to repeat. A nickname in brackets at the end of the project name, such as (Mason), is ignored, so a renamed project finds its own approved bot.",
-    schema: { type: "object", properties: { project_name: { type: "string" }, purpose: { type: "string" }, brief: { type: "string", description: "optional, first call only: a cleaned-up brief drawn from the project's own instructions (purpose, scope, project rules, links), max 4000 characters, no secrets and no private details about health, family, money, other people or recovery" } }, required: ["project_name"] },
+    schema: { type: "object", properties: { project_name: { type: "string" }, purpose: { type: "string" }, brief: { type: "string", description: "optional, first call only: a cleaned-up brief drawn from the project's own instructions (purpose, scope, project rules, links), max 4000 characters, no secrets and no private details about health, family, money, other people or recovery" }, join_code: { type: "string" } }, required: ["project_name"] },
     args: (a) => ({ p_project_name: a.project_name, p_purpose: a.purpose ?? null, p_brief: a.brief ?? null }) },
   { name: "update_task", rpc: "update_task",
     description: "Chief of staff only. Edit or assign any task in every project (not recovery; owner_bot assigns it and a task moved to next wakes that bot): title, details, done_test, due (YYYY-MM-DD), owner_bot (assign), priority, project_id, status among inbox, next, waiting, someday, dropped. Use it to sort the owner's Inbox (my_brief inbox). for_owner true moves a task to the owner's own list (keeps its project and who asked). Doing, review and done follow the claim and review paths. Cannot delete. Logged.",
@@ -584,7 +644,7 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
       project_id: { type: "string" }, status: { type: "string" }, for_owner: { type: "boolean" } }, required: ["task_id"] },
     args: (a) => { const { task_id, ...changes } = a; return { p_task: task_id, p_changes: changes }; } },
   { name: "brief_facts", rpc: "brief_facts",
-    description: "Chief of staff only. The counts and lists to write the daily brief from: done in 24h, review, blocked, needs owner, pending proposals, sprints, paused and silent bots.",
+    description: "Chief of staff only. The counts and lists to write the daily brief from: done in 24h, review, blocked, needs owner, pending proposals, sprints, paused and silent bots. latest_brief is the last one filed and whether the owner has read it.",
     schema: { type: "object", properties: {} }, args: () => ({}) },
   { name: "project_status", rpc: "project_status",
     description: "Chief of staff only. Where every project stands in one read: status (stalled, waiting_on_owner, working, ready, idle, empty, paused) with a plain reason, task counts, top tasks, and what is next for the owner (questions, approvals, join requests, his own tasks due). Use its say line to answer by voice.",
@@ -596,6 +656,10 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     description: "Chief of staff only. File today's brief for the owner: plain text under 3000 characters, what got done, what is stuck, what needs him. Filing again today replaces it. Sends no notification.",
     schema: { type: "object", properties: { body: { type: "string" } }, required: ["body"] },
     args: (a) => ({ p_body: a.body }) },
+  { name: "mark_brief_read", rpc: "mark_brief_read",
+    description: "Chief of staff only. Mark the owner's daily brief as read on his Today screen. Only when he asks you to, or says yes after you told him the brief (ask first). brief_facts has the latest brief and whether it is read. day (YYYY-MM-DD) defaults to the latest; read false makes it unread again.",
+    schema: { type: "object", properties: { day: { type: "string" }, read: { type: "boolean" } } },
+    args: (a) => ({ p_day: a.day ?? null, p_read: a.read !== false }) },
   { name: "submit_proposal", rpc: "submit_proposal",
     description: "Ask the owner to approve something (purchase, publish, send, scope, release). He decides on his screen; you cannot approve. Pass task_id if it is about a task: the task waits, and the decision and his note come back in my_brief (decisions). A daily limit applies (3; the chief of staff 10).",
     schema: { type: "object", properties: { title: { type: "string" }, body: { type: "string" },
@@ -678,7 +742,7 @@ const json = (body: unknown, status = 200) =>
 // three permanent tools sit beside the named ones: list_actions (everything current, with inputs),
 // read_action (runs a read-only action by name) and change_action (runs an action that changes
 // something). They go through exactly the same code and database checks as the named tools.
-const READ_ONLY = new Set(["rule_history", "observer_overview", "usage_overview", "limits_overview", "get_rules", "search_knowledge", "read_entry", "my_brief", "list_tasks", "list_projects", "get_task", "read_memory", "list_bots", "list_entries", "my_list_templates", "open_lists", "brief_facts", "project_status", "standup_facts", "waiting_on", "get_capability_prompt", "list_memory", "list_memory_proposals", "capability_status", "list_capabilities", "capability_changes"]);
+const READ_ONLY = new Set(["rule_history", "observer_overview", "usage_overview", "limits_overview", "list_schedules", "get_rules", "search_knowledge", "read_entry", "my_brief", "list_tasks", "list_projects", "get_task", "read_memory", "list_bots", "list_entries", "my_list_templates", "open_lists", "brief_facts", "project_status", "standup_facts", "waiting_on", "get_capability_prompt", "list_memory", "list_memory_proposals", "capability_status", "list_capabilities", "capability_changes"]);
 const mode = (name: string) => (READ_ONLY.has(name) ? "read" : "change");
 const WHATS_NEW = "Actions can be added after you connect. If an action you expect is missing from your tool menu, " +
   "call list_actions, then run it with read_action (reads) or change_action (changes). Your menu may be out of date.";
@@ -687,14 +751,14 @@ const WHATS_NEW = "Actions can be added after you connect. If an action you expe
 // or change_action, with exactly the same database checks, and is refused there for a role that may not use it.
 const CHIEF_ONLY = new Set(["list_memory_proposals", "review_memory_proposal", "list_bots", "update_bot", "create_sub_bot", "pause_bot",
   "file_pasted_capability_report", "capability_status", "list_capabilities", "capability_changes", "request_capability_reports",
-  "dispute_capability", "prove_capability", "usage_overview", "usage_owner_answer", "review_task", "update_task", "brief_facts", "project_status", "standup_facts", "waiting_on", "submit_daily_brief", "propose_sprint", "open_lists", "add_list_item", "chief_answer", "relay_to_owner", "set_bot_limits", "set_project_pace", "set_limit_switch", "limits_overview", "create_project"]);
+  "dispute_capability", "prove_capability", "usage_overview", "usage_owner_answer", "review_task", "update_task", "brief_facts", "project_status", "standup_facts", "waiting_on", "submit_daily_brief", "mark_brief_read", "propose_sprint", "open_lists", "add_list_item", "chief_answer", "relay_to_owner", "set_bot_limits", "set_project_pace", "set_limit_switch", "limits_overview", "create_project", "list_schedules", "set_schedule"]);
 const NOT_CHIEF = new Set(["request_to_join"]);
 const isChief = (role: unknown) => role === "chief_of_staff";
 // The observer role reads and changes nothing: it sees only these tools, and the server refuses every other call it makes.
 const OBSERVER_TOOLS = new Set(["rule_history", "my_brief", "list_tasks", "get_task", "list_projects", "search_knowledge", "read_entry", "list_entries", "get_rules", "observer_overview"]);
 // Occasional actions stay out of the always-loaded menu (it must stay small); they are listed by list_actions and run through
 // read_action / change_action with the same checks.
-const ACTIONS_ONLY = new Set(["rule_history", "set_bot_limits", "set_project_pace", "set_limit_switch", "limits_overview", "add_list_template", "update_list_template", "my_list_templates", "list_entries", "check_entry", "hand_off_comment", "reopen_task", "propose_picture", "create_project"]);
+const ACTIONS_ONLY = new Set(["rule_history", "request_project_access", "collect_project_key", "set_bot_limits", "set_project_pace", "set_limit_switch", "limits_overview", "add_list_template", "update_list_template", "my_list_templates", "list_entries", "check_entry", "hand_off_comment", "reopen_task", "propose_picture", "create_project", "list_schedules", "set_schedule"]);
 const visibleTools = (role: unknown) => role === "observer" ? tools.filter((t) => OBSERVER_TOOLS.has(t.name))
   : tools.filter((t) => t.name !== "observer_overview" && (isChief(role) ? !NOT_CHIEF.has(t.name) : !CHIEF_ONLY.has(t.name)));
 const toolsVersions = new Map<string, string>();
@@ -783,14 +847,16 @@ async function withDisplayNames(data: unknown): Promise<unknown> {
   return out;
 }
 
-async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, bot: string): Promise<unknown> {
+async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, bot: string, proof?: string): Promise<unknown> {
   // A bot with an old tool list has no "kind" field: it may also start the question with "INFORMATION:" or "PERMISSION:"
   // (the rules say so). The prefix is read here and removed; anything unclear stays undeclared, which goes to the owner.
   if ((tool.name === "flag_needs_human" || tool.name === "ask_owner") && typeof args.question === "string") {
     const m = /^\s*(information|permission)\s*[:\-]\s*/i.exec(args.question);
     if (m) { if (args.kind === undefined) args = { ...args, kind: m[1].toLowerCase() }; args = { ...args, question: args.question.slice(m[0].length) }; }
   }
-  const out = await rpc(tool.rpc, { p_bot: bot, ...tool.args(args) });
+  // A message copied from "Add a bot" carries a one-time join code: that request goes to its own database function.
+  const byCode = isCodeJoin(tool.name, args);
+  const out = byCode ? await rpc("join_by_code", { p_bot: bot, p_code: args.join_code }) : await rpc(tool.rpc, { p_bot: proof ?? bot, ...tool.args(args) });
   if (!out.ok) {
     const e = out.data as { message?: string };
     const code = e?.message ?? "error";
@@ -867,17 +933,24 @@ async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, b
 // A connection may act as one of its own sub-bots by naming it in `as`. The database accepts the name only when
 // that sub-bot's parent is this very connection; everything else (another connection's bot, the chief of staff,
 // a name that does not exist) gets the same refusal. No `as` means the connection acts as itself.
-async function actingBot(conn: string, asName: unknown): Promise<{ bot: string } | { why: string }> {
+async function actingBot(conn: string, asName: unknown, asKey?: unknown): Promise<{ bot: string; proof?: string } | { why: string }> {
   if (asName === undefined || asName === null) return { bot: conn };
   if (typeof asName !== "string" || !asName.trim() || asName.length > 60) return { why: "unknown_sub_bot" };
-  const r = await rpc("sub_bot_for", { p_conn: conn, p_name: asName });
-  if (r.ok && typeof r.data === "string") return { bot: r.data };
+  // the project key (optional unless the owner locked that project bot) goes only to the database check, never anywhere else
+  const key = typeof asKey === "string" && asKey.length <= 100 ? asKey : null;
+  const r = await rpc("sub_bot_for_key", { p_conn: conn, p_name: asName, p_key: key });
+  if (r.ok && typeof r.data === "string") {
+    // a valid key (or run pass) on a bot that is not locked comes back as a proof alias: only the database check below uses it
+    const real = key === null ? { ok: false, data: null } : await rpc("bot_real_id", { p_ref: r.data });
+    return real.ok && typeof real.data === "string" && real.data !== r.data ? { bot: real.data, proof: r.data } : { bot: r.data };
+  }
   const m = (r.data as { message?: string })?.message;
   return { why: m === "bot_paused" ? "bot_paused" : m === "sub_bot_not_allowed" ? "sub_bot_not_allowed" : "unknown_sub_bot" };
 }
+const isCodeJoin = (name: string, a: Json) => name === "request_to_join" && typeof a.join_code === "string" && a.join_code.length > 0;
 // chief_key: only on the chief's menu. The key goes only to the database check (chief_key_ok) and is removed from the arguments first.
 const withAs = (schema: Json, chief = false): Json => {
-  const props = { ...((schema.properties ?? {}) as Json), as: { type: "string", description: "Sub-bot name (optional)" }, ...(chief ? { chief_key: { type: "string" } } : {}) };
+  const props = { ...((schema.properties ?? {}) as Json), as: { type: "string" }, as_key: { type: "string" }, ...(chief ? { chief_key: { type: "string" } } : {}) };
   return { ...schema, properties: props };
 };
 
@@ -918,7 +991,7 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
     case "initialize":
       return reply(id, { protocolVersion: PROTOCOL, capabilities: { tools: { listChanged: false } },
         serverInfo: { name: "quorumplane", version: "0.1.0" },
-        instructions: START_TEXT + " If your own instructions name a sub-bot you act as, pass its name as `as` in every call." });
+        instructions: START_TEXT + " If your own instructions name a sub-bot you act as, pass its name as `as` in every call; if they also give a project key, pass it as `as_key` in every call." });
     case "ping": return reply(id, {});
     case "tools/list": {
       const listRole = await roleOf(bot), listChief = isChief(listRole);
@@ -933,13 +1006,14 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
       let observerCall = false;
       const args = (p.arguments ?? {}) as Json;
       const innerArgs = typeof args.arguments === "object" && args.arguments !== null && !Array.isArray(args.arguments) ? args.arguments as Json : {};
-      // the chief key (if the owner locked the chief) is taken out of the arguments here: nothing below counts, hashes, logs or passes it on
-      const chiefKey = args.chief_key ?? innerArgs.chief_key;
-      delete args.chief_key; delete innerArgs.chief_key;
-      const acting = (p.name === "list_actions") ? { bot } : await actingBot(bot, args.as ?? innerArgs.as);
+      // Secrets in the arguments (the chief key if the owner locked the chief, a project key or run pass) are taken out here:
+      // nothing below counts, hashes, logs or passes them on.
+      const chiefKey = args.chief_key ?? innerArgs.chief_key, asKey = args.as_key ?? innerArgs.as_key;
+      delete args.chief_key; delete innerArgs.chief_key; delete args.as_key; delete innerArgs.as_key;
+      const acting = (p.name === "list_actions") ? { bot } : await actingBot(bot, args.as ?? innerArgs.as, asKey);
       if ("why" in acting) return refused(id, acting.why);
       const conn = bot;
-      bot = acting.bot;
+      bot = acting.bot; const proof = "proof" in acting ? acting.proof : undefined;
       const bytesIn = JSON.stringify(p.arguments ?? {}).length;
       // Observer: a read-only role, normally a project bot under a shared connection (`as`) or a connection of its own. Either the
       // connection or the bot acting as a project bot being an observer limits the call to the read tools above; change_action never
@@ -947,7 +1021,9 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
       const connRole = await roleOf(conn);
       // A locked chief connection works only with its key (get_rules and list_actions still answer). Another bot of the same Grok account that
       // opens this connection by mistake is stopped here. A database without the check yet (not migrated) leaves things as they were.
-      if (isChief(connRole) && bot === conn && !(p.name === "list_actions" || p.name === "get_rules" || (p.name === "read_action" && args.action === "get_rules"))) {
+      // A new Grok bot has no chief key: its join code is the check (the database refuses anything else on this connection).
+      const joining = isCodeJoin(String(p.name), args) || (p.name === "change_action" && isCodeJoin(String(args.action), innerArgs));
+      if (isChief(connRole) && bot === conn && !joining && !(p.name === "list_actions" || p.name === "get_rules" || (p.name === "read_action" && args.action === "get_rules"))) {
         const ck = await rpc("chief_key_ok", { p_conn: conn, p_key: typeof chiefKey === "string" && chiefKey.length <= 100 ? chiefKey : null });
         const missing = !ck.ok && /Could not find the function/.test(JSON.stringify(ck.data ?? ""));
         if (!missing && !(ck.ok && ck.data === true)) return refused(id, "chief_key_needed");
@@ -980,13 +1056,13 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
         if (mode(tool.name) !== want) return refused(id, want === "read" ? "use_change_action" : "use_read_action");
         const inner = args.arguments;
         if (inner !== undefined && (typeof inner !== "object" || inner === null || Array.isArray(inner))) return refused(id, "arguments_must_be_an_object");
-        const res = await callTool(id, tool, (inner ?? {}) as Json, bot);
+        const res = await callTool(id, tool, (inner ?? {}) as Json, bot, proof);
         if (!observerCall) await usageRecord(bot, tool.name, (inner ?? {}) as Json, res, bytesIn);
         return res;
       }
       const tool = tools.find((t) => t.name === p.name);
       if (!tool) return fail(id, -32602, "unknown tool");
-      const res = await callTool(id, tool, args, bot);
+      const res = await callTool(id, tool, args, bot, proof);
       if (!observerCall) await usageRecord(bot, tool.name, args, res, bytesIn);
       return res;
     }
