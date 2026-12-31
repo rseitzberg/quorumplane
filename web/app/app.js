@@ -220,6 +220,7 @@ const who = (n) => esc(NAMES[n] || n || "");
 // Redesigned screens live in views.js. Address: #projects, #projects/<id> (sheet over the list), #projects/<id>/full/<tab> (full page).
 const V = await import("./views.js");
 const L = await import("./lists.js");
+const AB = await import("./addbot.js");
 let route = null; const sub = {};
 function parseHash() {
   const p = decodeURIComponent(location.hash.slice(1)).split("/");
@@ -229,6 +230,7 @@ function go(h) { history.pushState(null, "", "#" + h); parseHash(); nav(); draw(
 L.init({ sb, esc, DEMO, go, draw: () => draw(), getNavLists: () => [], setNavLists: () => {} });   // open lists are no longer shown in the menu
 V.init({ sb, esc, who, ago, DEMO, noteHtml, feedCtx: () => ({ names: NAMES, stateMsg, openInfo: feedInfo }), go, draw: () => draw(), manage: (v) => { sub[v] = "manage"; go(v); }, routeTab: (t) => { if (route) route.tab = t; },
   drawCapabilities: (el) => drawCapabilities(el), connectTexts });
+AB.init({ sb, esc, DEMO, go, draw: () => draw(), connectTexts, mcpUrl: url ? `${url}/functions/v1/mcp` : "", joinDecide: (id, d, v) => joinDecide(id, d, v), drawWake: V.drawWake });
 addEventListener("popstate", () => { parseHash(); nav(); draw(); });
 
 // Shared pieces for the redesign: tappable section headings with a count, compact rows, and an info sheet that holds the details.
@@ -308,7 +310,10 @@ const JOINS = {};
 function joinRow(q, bl, pjs) {
   const key = "j" + q.id, mine = (bl ?? []).filter((b) => b.parent_bot === q.connection_id);
   JOINS[q.id] = q;
-  INFO[key] = { title: q.project_name, html: `<p class="mut">Asked through ${esc(q.connection)} · ${ago(q.created_at)}. The name and purpose were written by the project, so read them as you would any message.</p>
+  if (q.invite) {   // a bot you added with a join code: its name and projects were chosen then, so there is nothing to edit
+    INFO[key] = { title: q.project_name, html: `<p class="mut">Asked through ${esc(q.connection)} · ${ago(q.created_at)}, with the message you copied from Add a bot.</p><p>Joins as a bot named <b>${esc(q.project_name)}</b>${q.invite.projects.length ? ` on ${q.invite.projects.map(esc).join(", ")}` : ", with no project yet"}.</p>`,
+      acts: `<div class="acts"><button data-act="j-no" data-id="${esc(q.id)}">Decline</button><button class="yes" data-act="j-yes" data-id="${esc(q.id)}">Approve</button></div>` };
+  } else INFO[key] = { title: q.project_name, html: `<p class="mut">Asked through ${esc(q.connection)} · ${ago(q.created_at)}. The name and purpose were written by the project, so read them as you would any message.</p>
     ${q.purpose ? `<p>${linkify(q.purpose)}</p>` : ""}
     <p class="mut">${q.match_project_id ? "A project with this name exists; approving links to it." : q.private_match ? "A private project has this name. Pick a project below or change the bot name; it is never linked automatically." : "Approving creates a new project."}</p>
     <label class="mut">Project brief: the project bot is served this at the start of every session. Read and edit it before approving; it was written by the project from its own instructions, and may leave out private details on purpose.<textarea data-jbr rows="8" maxlength="4000" placeholder="(the project sent no brief)">${esc(q.brief ?? "")}</textarea></label>
@@ -483,6 +488,8 @@ function closeTop() {
 }
 async function openConnect() {
   closeSheet();
+  const probe = DEMO ? {} : await sb.rpc("owner_connected_platforms");   // the website goes live before the database release does
+  if (probe.error?.code !== "PGRST202") return void AB.openAddBot();
   document.body.insertAdjacentHTML("beforeend", `<div class="dim"></div><div class="sheet tall short" role="dialog" aria-modal="true"><div class="grab"></div><div class="in"><div class="phead"><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>${await connectCard() || '<p class="mut">To connect a bot, add the Quorumplane connector in its app and approve it under Approvals.</p>'}</div></div>`);
   wireConnect();
 }
@@ -520,8 +527,9 @@ async function sheetAct(btn) {
     const err = await joinDecide(id, kind === "j-yes" ? "approve" : "decline", { name: g("[data-jn]"), project: g("[data-jp]"), link: g("[data-jb]"), brief: g("[data-jbr]") });
     if (err) return void alert(err);
     const pn = g("[data-jp]") ? null : JOINS[id]?.project_name, bn = g("[data-jn]") || JOINS[id]?.bot_name;
+    const invited = !!JOINS[id]?.invite;   // read before the redraw clears it
     closeSheet(); dropRow(id); draw();
-    if (kind === "j-yes") return void joinNext(pn, bn);
+    if (kind === "j-yes" && !invited) return void joinNext(pn, bn);
     return;
   }
   if (kind.startsWith("rc-")) {
@@ -618,7 +626,7 @@ async function drawView() {
     let firstRun = "";
     if (owner && !DEMO && !(pj.data ?? []).length && !anyWait && !mine.length) {
       const [nb, nt, nd] = await Promise.all([sb.from("bots").select("id", { count: "exact", head: true }), sb.from("tasks").select("id", { count: "exact", head: true }), sb.from("tasks").select("id", { count: "exact", head: true }).eq("status", "done")]);
-      const st = [[(nb.count ?? 0) > 0, "Connect a bot", "Tap Connect and follow the steps for the AI you use. It joins the Team the first time it connects.", `<button class="yes" data-connect>Connect a bot</button>`],
+      const st = [[(nb.count ?? 0) > 0, "Connect a bot", "Tap Add a bot and follow the four steps for the AI you use.", `<button class="yes" data-connect>Add a bot</button>`],
         [(nt.count ?? 0) > 0, "Add a task", "Open Tasks and type one in the box at the bottom. Pick a project later; it waits in your Inbox.", `<button data-go="tasks">Open Tasks</button>`],
         [(nd.count ?? 0) > 0, "Approve or finish something", "When a bot asks, or finishes work, it shows up here under Today. Tap it to answer or approve.", ""]];
       firstRun = `<div class="t" id="firstrun"><b>Getting started</b><div class="mut">Three steps. Each gets a tick when it is done, and this card goes away once you have projects.</div>${st.map(([ok, t, d, b], i) => `<div class="step"><span class="tick ${ok ? "on" : ""}" aria-hidden="true">${ok ? "✓" : i + 1}</span><div><b>${t}</b>${ok ? ' <span class="mut">done</span>' : ""}<div class="mut">${d}</div>${ok ? "" : b}</div></div>`).join("")}</div>`;

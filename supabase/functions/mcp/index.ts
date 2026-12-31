@@ -10,6 +10,7 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 import { vapidAuth } from "./push.ts";
 import { sendPing, isRecovery, type PingInfo } from "./ping.ts";
+import { wakeHosts, wakeRequest, WAKE_TEXT } from "./wake.ts";
 const PROTOCOL = "2025-03-26";
 
 // OAuth 2.1 (Supabase Auth is the authorization server; clients register themselves).
@@ -163,15 +164,13 @@ async function usageTick(): Promise<Response> {
   return json({ sent });
 }
 
-// Waking Claude projects: a scheduled database job calls POST .../mcp/wake-tick every minute. It needs no login
+// Waking bots: a scheduled database job calls POST .../mcp/wake-tick every minute. It needs no login
 // because it can only send wakes the database says are due (grouped, capped, only for waiting work), so a stranger
-// calling it changes nothing. The fire URL and token come from the database for one call and are never logged,
-// returned or sent anywhere except the Claude task's own fire address.
-const WAKE_URL_RE = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/[A-Za-z0-9_]{6,100}\/fire$/;
+// calling it changes nothing. The address and token come from the database for one call and are never logged,
+// returned or sent anywhere except the bot's own start address (see wake.ts for what each platform is sent).
+const WAKE_HOSTS = wakeHosts(PING_URL, Deno.env.get("WAKE_HOSTS"));
 // Local tests only: a fake start address on this one origin may also be fired. Never set in a real deployment (an environment variable is trusted).
 const WAKE_TEST_ORIGIN = /supabase\.co/i.test(Deno.env.get("SUPABASE_URL") ?? "") ? "" : (Deno.env.get("WAKE_TEST_ORIGIN") ?? "");   // ignored on a hosted project
-const wakeUrlOk = (u: string) => WAKE_URL_RE.test(u) || (!!WAKE_TEST_ORIGIN && u.startsWith(WAKE_TEST_ORIGIN + "/") && /\/fire$/.test(u));
-const WAKE_TEXT = "There is waiting work in Quorumplane.";
 // Every automatic start of a project bot that holds a private-project grant carries a fresh session pass: it proves the bot for this run
 // only (6 hours, then dead), so the saved start task never holds a key. The text goes only to that bot's own start address and is never logged.
 async function wakeTextFor(botId: string): Promise<string> {
@@ -196,13 +195,10 @@ async function wakeTick(): Promise<Response> {
       for (const w of acc.data as Json[]) {
         let ok = false;
         try {
-          if (!wakeUrlOk(String(w.url))) throw new Error("bad url");
-          const r = await fetch(String(w.url), {
-            method: "POST", signal: AbortSignal.timeout(15000),
-            headers: { Authorization: `Bearer ${String(w.token)}`, "anthropic-beta": "experimental-cc-routine-2026-04-01",
-                       "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
-            body: JSON.stringify({ text: `${WAKE_TEXT} The owner approved your access request. Your access code is ${String(w.code)}. Use it only if you asked for access: call collect_project_key with it (do not pass `as`), save the new key in this project's own memory (never in a task, note or message), and never repeat the code.` }),
-          });
+          const q = wakeRequest(String(w.url), String(w.token), WAKE_HOSTS,
+            `${WAKE_TEXT} The owner approved your access request. Your access code is ${String(w.code)}. Use it only if you asked for access: call collect_project_key with it (do not pass \`as\`), save the new key in this project's own memory (never in a task, note or message), and never repeat the code.`, WAKE_TEST_ORIGIN);
+          if (!q) throw new Error("bad url");
+          const r = await fetch(q.url, { method: "POST", redirect: "manual", signal: AbortSignal.timeout(15000), headers: q.headers, body: q.body });
           ok = r.ok; await r.body?.cancel();
         } catch { /* recorded below */ }
         await rpc("access_wake_result", { p_id: w.id, p_ok: ok });   // only the result is kept, never the text or code
@@ -213,13 +209,10 @@ async function wakeTick(): Promise<Response> {
       for (const w of due.data as Json[]) {
         let status = 0; let ok = false;
         try {
-          if (!wakeUrlOk(String(w.url))) throw new Error("bad url");
-          const r = await fetch(String(w.url), {
-            method: "POST", signal: AbortSignal.timeout(15000),
-            headers: { Authorization: `Bearer ${String(w.token)}`, "anthropic-beta": "experimental-cc-routine-2026-04-01",
-                       "anthropic-version": "2023-06-01", "Content-Type": "application/json" },
-            body: JSON.stringify({ text: await wakeTextFor(String(w.bot_id)) }),
-          });
+          const q = wakeRequest(String(w.url), String(w.token), WAKE_HOSTS, await wakeTextFor(String(w.bot_id)), WAKE_TEST_ORIGIN);
+          // an address that must not be called counts as a refused one, so waking stops and the owner is told
+          if (!q) { status = 400; throw new Error("bad url"); }
+          const r = await fetch(q.url, { method: "POST", redirect: "manual", signal: AbortSignal.timeout(15000), headers: q.headers, body: q.body });
           status = r.status; ok = r.ok; await r.body?.cancel();
         } catch { /* recorded below as a failed fire */ }
         await rpc("wake_result", { p_log: w.log_id, p_status: status, p_ok: ok });
@@ -330,6 +323,8 @@ const WHY: Record<string, string> = {
   entry_not_found: "no entry with that id that you may read",
   unknown_sub_bot: "no sub-bot with that name belongs to this connection; ask the chief of staff or the owner to create it, or leave `as` out. A Claude project that is not set up yet should call request_to_join",
   sub_bot_not_allowed: "this connection cannot act as a sub-bot",
+  join_code_invalid: "that join code does not work (wrong, used by another connection, replaced or older than a day); ask the owner to copy a new message from Add a bot",
+  chief_key_off: "the owner must turn on the chief key before a bot can join over this connection; tell them and stop",
   invalid_connection: "the connection must be an ordinary connected bot (not a sub-bot and not the chief of staff)",
   invalid_bot_name: "a name is 1 to 40 letters, numbers, spaces, dots, dashes or underscores, starting with a letter or number",
   name_taken: "a bot with that name already exists",
@@ -636,7 +631,7 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     args: (a) => ({ p_secret: a.secret }) },
   { name: "request_to_join", rpc: "request_to_join",
     description: "Ask the owner to let this project join. Call as the connection (no `as`) with project_name (from your project settings), purpose (one line) and, first time only, brief. Answers: pending (stop and wait), declined (tell the owner), approved (gives the name to pass as `as`). Safe to repeat. A nickname in brackets at the end of the project name, such as (Mason), is ignored, so a renamed project finds its own approved bot.",
-    schema: { type: "object", properties: { project_name: { type: "string" }, purpose: { type: "string" }, brief: { type: "string", description: "optional, first call only: a cleaned-up brief drawn from the project's own instructions (purpose, scope, project rules, links), max 4000 characters, no secrets and no private details about health, family, money, other people or recovery" } }, required: ["project_name"] },
+    schema: { type: "object", properties: { project_name: { type: "string" }, purpose: { type: "string" }, brief: { type: "string", description: "optional, first call only: a cleaned-up brief drawn from the project's own instructions (purpose, scope, project rules, links), max 4000 characters, no secrets and no private details about health, family, money, other people or recovery" }, join_code: { type: "string" } }, required: ["project_name"] },
     args: (a) => ({ p_project_name: a.project_name, p_purpose: a.purpose ?? null, p_brief: a.brief ?? null }) },
   { name: "update_task", rpc: "update_task",
     description: "Chief of staff only. Edit or assign any task in every project (not recovery; owner_bot assigns it and a task moved to next wakes that bot): title, details, done_test, due (YYYY-MM-DD), owner_bot (assign), priority, project_id, status among inbox, next, waiting, someday, dropped. Use it to sort the owner's Inbox (my_brief inbox). for_owner true moves a task to the owner's own list (keeps its project and who asked). Doing, review and done follow the claim and review paths. Cannot delete. Logged.",
@@ -855,7 +850,9 @@ async function callTool(id: unknown, tool: (typeof tools)[number], args: Json, b
     const m = /^\s*(information|permission)\s*[:\-]\s*/i.exec(args.question);
     if (m) { if (args.kind === undefined) args = { ...args, kind: m[1].toLowerCase() }; args = { ...args, question: args.question.slice(m[0].length) }; }
   }
-  const out = await rpc(tool.rpc, { p_bot: proof ?? bot, ...tool.args(args) });
+  // A message copied from "Add a bot" carries a one-time join code: that request goes to its own database function.
+  const byCode = isCodeJoin(tool.name, args);
+  const out = byCode ? await rpc("join_by_code", { p_bot: bot, p_code: args.join_code }) : await rpc(tool.rpc, { p_bot: proof ?? bot, ...tool.args(args) });
   if (!out.ok) {
     const e = out.data as { message?: string };
     const code = e?.message ?? "error";
@@ -946,6 +943,7 @@ async function actingBot(conn: string, asName: unknown, asKey?: unknown): Promis
   const m = (r.data as { message?: string })?.message;
   return { why: m === "bot_paused" ? "bot_paused" : m === "sub_bot_not_allowed" ? "sub_bot_not_allowed" : "unknown_sub_bot" };
 }
+const isCodeJoin = (name: string, a: Json) => name === "request_to_join" && typeof a.join_code === "string" && a.join_code.length > 0;
 // chief_key: only on the chief's menu. The key goes only to the database check (chief_key_ok) and is removed from the arguments first.
 const withAs = (schema: Json, chief = false): Json => {
   const props = { ...((schema.properties ?? {}) as Json), as: { type: "string" }, as_key: { type: "string" }, ...(chief ? { chief_key: { type: "string" } } : {}) };
@@ -1019,7 +1017,9 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
       const connRole = await roleOf(conn);
       // A locked chief connection works only with its key (get_rules and list_actions still answer). Another bot of the same Grok account that
       // opens this connection by mistake is stopped here. A database without the check yet (not migrated) leaves things as they were.
-      if (isChief(connRole) && bot === conn && !(p.name === "list_actions" || p.name === "get_rules" || (p.name === "read_action" && args.action === "get_rules"))) {
+      // A new Grok bot has no chief key: its join code is the check (the database refuses anything else on this connection).
+      const joining = isCodeJoin(String(p.name), args) || (p.name === "change_action" && isCodeJoin(String(args.action), innerArgs));
+      if (isChief(connRole) && bot === conn && !joining && !(p.name === "list_actions" || p.name === "get_rules" || (p.name === "read_action" && args.action === "get_rules"))) {
         const ck = await rpc("chief_key_ok", { p_conn: conn, p_key: typeof chiefKey === "string" && chiefKey.length <= 100 ? chiefKey : null });
         const missing = !ck.ok && /Could not find the function/.test(JSON.stringify(ck.data ?? ""));
         if (!missing && !(ck.ok && ck.data === true)) return refused(id, "chief_key_needed");

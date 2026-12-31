@@ -123,6 +123,8 @@ jobs:
 
       - name: Check the chief of staff ping
         run: node --experimental-strip-types scripts/test-ping.mjs
+      - name: Wake requests per platform
+        run: node --experimental-strip-types scripts/test-wake-request.mjs
 
   restore-check:
     runs-on: ubuntu-latest
@@ -219,3 +221,15 @@ jobs:
           supabase db reset
           eval "$(supabase status -o env | grep '^[A-Z_]*=' | sed 's/^/export /')"
           OLD_DB=1 API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-ui.mjs
+
+      - name: Add a bot, end to end (last, because it serves the rules server the way it is deployed)
+        run: |
+          mv /tmp/newer/*.sql supabase/migrations/
+          nohup supabase functions serve --no-verify-jwt > functions.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -s -X POST http://127.0.0.1:54321/functions/v1/mcp | grep -q "missing bearer token" && break
+            sleep 2
+          done
+          supabase db reset
+          eval "$(supabase status -o env | grep '^[A-Z_]*=' | sed 's/^/export /')"
+          API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-add-bot.mjs || { cat functions.log; exit 1; }

@@ -229,6 +229,14 @@ main .acts button[data-act$="-no"]{border-color:var(--alert);color:var(--alert)}
 .switch .track::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:var(--card);box-shadow:0 0 0 1px var(--mute)}
 .switch[aria-checked=true] .track{background:var(--go)}.switch[aria-checked=true] .track::after{left:23px;background:var(--goink);box-shadow:none}
 .chk{display:flex;gap:.5rem;align-items:center;min-height:40px}
+/* Add a bot: platform choices, then the four numbered steps */
+.sheet button.pick{display:block;width:100%;text-align:left;margin:.4rem 0;padding:.65rem .8rem}.pick small{display:block;font-weight:400;color:var(--mute)}
+.sheet button.pick[aria-pressed=true]{border:2px solid var(--go)}
+.asteps{list-style:none;margin:.6rem 0 0;padding:0}.asteps>li{display:flex;gap:.7rem;padding:.75rem 0;border-top:1px solid var(--line)}
+.asteps .n{flex:none;width:1.7rem;height:1.7rem;border-radius:99px;border:2px solid var(--line);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:.85rem}
+.asteps .done .n{background:var(--go);border-color:var(--go);color:var(--goink)}.asteps .now .n{border-color:var(--go)}
+.asteps .b{flex:1;min-width:0}.asteps .b>b{display:block;margin:.1rem 0 .25rem}.asteps .b p{margin:.25rem 0}.sheet .asteps button{margin:.35rem .35rem 0 0}
+.asteps textarea,.asteps input{width:100%;font-size:16px}
 :is(main,.sheet) .link{border:0;background:none;color:var(--go);padding:0;min-height:0;font-weight:600;text-decoration:underline}
 .warnbox{border-color:var(--alert);border-width:2px}.warnbox .acts{margin-top:.5rem;justify-content:flex-start}
 .sheet.tall{height:88dvh;display:block}.sheet.short{height:auto;max-height:80dvh}
