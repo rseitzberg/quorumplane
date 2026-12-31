@@ -239,6 +239,7 @@ main .acts button[data-act$="-no"]{border-color:var(--alert);color:var(--alert)}
 .asteps .b{flex:1;min-width:0}.asteps .b>b{display:block;margin:.1rem 0 .25rem}.asteps .b p{margin:.25rem 0}.sheet .asteps button{margin:.35rem .35rem 0 0}
 .asteps textarea,.asteps input{width:100%;font-size:16px}
 :is(main,.sheet) .link{border:0;background:none;color:var(--go);padding:0;min-height:0;font-weight:600;text-decoration:underline}
+.rpast{border:2px solid var(--alert);border-radius:8px;padding:0 .75rem;margin:.5rem 0;overflow-wrap:anywhere}
 .warnbox{border-color:var(--alert);border-width:2px}.warnbox .acts{margin-top:.5rem;justify-content:flex-start}
 .sheet.tall{height:88dvh;display:block}.sheet.short{height:auto;max-height:80dvh}
 @media(min-width:900px){.sheet.tall{height:100dvh;width:36rem}.sheet.short{max-height:100dvh;width:30rem}}
