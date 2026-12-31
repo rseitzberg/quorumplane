@@ -113,7 +113,50 @@ if (process.env.GALLERY && SHOTS) {
   const wk0 = (await rest("rule_history?key=eq.role:worker&order=version.desc&limit=1"))[0];
   await rest("rule_proposals", "POST", { key: "role:worker", body: (wk0?.body ?? "") + "\nWhen a task is urgent, say so in its notes.", reason: "Urgent work sat unclaimed over a weekend", bot: "quill-tidepool", base_version: wk0?.version ?? 0 });
   for (const [n, d] of devs) await shots(d, n, "items");
-  await browser.close(); server.close(); process.exit(0);
+  // ---- nothing blanks: opening, closing and acting keep a filled screen in view ----
+if (!OLD_DB) for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...devices["iPad (gen 7)"], viewport: { width: 1180, height: 820 } }]]) {
+  const p = await open(device, "#today");
+  const arm = () => p.evaluate(() => {
+    window.__blank = []; window.__seen?.disconnect();
+    const look = () => { const m = [...document.querySelectorAll("main")].find((x) => x.style.visibility !== "hidden");
+      if (!m || !m.textContent.trim() || m.querySelector(":scope > [data-loading]") || (m.textContent.trim().startsWith("Loading") && m.textContent.length < 40)) window.__blank.push("page: " + (m?.textContent ?? "no page").slice(0, 40)); };
+    (window.__seen = new MutationObserver(look)).observe(document.body, { childList: true, subtree: true });
+  });
+  const step = async (name, act) => { await arm(); await act(); await p.waitForTimeout(1500); const b = await p.evaluate(() => window.__blank); check(`${dname}: no blank screen: ${name}`, b.length === 0, b.slice(0, 2).join(" | ")); };
+  const closeSheets = () => p.locator(".sheet").last().locator("[data-close]").last().tap();
+  for (const pg of ["today", "approvals", "inbox", "tasks", "lists", "projects", "bots", "rules", "knowledge", "settings", "activity", "dashboards"]) {
+    await p.goto(BASE + "#" + pg); await p.waitForTimeout(1500);
+    const info = p.locator("main :is([data-info], [data-detail])").first();
+    if (await info.count() && await info.isVisible()) { await step(`${pg}, open details`, () => info.tap()); if (await p.locator(".sheet").count()) await step(`${pg}, close details`, closeSheets); }
+    if (pg === "today") { for (const tab of ["brief", "action", "waiting", "tasks"]) await step(`today, the ${tab} tab`, () => p.locator(`main [data-ttab="${tab}"]`).tap());
+      await step("today, a tab stays through a refresh", () => p.evaluate(() => dispatchEvent(new PopStateEvent("popstate"))));
+      check(`${dname}: the chosen Today tab is kept`, (await p.locator('main [data-ttab="tasks"]').getAttribute("aria-selected")) === "true"); }
+    await step(`${pg}, the screen refreshes itself`, () => p.evaluate(() => dispatchEvent(new PopStateEvent("popstate"))));
+  }
+  for (const [list, toggle] of [["projects", "[data-pv]"], ["bots", "[data-urange]"]]) {
+    await p.goto(BASE + "#" + list); await p.waitForTimeout(1500);
+    const card = () => p.locator("main [data-open]").first();
+    await step(`${list}, open a sheet`, () => card().tap());
+    check(`${dname}: the ${list} sheet opens`, (await p.locator(".sheet[data-route] h3").count()) === 1);
+    await step(`${list}, close the sheet`, closeSheets);
+    await step(`${list}, first action after closing`, async () => { const t = p.locator(`main ${toggle}[aria-pressed=false]`).first(); if (await t.count()) await t.tap(); });
+    await step(`${list}, open another sheet`, () => p.locator("main [data-open]").last().tap());
+    await step(`${list}, go back with a sheet open`, () => p.goBack());
+    check(`${dname}: going back closes the ${list} sheet`, (await p.locator(".sheet[data-route]").count()) === 0);
+    await card().tap(); await p.waitForSelector(".sheet [data-expand]"); await p.locator(".sheet [data-expand]").last().tap(); await p.waitForSelector("main [data-tab]");
+    await p.waitForTimeout(1200);
+    for (const tab of list === "projects" ? ["board", "settings", "overview"] : ["tasks", "settings", "overview"]) { await p.locator(`main [data-tab="${tab}"][role=tab]`).tap(); await p.waitForTimeout(900); }
+    await step(`${list}, a page refreshes itself`, () => p.evaluate(() => dispatchEvent(new PopStateEvent("popstate"))));
+    await step(`${list}, back from the full page`, () => p.locator("main [data-back]").tap());
+  }
+  await p.goto(BASE + "#tasks"); await p.waitForTimeout(1500);
+  await step("tasks, add one", async () => { await p.fill("#qadd", `Blank check ${dname}`); await p.tap("[data-add]"); });
+  await step("tasks, fold a list", () => p.locator("main .gh").first().tap());
+  await step("tasks, mark done from its details", async () => { await p.locator("main .tk", { hasText: `Blank check ${dname}` }).locator("[data-detail]").tap(); await p.waitForSelector(".sheet [data-complete]"); await p.locator(".sheet [data-complete]").tap(); });
+  check(`${dname}: no script errors while checking for blanks`, p.errors.length === 0, p.errors.join(" | "));
+  await p.context().close();
+}
+await browser.close(); server.close(); process.exit(0);
 }
 for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...devices["iPad (gen 7)"], viewport: { width: 1180, height: 820 } }]]) {
   console.log(`\n== ${dname} ==`);

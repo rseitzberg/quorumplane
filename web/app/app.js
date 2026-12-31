@@ -138,22 +138,30 @@ async function attention() {
   const nextU = { today: !!(uq + limReached + blocked + od + hi), approvals: !!(uq + limReached + blocked), bots: !!blocked, settings: !!limReached };
   if (JSON.stringify([next, nextU]) !== JSON.stringify([ATTN, ATTN_U])) { ATTN = next; ATTN_U = nextU; nav(); }
 }
-let drawSeq = 0, drawKey = "", shownMain = null;
-const screenKey = () => [view, sub[view], route?.id, route?.full].join("|");
+let drawSeq = 0, drawKey = "", shownMain = null, sheetId = null;   // sheetId: whose project or bot sheet is open over the list
+// A project or bot sheet lies over its list, so it is the same screen as the list. A full page, or an open list, is a screen of its own.
+const sheetOpen = () => ["projects", "bots"].includes(view) && !!route && !route.full && (!route.tab || route.tab === "overview");
+const screenKey = () => [view, sub[view], sheetOpen() ? "" : route?.id, sheetOpen() ? "" : route?.full].join("|");
+const dropSheets = () => document.querySelectorAll(".sheet[data-route]").forEach((sh) => { const d = sh.previousElementSibling; if (d?.classList.contains("dim")) d.remove(); sh.remove(); });
 // A redraw of the screen already showing (after an approval, a tick, a save, a timed refresh) never blanks it: the new page is
 // built out of sight and swapped in when it is ready, so the old one stays put and usable meanwhile. Opening another screen draws in view.
 async function draw() {
   if (location.hash.slice(1).split("/")[0] === view) parseHash();   // a tab picked inside a project or bot page is kept
   // A screen that is slow to load must never paint over the one opened after it: each draw gets a fresh page area, and an
   // earlier draw that finishes late writes into the one that was taken out.
-  const my = ++drawSeq, key = screenKey();
+  const key = screenKey(), sheet = sheetOpen() ? route.id : null;
+  // Opening a sheet over the list that is already showing draws the sheet alone: the list behind is left as it is.
+  if (sheet && sheet !== sheetId && key === drawKey && shownMain?.isConnected && !document.body.classList.contains("swapping")) { dropSheets(); sheetId = sheet; return void V.openRouteSheet(view, route); }
+  const my = ++drawSeq; sheetId = sheet;
+  if (!route) dropSheets();   // closing a sheet takes it away at once, whatever the list behind still has to load
   if (shownMain?.isConnected) document.querySelectorAll("main").forEach((m) => { if (m !== shownMain) m.remove(); });   // an unfinished quiet draw is dropped
   if (document.body.classList.contains("swapping")) {
     document.querySelectorAll(".sheet[data-route]:not(.stale)").forEach((sh) => { const d = sh.previousElementSibling; if (d?.classList.contains("dim")) d.remove(); sh.remove(); });
     document.querySelectorAll(".stale").forEach((e) => e.classList.remove("stale")); document.body.classList.remove("swapping");
   }
   const oldMain = shownMain?.isConnected ? shownMain : $("main"), freshMain = oldMain.cloneNode(false);
-  const quiet = key === drawKey && oldMain.childElementCount > 0 && !oldMain.querySelector("[data-loading]");
+  const back = !route && drawKey.startsWith([view, sub[view], ""].join("|"));   // closing a page or an open list goes back to its list
+  const quiet = (key === drawKey || back) && oldMain.childElementCount > 0 && !oldMain.querySelector("[data-loading]");
   const routeSheets = () => [...document.querySelectorAll(".sheet[data-route]")].flatMap((sh) => { const d = sh.previousElementSibling; return d?.classList.contains("dim") ? [d, sh] : [sh]; });
   const oldSheets = routeSheets();
   freshMain.removeAttribute("style");
@@ -182,6 +190,7 @@ function swapIn(oldMain, freshMain, oldSheets) {
   oldMain.remove(); freshMain.removeAttribute("style");
   freshMain.querySelectorAll("details").forEach((d) => { const was = openOnes.find(([t]) => t === d.querySelector("summary")?.textContent); if (was) d.open = was[1]; });
   freshMain.querySelectorAll("[data-qfold]").forEach((b) => { if (folds.includes(b.textContent.replace("▸", "▾"))) b.click(); });
+  const onTab = oldMain.querySelector("[data-ttab][aria-selected=true]")?.dataset.ttab; if (onTab) freshMain.querySelector(`[data-ttab="${onTab}"][aria-selected=false]`)?.click();   // a Today tab tapped during the rebuild stays
   oldSheets.forEach((e) => e.remove()); document.body.classList.remove("swapping");
   if (!route) document.querySelectorAll(".sheet[data-route]").forEach((sh) => { const d = sh.previousElementSibling; if (d?.classList.contains("dim")) d.remove(); sh.remove(); });   // closed while the page was being rebuilt
   [...document.querySelectorAll(".sheet[data-route]")].forEach((e, i) => { if (!inSheet[i]) return; e.style.animation = "none"; e.scrollTop = inSheet[i][0]; const kb = e.querySelector(".kb"); if (kb) kb.scrollLeft = inSheet[i][1]; });
@@ -494,7 +503,7 @@ async function tickToday(main, b) {
 function closeSheet() { document.querySelectorAll(".sheet:not([data-route])").forEach((sh) => { const d = sh.previousElementSibling; if (d?.classList.contains("dim")) d.remove(); sh.remove(); }); }
 function closeTop() {
   const sh = [...document.querySelectorAll(".sheet")].filter((e) => getComputedStyle(e).visibility !== "hidden").pop(); if (!sh) return;
-  if (sh.hasAttribute("data-route")) { route = null; history.replaceState(null, "", "#" + view); }
+  if (sh.hasAttribute("data-route")) { route = null; sheetId = null; history.replaceState(null, "", "#" + view); }
   const d = sh.previousElementSibling; if (d?.classList.contains("dim")) d.remove(); sh.remove();
 }
 async function openConnect() {
