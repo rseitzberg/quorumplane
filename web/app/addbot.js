@@ -102,13 +102,21 @@ const connectStepOf = (platform, info, used) => {
   return { title: `Connect Quorumplane in ${APP_NAME[platform]}`, state: "now", html: `<p class="mut">${HOW_CONNECT[platform]}</p>${copyBtn("Copy the address", "address", true)}` };
 };
 const connected = async () => { const r = await sb.rpc("owner_connected_platforms"); return r.error ? {} : r.data ?? {}; };
+// The chief of staff may have no platform on record (its connection did not say). One named for Grok is the Grok
+// connection, so the screen must neither ask to connect Grok again nor skip the chief key.
+async function grokChief() {
+  const r = await sb.from("bots").select("id,name,display_name,platform,chief_key_required").eq("role", "chief_of_staff").is("parent_bot", null).eq("paused", false);
+  const b = (r.data ?? []).find((x) => x.platform === "grok" || (x.platform === "unknown" && /grok/i.test(`${x.name} ${x.display_name ?? ""}`)));
+  return b && { chief: true, chief_key: b.chief_key_required, chief_id: b.id };
+}
 const waitingStep = (name) => ({ title: "Approve it", state: "", html: `<p class="mut">The button appears here when ${esc(name)} asks.</p>` });
 const LATER_WAKE = { title: "Let Quorumplane wake it", state: "", html: '<p class="mut">After you approve.</p>' };
 
 // Grok, Gemini and others: a message with a one-time join code.
 async function startOther(el, platform, name, lane) {
   const texts = (await C.connectTexts?.()) ?? {};
-  const platforms = await connected(), info = platforms[platform];
+  let info = (await connected())[platform];
+  if (platform === "grok" && !info?.chief) info = (await grokChief()) ?? info;
   if (info?.chief && !info.chief_key) {   // no code is made until the chief key is on: the database would refuse it
     drawSteps(el, `Add ${name}`, APP_NAME[platform], [connectStepOf(platform, info), { title: "Send it the joining message", state: "", html: "" }, waitingStep(name), LATER_WAKE]);
     wire(el, {});
