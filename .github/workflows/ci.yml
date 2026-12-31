@@ -91,6 +91,9 @@ jobs:
       - name: Lists as bots use them (chief adds while the owner ticks; template limits)
         run: node scripts/test-lists-bots.mjs
 
+      - name: The permissions table matches what each role is offered
+        run: node scripts/test-role-permissions.mjs
+
       - name: Run the project key checks
         run: node scripts/test-project-key.mjs
 
