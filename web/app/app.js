@@ -75,6 +75,7 @@ function shell() {
     const qf = t.closest("[data-qfold]"); if (qf) { const open = qf.getAttribute("aria-expanded") !== "true"; qf.setAttribute("aria-expanded", String(open)); qf.querySelector(".chev").textContent = open ? "▾" : "▸"; qf.nextElementSibling.hidden = !open; return; }
     if (act) return void sheetAct(act);
     if (info) return openSheet(info.dataset.info);
+    const wt = t.closest("[data-wait]"); if (wt) return void openWait(wt.dataset.wait);
     if (goEl && goEl.dataset.go in ICO) { closeSheet(); go(goEl.dataset.go); return; }
     const gt = t.closest("[data-goto]"); if (gt) { closeSheet(); return void go(gt.dataset.goto); }
     const op = t.closest("[data-open]"); if (op && !t.closest(".sheet")) return void go(`${view}/${op.dataset.open}`);
@@ -397,7 +398,7 @@ async function loadBoard(owner) {
   const [pp, pj, ua, la] = await Promise.all([
     sb.from("proposals").select("id,bot,title,body,kind,preview_url,status,created_at").eq("status", "pending").order("created_at", { ascending: false }),
     sb.from("projects").select("id,name,private"), sb.rpc("owner_usage_alerts"), sb.rpc("owner_limit_alerts")]);
-  const B = { pj: pj.data ?? [], ua: ua.error ? [] : ua.data ?? [], la: la.error ? [] : la.data ?? [], rvs: [], rnotes: {}, done: [], dec: [], reqs: [], asleep: [], srcT: {}, bots: [], failed: !!pp.error };
+  const B = { pj: pj.data ?? [], ua: ua.error ? [] : ua.data ?? [], la: la.error ? [] : la.data ?? [], rvs: [], rnotes: {}, done: [], dec: [], yours: [], W: null, reqs: [], asleep: [], srcT: {}, bots: [], failed: !!pp.error };
   B.pjn = Object.fromEntries(B.pj.map((x) => [x.id, x.name]));
   if (!owner) return B;
   ({ reqs: B.reqs, srcT: B.srcT, asleep: B.asleep } = await loadBotReqs(owner));
@@ -412,13 +413,17 @@ async function loadBoard(owner) {
   B.dec = [...(jrq.error ? [] : jrq.data ?? []).map((x) => ({ k: "j", x })), ...(acq.error ? [] : acq.data ?? []).map((x) => ({ k: "a", x })), ...(pp.data ?? []).map((x) => ({ k: "p", x })), ...rcs.map((x) => ({ k: "r", x }))];
   B.rvs = rv.error ? [] : rv.data ?? []; B.done = dn.error ? [] : dn.data ?? [];
   B.rnotes = await loadNotes(B.rvs.map((t) => t.id));
+  const w = DEMO ? { data: null } : await sb.rpc("owner_waiting_on");
+  B.W = w.error ? null : w.data;
+  // Waits on you that have no question filed are yours to clear, so they sit with everything else that needs you.
+  B.yours = (B.W?.groups?.owner ?? []).filter((i) => ![...B.reqs, ...B.asleep].some((x) => x.source_task === i.task_id || x.id === i.task_id));
   return B;
 }
 const isUrgentReq = (t) => (t.priority ?? 0) >= 3 || (!!t.due && t.due <= V.ymd(0));
 // How many things wait on the owner: the same numbers the headers show, so the menu dot can never disagree with the page.
 function boardCounts(B) {
   const ur = B.reqs.filter(isUrgentReq).length, ul = B.la.filter((x) => x.level === "reached").length, uu = B.ua.filter((x) => x.level === "block").length;
-  const urgent = ur + ul + uu, action = B.dec.length + (B.reqs.length - ur) + (B.la.length - ul) + (B.ua.length - uu);
+  const urgent = ur + ul + uu, action = B.dec.length + B.yours.length + (B.reqs.length - ur) + (B.la.length - ul) + (B.ua.length - uu);
   return { urgent, action, review: B.rvs.length, done: B.done.length };
 }
 function boardHtml(B, { full = false, parts = false } = {}) {
@@ -429,7 +434,7 @@ function boardHtml(B, { full = false, parts = false } = {}) {
   const urgReq = B.reqs.filter(isUrgentReq), restReq = B.reqs.filter((t) => !isUrgentReq(t));
   const urgent = [...B.la.filter((x) => x.level === "reached").map(limitRow), ...B.ua.filter((x) => x.level === "block").map(usageRow)];
   const action = [...B.dec.map(decRow), ...B.la.filter((x) => x.level !== "reached").map(limitRow), ...B.ua.filter((x) => x.level !== "block").map(usageRow)];
-  const nU = urgent.length + urgReq.length, nA = action.length + restReq.length, c = boardCounts(B);
+  const nU = urgent.length + urgReq.length, nA = action.length + restReq.length + B.yours.length, c = boardCounts(B);
   const joins = B.dec.filter((i) => i.k === "j").length;
   const bulk = full && joins > 1 ? '<p class="mut">Open a join row to read or edit its brief first. This approves every request as it was sent.</p><p><button data-ja="all">Approve all</button></p>' : "";
   const revRows = B.rvs.map((t) => reviewRow({ ...t, notes: B.rnotes[t.id] }, B.pjn)), cap = full ? 5 : 3;
@@ -437,7 +442,7 @@ function boardHtml(B, { full = false, parts = false } = {}) {
   let done = "";
   if (full && B.done.length) done = `<details class="t"><summary><b>Recently finished by bots (${B.done.length})</b></summary><p class="mut">Closed too early? Reopen it and the task goes back to Next for a bot to pick up.</p>${B.done.map((t) => `<div>${esc(t.title)} <small class="mut">${esc(B.pjn[t.project_id] ?? "")} · ${who(t.claimed_by)} · ${ago(t.updated_at)}</small> <button class="mut" data-rv="${t.id}" data-a="reopen">Reopen</button></div>`).join("")}</details>`;
   const actionHtml = `${nU ? heading("u", "⚠", "Urgent", nU, "approvals") + urgent.join("") + (urgReq.length ? botReqs(urgReq, B.srcT, B.pjn) : "") : ""}
-    ${heading("o", FLAG, "Action needed", nA, "approvals")}${action.join("")}${restReq.length ? botReqs(restReq, B.srcT, B.pjn) : ""}${bulk}`;
+    ${heading("o", FLAG, "Action needed", nA, "approvals")}${action.join("")}${restReq.length ? botReqs(restReq, B.srcT, B.pjn) : ""}${B.yours.map((i) => waitRow(i, "owner")).join("")}${bulk}`;
   const reviewHtml = full || B.rvs.length ? heading("y", "▣", "In review", B.rvs.length, "approvals") + rev : "";
   if (parts) return { action: actionHtml, review: reviewHtml };   // Today places them apart, on its own tabs
   return `${actionHtml}
@@ -687,7 +692,7 @@ async function drawView() {
       ${lastSnooze ? `<p class="mut" role="status" data-snzmsg>Snoozed: ${esc(lastSnooze.title)} until ${esc(V.snoozeWhen(lastSnooze.until))}. <button class="link" data-snzundo="${esc(lastSnooze.id)}">Undo</button></p>` : ""}
       <div id="tpanel" role="tabpanel">
       ${todaySec("brief", briefHtml(brief, owner))}
-      ${todaySec("action", `${owner && !anyWait ? '<p class="mut">Nothing needs you right now.</p>' : ""}${parts.action}${owner ? V.suggestedHtml(sg, lastClosed) : ""}`)}
+      ${todaySec("action", `${parts.action}${owner ? V.suggestedHtml(sg, lastClosed) : ""}`)}
       ${todaySec("review", parts.review)}
       ${todaySec("tasks", `${tasksHeading(mine.length)}${mine.map((t) => taskRow(t, pjn)).join("")}${mine.length ? "" : '<p class="mut quiet">Nothing is due today.</p>'}
         ${(sn.data ?? []).length ? `<p class="mut quiet">${sn.data.length} snoozed · next back ${esc(V.snoozeWhen(sn.data[0].snoozed_until))}. <button class="link" data-go="tasks">See in Tasks</button></p>` : ""}`)}
@@ -1145,34 +1150,52 @@ function wireConnect() {
   });
 }
 // "Waiting on": everything that waits on something, grouped by who it waits on. Hidden on a database without the function yet.
+// One waiting thing: the row opens it, with what it waits on, a place to write to the bot, and its answers.
+const WAITS = {};
+const waitAge = (i) => (i.days === 0 ? "since today" : i.days === 1 ? "1 day" : i.days + " days");
+function waitRow(i, kind) {
+  WAITS[i.task_id] = { ...i, kind };
+  const what = i.no_reason ? "Has not said what it waits on." : esc(i.waiting_on ?? "");
+  return `<div class="wrow2"><button class="rt" data-wait="${esc(i.task_id)}"><b>${esc(i.title)}</b><small>${kind === "owner" ? "Waiting for you · " : ""}${esc(i.project ?? "No project")} · ${what} · ${waitAge(i)}</small></button><button class="info" data-wait="${esc(i.task_id)}" aria-label="Details">i</button></div>`;
+}
+const WAIT_HELP = { project: "Another project has to finish something first.", person: "Someone outside has to reply. You can tell the bot here what they said.",
+  date: "Nothing to do until that date.", none: "The bot has not said what it waits on. You can ask it here." };
+async function openWait(id) {
+  const i = WAITS[id]; if (!i) return;
+  const [ev, bots] = await Promise.all([sb.from("events").select("id,actor,kind,payload").eq("task_id", id).order("id", { ascending: false }).limit(60), sb.from("bots").select("name")]);
+  const known = new Set((bots.data ?? []).map((b) => b.name)), posts = (ev.data ?? []).filter((e) => known.has(e.actor)), post = posts[0];
+  const cr = post ? await sb.rpc("owner_comments", { p_events: posts.map((e) => e.id) }) : { data: [] };
+  const bot = post ? who(post.actor) : "";
+  const note = posts.find((e) => e.kind === "note" && /^\s*waiting on:/i.test(e.payload?.text ?? ""))?.payload.text;
+  const said = note ? `<div class="pre">${linkify(note)}</div>`
+    : `<p><b>Waiting on:</b> ${i.no_reason ? "Has not said." : esc(i.waiting_on ?? "")}</p>${i.next ? `<p><b>Next:</b> ${esc(i.next)}</p>` : ""}`;
+  const state = (c) => c.state === "replied" ? `${bot} replied` : c.state === "handed" ? `Passed to ${who(c.handed_to)}` : c.state === "seen" ? `Seen by ${bot}` : `Sent · waiting for ${bot}`;
+  const talk = (cr.data ?? []).map((c) => `<div class="wmsg${c.author === "owner" ? " you" : ""}"><small>${c.author === "owner" ? "You" : who(c.author)} · ${ago(c.at)}</small><p>${esc(c.text)}</p>${c.author === "owner" ? `<small>${state(c)}</small>` : ""}</div>`).join("");
+  INFO["w" + id] = { title: i.title, html: `<p class="mut">${esc(i.project ?? "No project")} · ${waitAge(i)}${bot ? " · " + bot : ""}</p>${said}${WAIT_HELP[i.kind] ? `<p class="mut">${WAIT_HELP[i.kind]}</p>` : ""}${talk}${post
+      ? `<form class="wform" data-wreply="${post.id}" data-wid="${esc(id)}"><textarea rows="2" maxlength="1000" placeholder="Reply, or ask ${bot} what this means" aria-label="Write to ${bot}"></textarea><div class="acts">${i.kind === "owner" ? `<button type="button" data-wdone="${esc(id)}">Done, carry on</button>` : ""}<button type="submit" class="yes">Send</button></div></form>`
+      : i.project_id ? `<div class="acts"><button class="yes" data-goto="projects/${esc(i.project_id)}">Open the project</button></div>` : ""}` };
+  openSheet("w" + id);
+}
+document.addEventListener("submit", async (ev) => {
+  const form = ev.target.closest?.("[data-wreply]"); if (!form) return; ev.preventDefault();
+  const box = form.querySelector("textarea"), text = box.value.trim(); if (!text) return;
+  box.disabled = true;
+  const r = await sb.rpc("owner_add_comment", { p_event: Number(form.dataset.wreply), p_text: text });
+  if (r.error) { box.disabled = false; return void alert("Could not send it: " + r.error.message); }
+  openWait(form.dataset.wid);
+});
 async function drawWaiting(main, B) {
-  const r = await sb.rpc("owner_waiting_on");
-  if (r.error || !r.data?.groups || !r.data.total) return;
-  const G = [["owner", "On you"], ["project", "On another project"], ["person", "On someone else"], ["date", "On a date"], ["none", "No reason given yet"]];
-  const HELP = { owner: "A bot needs something from you. Look for it under the Action needed tab and answer it there; the bot carries on once you do.",
-    project: "Another project has to finish something first. Open that project to see where it stands. You can ask your chief of staff to chase it.",
-    person: "Someone outside has to reply. You can nudge them yourself, or tell the project what they said so it can carry on.",
-    date: "Nothing to do until that date. If the date has passed, open the project and tell the bot to carry on.",
-    none: "The project has not said what it waits on. Your chief of staff has been told to ask it; opening the project shows its notes." };
-  const age = (i) => (i.days === 0 ? "since today" : i.days === 1 ? "1 day" : i.days + " days");
-  const k0 = (i) => (r.data.groups.owner ?? []).includes(i) ? "owner" : "";
-  const kindOf = (i) => { for (const [k] of G) if ((r.data.groups[k] ?? []).includes(i)) return k; return "none"; };
-  const row = (i) => {
-    // a wait on the owner opens the question itself (it is on this screen already), so it can be answered right there
-    const q = k0(i) === "owner" ? (B?.reqs ?? []).find((x) => x.source_task === i.task_id || x.id === i.task_id) : null;
-    if (q && INFO["q" + q.id]) { INFO["wq" + q.id] = INFO["q" + q.id]; return `<div class="wrow2"><button class="rt" data-info="wq${esc(q.id)}"><b>${esc(i.title)}</b><small>${esc(i.project ?? "No project")} · ${esc(i.waiting_on ?? "")}${i.next ? " Next: " + esc(i.next) : ""} · ${age(i)} · tap to answer</small></button>${infoBtn("wq" + q.id)}</div>`; }
-    const key = "w" + i.task_id, k = kindOf(i), what = i.no_reason ? "Has not said what it waits on." : esc(i.waiting_on ?? "");
-    INFO[key] = { title: i.title, html: `<p class="mut">${esc(i.project ?? "No project")} · ${age(i)}${i.sent_to_chief ? " · passed to your chief of staff" : ""}</p><p><b>Waiting on:</b> ${what}</p>${i.next ? `<p><b>Next:</b> ${esc(i.next)}</p>` : ""}<p><b>What you can do:</b> ${HELP[k]}</p>`,
-      acts: i.project_id ? `<div class="acts"><button class="yes" data-goto="projects/${esc(i.project_id)}">Open the project</button></div>` : "" };
-    return `<div class="wrow2"><button class="rt" data-info="${esc(key)}"><b>${esc(i.title)}</b><small>${esc(i.project ?? "No project")} · ${what}${i.next ? " Next: " + esc(i.next) : ""} · ${age(i)}</small></button>${infoBtn(key)}</div>`;
-  };
-  const panel = main.querySelector('[data-sec="waiting"]'), tabBtn = main.querySelector('[data-ttab="waiting"]'); if (!panel) return;
+  const d = B?.W;
+  if (!d?.groups) return;
+  const G = [["project", "On another project"], ["person", "On someone else"], ["date", "On a date"], ["none", "No reason given yet"]];
+  const total = G.reduce((n, [k]) => n + (d.groups[k] ?? []).length, 0);
+  const panel = main.querySelector('[data-sec="waiting"]'), tabBtn = main.querySelector('[data-ttab="waiting"]'); if (!panel || !total) return;
   const box = document.createElement("details"); box.className = "waiting"; box.open = true;
-  box.innerHTML = `<summary class="hd ${r.data.counts.owner ? "o" : "q"}"><span aria-hidden="true">⏳</span><span>Waiting on</span><span class="n">${r.data.total}</span></summary>${G.filter(([k]) => (r.data.groups[k] ?? []).length).map(([k, t]) => `<h3>${t} (${r.data.counts[k]})</h3>${r.data.groups[k].map(row).join("")}`).join("")}`;
+  box.innerHTML = `<summary class="hd q"><span aria-hidden="true">⏳</span><span>Waiting on others</span><span class="n">${total}</span></summary>${G.filter(([k]) => (d.groups[k] ?? []).length).map(([k, t]) => `<h3>${t} (${d.groups[k].length})</h3>${d.groups[k].map((i) => waitRow(i, k)).join("")}`).join("")}`;
   panel.prepend(box);
-  const n = (B?.rvs?.length ?? 0) + r.data.total;   // the tab counts what is in review and what waits
+  const n = (B.rvs?.length ?? 0) + total;   // the tab counts what is in review and what waits on others
   tabBtn?.querySelector(".n")?.remove();
-  tabBtn?.insertAdjacentHTML("beforeend", tabBadge(n, B?.rvs?.length || r.data.counts.owner ? "o" : ""));
+  tabBtn?.insertAdjacentHTML("beforeend", tabBadge(n, B.rvs?.length ? "o" : ""));
   tabBtn?.setAttribute("aria-label", tabName("Review and waiting", n));
 }
 async function drawQuiet(main) {
