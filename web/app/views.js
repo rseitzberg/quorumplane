@@ -851,8 +851,9 @@ export async function drawTasks(main) {
       <div class="quick"><input id="qadd" placeholder="New task" maxlength="200" aria-label="New task"><button class="lockb lk" role="switch" data-lockq aria-checked="${quickPrivate}" aria-label="Add as private: no bot can see it" title="Private: no bot can see it"><span class="lk-o">${OPEN}</span><span class="lk-c">${LOCKED}</span></button><button class="yes" data-add>Add</button></div></div>`;
   main.querySelector(".tlist")?.insertAdjacentHTML("beforeend", MANAGE);
   const rerender = () => C.draw();
-  let inflight = 0, settle = 0, lastTick = null;
-  const tickNote = (m) => { let n = document.getElementById("tkundo"); if (!m) return void n?.remove(); if (!n) { n = document.createElement("div"); n.id = "tkundo"; n.setAttribute("role", "status"); n.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:5.5rem;z-index:30;background:var(--ink,#222);color:var(--bg,#fff);padding:.55rem .9rem;border-radius:10px;max-width:90vw;font-size:.9rem;box-shadow:0 2px 10px #0004"; document.body.appendChild(n); n.onclick = (e) => { if (e.target.closest("[data-untick]")) main.onclick(e); }; }
+  let inflight = 0, settle = 0, lastTick = null, swiped = 0;
+  const tickNote = (m) => { let n = document.getElementById("tkundo"); if (!m) return void n?.remove(); if (!n) { n = document.createElement("div"); n.id = "tkundo"; n.setAttribute("role", "status"); n.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:5.5rem;z-index:30;background:var(--ink,#222);color:var(--bg,#fff);padding:.55rem .9rem;border-radius:10px;max-width:90vw;font-size:.9rem;box-shadow:0 2px 10px #0004"; document.body.appendChild(n); }
+    n.onclick = (e) => { if (e.target.closest("[data-untick]")) main.onclick(e); };   // the note outlives redraws: it undoes with the screen that last wrote it
     n.innerHTML = `${esc(m)} <button data-untick style="margin-left:.6rem;color:inherit;background:none;border:0;text-decoration:underline;font:inherit;cursor:pointer">Undo</button>`; clearTimeout(n._t); n._t = setTimeout(() => n.remove(), 8000); };
   const doMove = async (id, to) => { const r = await sb.rpc("owner_move_task", { p_id: id, p_to: to }); if (r.error) err(r.error); rerender(); };
   // Move a task to a group. Inbox and Private have no project; they differ in the private mark.
@@ -863,8 +864,46 @@ export async function drawTasks(main) {
     rerender();
   };
   const flat = () => [...main.querySelectorAll(".tk")].map((e) => e.dataset.id);
+  const indent = (row) => parseInt(row.style.marginLeft) || 0;
+  // Swipe a row right to indent it; left to outdent a sub-task, or to archive a top-level one. The buttons stay for those who cannot swipe.
+  function swipes() {
+    main.querySelectorAll(".grp > .tk:not(.done)").forEach((row) => {
+      let x0 = 0, y0 = 0, dx = 0, on = false, pid = null;
+      const reset = () => { row.style.transform = ""; delete row.dataset.swipe; delete row.dataset.label; row.classList.remove("ready"); on = false; pid = null; dx = 0; };
+      const action = () => dx > 0 ? "indent" : indent(row) > 0 ? "outdent" : "archive";
+      row.addEventListener("pointerdown", (e) => {
+        if (e.pointerType === "mouse" || e.clientX < 24 || e.target.closest(".h, .ck, .info")) return;   // the screen's left edge is the phone's back swipe
+        x0 = e.clientX; y0 = e.clientY; pid = e.pointerId; on = false; dx = 0;
+      });
+      row.addEventListener("pointermove", (e) => {
+        if (e.pointerId !== pid) return;
+        const mx = e.clientX - x0, my = e.clientY - y0;
+        if (!on) { if (Math.abs(my) > 10) return void (pid = null); if (Math.abs(mx) < 12) return; on = true; row.setPointerCapture(pid); }
+        dx = Math.max(-160, Math.min(160, mx)); const a = action();
+        row.style.transform = `translateX(${dx}px)`; row.dataset.swipe = a; row.dataset.label = { indent: "Indent", outdent: "Outdent", archive: "Archive" }[a];
+        row.classList.toggle("ready", Math.abs(dx) >= 90);
+      });
+      row.addEventListener("pointercancel", reset);
+      row.addEventListener("pointerup", async (e) => {
+        if (e.pointerId !== pid || !on) return void (pid = null);
+        const a = action(), far = Math.abs(dx) >= 90, id = row.dataset.id, t = all.find((x) => x.id === id);
+        swiped = Date.now(); reset(); if (!far || !t) return;
+        if (a === "archive") {
+          row.classList.add("tk-under");
+          const r = await sb.rpc("owner_update_task", { p_id: id, p_changes: { status: "dropped" } }); if (r.error) { row.classList.remove("tk-under"); return err(r.error); }
+          lastTick = { id, undo: () => sb.rpc("owner_update_task", { p_id: id, p_changes: { status: t.status } }) }; tickNote(`Archived: ${t.title}`);
+        } else {
+          const r = await sb.rpc(a === "indent" ? "owner_indent_task" : "owner_outdent_task", { p_id: id }); if (r.error) return err(r.error);
+          if (a === "indent" && r.data?.parent_id === t.parent_id) return;
+          lastTick = { id, undo: () => sb.rpc(a === "indent" ? "owner_outdent_task" : "owner_indent_task", { p_id: id }) }; tickNote(`${a === "indent" ? "Indented" : "Outdented"}: ${t.title}`);
+        }
+        rerender();
+      });
+    });
+  }
   main.onclick = async (e) => {
     const q = (s) => e.target.closest(s);
+    if (Date.now() - swiped < 400 && q(".tk")) return;   // the tap that ends a swipe is not a tap on the row
     if (q("[data-check]")) {
       // Tick in place: the circle fills at once, the page stays where it is, and the task slides into Completed a moment later.
       // Several ticks in a row each save on their own; the list is redrawn once, when the last one has settled.
@@ -882,7 +921,7 @@ export async function drawTasks(main) {
           if (cmp) { cmp.firstChild.textContent = `Completed · ${k} `; if (cmp.getAttribute("aria-expanded") === "true") { const d = document.createElement("div"); d.innerHTML = row.outerHTML; const r = d.firstElementChild; r.classList.add("done"); r.querySelector(".ck")?.classList.add("on"); r.querySelector(".ck")?.removeAttribute("data-busy"); r.querySelector("small")?.replaceChildren(); cmp.after(r); } }
           else { const b = document.createElement("button"); b.className = "cmp"; b.dataset.donefold = g.dataset.gkey; b.setAttribute("aria-expanded", "false"); b.innerHTML = `Completed · 1 <span class="chev">▸</span>`; g.appendChild(b); } }, 350); } }
     }
-    else if (q("[data-untick]")) { const id = lastTick?.id; lastTick = null; tickNote(""); if (!id) return; clearTimeout(settle); let r = await sb.rpc("owner_undo_complete", { p_id: id }); if (r.error) r = await sb.rpc("owner_update_task", { p_id: id, p_changes: { status: "next" } }); if (r.error) err(r.error); rerender(); }
+    else if (q("[data-untick]")) { const last = lastTick; lastTick = null; tickNote(""); if (!last) return; clearTimeout(settle); let r = await (last.undo ? last.undo() : sb.rpc("owner_undo_complete", { p_id: last.id })); if (r.error && !last.undo) r = await sb.rpc("owner_update_task", { p_id: last.id, p_changes: { status: "next" } }); if (r.error) err(r.error); rerender(); }
     else if (q("[data-detail]")) taskDetail(q("[data-detail]").dataset.detail, rerender);
     else if (q("[data-select]")) { selected = selected === q("[data-select]").dataset.select ? null : q("[data-select]").dataset.select; rerender(); }
     else if (q("[data-fold]")) { const k = q("[data-fold]").dataset.fold; collapsed.has(k) ? collapsed.delete(k) : collapsed.add(k); setPref("tcol", JSON.stringify([...collapsed])); rerender(); }
@@ -903,28 +942,24 @@ export async function drawTasks(main) {
     }
   };
   main.onkeydown = (e) => { if (e.key === "Enter" && e.target.id === "qadd") main.querySelector("[data-add]").click(); };
-  // Drag from the handle (touch, pen and mouse). The row follows the pointer; where it lands decides the move.
-  main.querySelectorAll("[data-drag]").forEach((h) => h.addEventListener("pointerdown", (ev) => {
-    ev.preventDefault(); h.setPointerCapture(ev.pointerId);
-    const row = h.closest(".tk"), id = h.dataset.drag, y0 = ev.clientY; row.classList.add("drag");
-    // Near the top or bottom edge (the bottom edge is above the add bar) the page scrolls, so a far-away group can be reached.
-    let lastY = ev.clientY; const sc0 = scrollY;
-    const tick = setInterval(() => { if (lastY > innerHeight - 150) scrollBy(0, 14); else if (lastY < 90) scrollBy(0, -14); row.style.transform = `translateY(${lastY - y0 + (scrollY - sc0)}px)`; }, 16);
-    const mv = (m) => { lastY = m.clientY; };
-    const up = (u) => {
-      clearInterval(tick);
-      h.removeEventListener("pointermove", mv); h.removeEventListener("pointerup", up); h.removeEventListener("pointercancel", up);
-      row.style.pointerEvents = "none"; const hit = document.elementFromPoint(u.clientX, u.clientY); row.style.pointerEvents = ""; row.style.transform = ""; row.classList.remove("drag");
-      const tgt = hit?.closest(".tk, .gh, .grp"); if (!tgt || tgt === row || u.type === "pointercancel") return;
-      if (tgt.classList.contains("tk")) {
-        const rc = tgt.getBoundingClientRect(), after = u.clientY > rc.top + rc.height / 2, ids = flat(), at = ids.indexOf(tgt.dataset.id);
-        const tt = all.find((x) => x.id === tgt.dataset.id), same = ids.slice(at + 1).find((x) => { const o = all.find((y) => y.id === x); return o && (o.project_id ?? null) === (tt.project_id ?? null) && (o.parent_id ?? null) === (tt.parent_id ?? null) && x !== id; });
-        const to = { project_id: tt.project_id ?? null, parent_id: tt.parent_id ?? null }; const bef = after ? same : tgt.dataset.id; if (bef) to.before = bef;
-        doMove(id, to);
-      } else { const g = tgt.closest(".grp"); dropTo(all.find((x) => x.id === id), g?.dataset.gkey ?? ""); }
-    };
-    h.addEventListener("pointermove", mv); h.addEventListener("pointerup", up); h.addEventListener("pointercancel", up);
-  }));
+  // Drag from the handle: SortableJS (vendored, as on Lists) moves the other rows apart, and where the row lands decides the move.
+  const Drag = globalThis.Sortable;
+  if (Drag) main.querySelectorAll(".grp").forEach((list) => new Drag(list, { group: "tasks", draggable: ".tk", handle: ".h", animation: 160, forceFallback: true, fallbackOnBody: true, fallbackClass: "drag",
+    ghostClass: "tk-ghost", scroll: true, forceAutoScrollFallback: true, scrollSensitivity: 170, scrollSpeed: 16, emptyInsertThreshold: 30,
+    onStart: (ev) => { for (let n = ev.item.nextElementSibling; n?.classList.contains("tk") && indent(n) > indent(ev.item); n = n.nextElementSibling) n.classList.add("tk-under"); },   // its sub-tasks travel with it
+    onEnd: (ev) => {
+      main.querySelectorAll(".tk-under").forEach((n) => n.classList.remove("tk-under"));
+      const id = ev.item.dataset.id, t = all.find((x) => x.id === id), key = ev.to.dataset.gkey;
+      if (!t || (ev.to === ev.from && ev.oldIndex === ev.newIndex)) return;
+      if (key !== ev.from.dataset.gkey) return void dropTo(t, key);
+      const own = new Set([id]); for (let grew = true; grew;) { grew = false; for (const x of all) if (own.has(x.parent_id) && !own.has(x.id)) { own.add(x.id); grew = true; } }
+      const rows = [...ev.to.querySelectorAll(":scope > .tk")].map((e) => e.dataset.id), at = rows.indexOf(id), find = (x) => all.find((y) => y.id === x);
+      const next = find(rows.slice(at + 1).find((x) => !own.has(x))), prev = find(rows.slice(0, at).reverse().find((x) => !own.has(x))), ref = next ?? prev;
+      if (!ref) return rerender();
+      const to = { project_id: ref.project_id ?? null, parent_id: ref.parent_id ?? null }; if (next) to.before = next.id;
+      doMove(id, to);
+    } }));
+  swipes();
   return true;
 }
 

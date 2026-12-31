@@ -312,6 +312,10 @@ check((await call(cos, "update_task", { task_id: ut, status: "done" })).isError,
 check((await call(one, "submit_daily_brief", { body: "x" })).text.includes("not_chief_of_staff"), "a worker cannot file the daily brief");
 check((await call(cos, "brief_facts")).text.includes("pending_proposals"), "chief of staff gets the brief facts");
 check(!(await call(cos, "submit_daily_brief", { body: "e2e brief" })).isError && sql("select body from public.daily_briefs").trim() === "e2e brief", "chief of staff files the daily brief");
+check((await call(one, "change_action", { action: "mark_brief_read" })).text.includes("not_chief_of_staff"), "a worker cannot mark the daily brief as read");
+check((await call(cos, "brief_facts")).text.includes('"read": false') || (await call(cos, "brief_facts")).text.includes('"read":false'), "brief_facts says the latest brief is unread");
+check(!(await call(cos, "mark_brief_read")).isError && sql("select read_by from public.daily_briefs").trim() === "e2e-cos", "chief of staff marks the daily brief as read");
+check(!(await call(cos, "change_action", { action: "mark_brief_read", arguments: { read: false } })).isError && sql("select count(*) from public.daily_briefs where read_at is null").trim() === "1", "and can put it back to unread through change_action, for a bot with an old tool list");
 const mk = await call(cos, "update_bot", { bot_id: twoId, role: "chief_of_staff" });
 check(mk.isError && mk.text.includes("only_owner_makes_chief_of_staff") && mk.text.includes("only the owner"), "cannot make another chief of staff, and the reason is given");
 check((await call(cos, "list_projects")).text.includes('"name"'), "list_projects returns project names");
