@@ -56,6 +56,14 @@ async function open(device, hash = "") {
   return page;
 }
 const settle = (p) => p.waitForTimeout(700);
+async function touchSwipe(page, row, dx, hold) {
+  const cdp = await page.context().newCDPSession(page);
+  await row.evaluate((e) => e.scrollIntoView({ block: "center" })); await page.waitForTimeout(200);
+  const b = await row.locator(".rt").boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2, touch = (type, px) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: px, y }] });
+  await touch("touchStart", x); for (let i = 1; i <= 10; i++) await touch("touchMove", x + dx * i / 10);
+  if (hold) await hold();
+  await touch("touchEnd"); await settle(page);
+}
 async function touchDrag(page, handle, targetSel, where = 0.5) {
   const cdp = await page.context().newCDPSession(page);
   await handle.evaluate((e) => { e.scrollIntoView({ block: "start" }); scrollBy(0, -140); }); await page.waitForTimeout(200);
@@ -233,6 +241,26 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   await touchDrag(p, h2, `.tk:has-text("Order parts ${dname}")`, 0.2);
   rows = await db("tasks", `project_id=eq.${wk.id}&level=eq.personal&order=sort_order`);
   check(pre + "touch drag above another row reorders", rows.map((r) => r.title).join() === `Write launch email ${dname},Order parts ${dname}`, rows.map((r) => r.title).join());
+  // swipes: right indents, left outdents a sub-task, left on a top-level task archives it, and Undo brings it back
+  await p.reload(); await p.waitForTimeout(900);
+  const sw = () => p.locator(".tk", { hasText: `Order parts ${dname}` });
+  await touchSwipe(p, sw(), 120, () => shot(p, `${dname}-swipe-indent`));
+  rows = await db("tasks", `title=eq.Order parts ${dname}`); check(pre + "swipe right indents", rows[0].parent_id !== null, JSON.stringify(rows[0]));
+  await touchSwipe(p, sw(), -120);
+  rows = await db("tasks", `title=eq.Order parts ${dname}`); check(pre + "swipe left on a sub-task outdents it", rows[0].parent_id === null && rows[0].status !== "dropped", JSON.stringify(rows[0]));
+  await touchSwipe(p, sw(), -40);
+  rows = await db("tasks", `title=eq.Order parts ${dname}`); check(pre + "a short swipe does nothing", rows[0].status !== "dropped" && rows[0].parent_id === null, JSON.stringify(rows[0]));
+  const was = rows[0].status;
+  await touchSwipe(p, sw(), -150, () => shot(p, `${dname}-swipe-archive`));
+  await shot(p, `${dname}-swipe-undo`);
+  rows = await db("tasks", `title=eq.Order parts ${dname}`); check(pre + "swipe left on a top-level task archives it", rows[0].status === "dropped", JSON.stringify(rows[0]));
+  await p.tap("#tkundo [data-untick]"); await settle(p);
+  rows = await db("tasks", `title=eq.Order parts ${dname}`); check(pre + "Undo brings an archived task back", rows[0].status === was && (await sw().count()) === 1, JSON.stringify(rows[0]));
+  // a picture of a row being dragged
+  if (SHOTS) { const cdp = await p.context().newCDPSession(p), g = sw().locator("[data-drag]"); await g.evaluate((e) => e.scrollIntoView({ block: "center" })); await p.waitForTimeout(300);
+    const b = await g.boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2, t = (type, py) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: py }] });
+    await t("touchStart", y); for (let i = 1; i <= 8; i++) await t("touchMove", y - 70 * i / 8); await p.waitForTimeout(400); await shot(p, `${dname}-drag`);
+    for (let i = 1; i <= 8; i++) await t("touchMove", y - 70 + 70 * i / 8); await t("touchEnd"); await settle(p); }
   // move to… without dragging
   await p.reload(); await p.waitForTimeout(900);
   await p.locator(".tk", { hasText: `Write launch email ${dname}` }).locator("[data-select]").tap(); await settle(p);
