@@ -335,6 +335,9 @@ async function ownerMember() {
   if (DEMO) return { name: "Avery Quinn" };
   try { const { data: { session } } = await sb.auth.getSession(); const m = session?.user?.user_metadata ?? {}; return { name: String(m.full_name || m.name || "").trim() || "You" }; } catch { return { name: "You" }; }
 }
+let withUsage = false;
+// A sheet opened over a list that is already on screen (the list is not drawn again).
+export const openRouteSheet = (view, r) => (view === "projects" ? openProject : openBot)(layer({ route: true }), r.id, r.tab, "sheet", withUsage);
 export async function drawBots(main, route) {
   const probe = await sb.rpc("owner_bot_profile", { p_id: "00000000-0000-0000-0000-000000000000" });
   if (probe.error && missing(probe.error)) return false;
@@ -343,7 +346,7 @@ export async function drawBots(main, route) {
   const n = {}; (held.data ?? []).forEach((t) => (n[t.claimed_by] = (n[t.claimed_by] ?? 0) + 1));
   const range = pref("urange", "24h"), sort = pref("usort", "busiest");
   let U = {}; const ur = await sb.rpc("owner_bots_usage", { p_range: range });
-  const hasUsage = !ur.error && Array.isArray(ur.data);
+  const hasUsage = !ur.error && Array.isArray(ur.data); withUsage = hasUsage;
   if (hasUsage) U = Object.fromEntries(ur.data.map((u) => [u.id, { requests: u.totals?.calls ?? 0, bytes_out: u.totals?.bytes_out, tasks_done: u.totals?.finished, warning: u.state ? { text: u.state.text, level: u.state.level } : null }]));
   let bots = br.data ?? [];
   if (hasUsage) {
