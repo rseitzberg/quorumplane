@@ -902,6 +902,7 @@ export async function taskDetail(id, after) {
 }
 
 // ---------- tasks (Reminders style) ----------
+const TK_TABS = [["all", "All tasks", "M9 6h11 M9 12h11 M9 18h11 M4 6h.01 M4 12h.01 M4 18h.01"], ["mine", "My tasks", "M12 4a4 4 0 100 8 4 4 0 000-8z M5 20a7 7 0 0114 0"]];
 let selected = null, lastGroup = "", inboxAll = false, quickPrivate = false, doneOpen = new Set(), collapsed = new Set(JSON.parse(pref("tcol", "[]")));
 // The "Done: ... Undo" note at the foot of the screen after a tick, on Tasks and on Today. An empty message takes it away.
 export function undoNote(m, onUndo) {
@@ -916,13 +917,15 @@ export async function drawTasks(main) {
   const [tr, pr, bt] = await Promise.all([
     sb.from("tasks").select("id,title,status,due,priority,project_id,private,completed_at,needs_human,kind,asked_by,source_task,parent_id,sort_order,assigned_to,created_at" + (withSnz ? ",snoozed_until" : "")).or("level.eq.personal,owner.eq.robert").neq("status", "dropped").limit(600),   // a task with the owner's name on it is the owner's, whatever bot or note put it there
     sb.from("projects").select("id,name,private").order("name"),
-    sb.from("tasks").select("project_id").eq("level", "project").or("owner.is.null,owner.neq.robert").not("status", "in", "(done,dropped,someday)").limit(1000)]);
+    sb.from("tasks").select("id,title,status,priority,project_id,private,owner,claimed_by,assigned_to,created_at").eq("level", "project").or("owner.is.null,owner.neq.robert").not("status", "in", "(done,dropped,someday)").limit(1000)]);
   const sgIds = new Set((await suggestedClosings()).map((x) => x.id));   // tasks a bot suggested closing
-  const botOpen = {}; for (const t of (bt?.data ?? [])) botOpen[t.project_id] = (botOpen[t.project_id] ?? 0) + 1;
+  const botOpen = {}; for (const t of (bt?.data ?? [])) (botOpen[t.project_id] ??= []).push(t);   // the bots' tasks, listed under yours without a tick circle
   if (tr.error) return missing(tr.error) ? false : (main.innerHTML = `<p class="mut"><b>Could not load your tasks.</b> ${esc(String(tr.error.message ?? "").slice(0, 140))}. Reload the page; if it keeps happening, sign out and sign in again. (Signed in with the wrong login? Use the owner login.)</p>`, true);
   if (pr.error) return false;
   const projs = pr.data ?? [], all = tr.data ?? [];
-  const monthAgo = Date.now() - 30 * 864e5, vis = all.filter((t) => t.status !== "done"), doneIn = (g) => all.filter((t) => t.status === "done" && inG(t, g) && !t.parent_id && t.completed_at && new Date(t.completed_at) > monthAgo).sort((x, y) => String(y.completed_at).localeCompare(String(x.completed_at)));
+  // "Mine" is what is yours to finish: not a bot's task, and not one you gave to a bot.
+  const mine = pref("tkview", "all") === "mine";
+  const monthAgo = Date.now() - 30 * 864e5, vis = all.filter((t) => t.status !== "done" && !(mine && t.assigned_to)), doneIn = (g) => all.filter((t) => t.status === "done" && inG(t, g) && !t.parent_id && t.completed_at && new Date(t.completed_at) > monthAgo).sort((x, y) => String(y.completed_at).localeCompare(String(x.completed_at)));
   const ord = (a, b) => (a.sort_order ?? 9e18) - (b.sort_order ?? 9e18) || String(a.created_at).localeCompare(String(b.created_at));
   const byId = new Map(vis.map((t) => [t.id, t])), kids = new Map();
   for (const t of vis) if (t.parent_id && byId.has(t.parent_id)) (kids.get(t.parent_id) ?? kids.set(t.parent_id, []).get(t.parent_id)).push(t);
@@ -937,13 +940,17 @@ export async function drawTasks(main) {
   const doneBlock = (g) => { const d = doneIn(g); if (!d.length) return ""; const o = doneOpen.has(gk(g));
     return `<button class="cmp" data-donefold="${gk(g)}" aria-expanded="${o}">Completed · ${d.length} <span class="chev">${o ? "▾" : "▸"}</span></button>${o ? d.map((t) => row(t, 0)).join("") : ""}`; };
   const meta = (t) => t.status === "done" ? "" : [fmtDue(t.due), snoozeOn(t) ? `Snoozed until ${esc(snoozeWhen(t.snoozed_until))}` : "", t.assigned_to ? "bot: " + who(t.assigned_to) : "", t.needs_human ? "asked by a bot" : "", t.kind === "owner_todo" && t.asked_by ? "from " + who(t.asked_by) : ""].filter(Boolean).join(" · ") + (sgIds.has(t.id) ? ' <span class="tag sg-tag">Suggested to close</span>' : "");
-  const row = (t, lvl) => `<div class="tk ${t.status === "done" ? "done" : ""} ${selected === t.id ? "sel" : ""}" data-id="${t.id}" data-pid="${t.project_id ?? ""}" style="margin-left:${lvl * 26}px">
-    <button class="ck ${t.status === "done" ? "on" : ""}" data-check="${t.id}" aria-label="${t.status === "done" ? "Done, tap to reopen" : "Mark done"}"></button>
+  const row = (t, lvl) => `<div class="tk ${t.status === "done" ? "done" : t.assigned_to ? "other" : ""} ${selected === t.id ? "sel" : ""}" data-id="${t.id}" data-pid="${t.project_id ?? ""}" style="margin-left:${lvl * 26}px">
+    ${t.assigned_to && t.status !== "done" ? '<span class="nock" aria-hidden="true"></span>' : `<button class="ck ${t.status === "done" ? "on" : ""}" data-check="${t.id}" aria-label="${t.status === "done" ? "Done, tap to reopen" : "Mark done"}"></button>`}
     <button class="rt" data-select="${t.id}"><b>${esc(t.title)}</b>${t.private ? lock : ""}<small>${meta(t)}</small></button>
     <button class="info" data-detail="${t.id}" aria-label="Details">i</button><span class="h" data-drag="${t.id}" role="button" aria-label="Drag to reorder" title="Drag to reorder">⋮⋮</span></div>${(kids.get(t.id) ?? []).sort(ord).map((k) => row(k, lvl + 1)).join("")}`;
+  // The bots' own tasks: listed with their project, with no tick circle (they are not yours to finish), only the details button.
+  const STEP = ["doing", "review", "blocked", "next", "waiting", "inbox"];
+  const botRows = (g) => (g.key || mine ? [] : botOpen[g.id] ?? []).slice().sort((a, b) => STEP.indexOf(a.status) - STEP.indexOf(b.status) || (b.priority ?? 0) - (a.priority ?? 0) || String(a.created_at).localeCompare(String(b.created_at)))
+    .map((t) => `<div class="bt"><span class="nock" aria-hidden="true"></span><button class="rt" data-detail="${t.id}"><b>${esc(t.title)}</b>${t.private ? lock : ""}<small>${[STATUS[t.status] ?? t.status, t.claimed_by || t.assigned_to || t.owner ? "bot: " + who(t.claimed_by || t.assigned_to || t.owner) : ""].filter(Boolean).map((x, i) => (i ? x : esc(x))).join(" · ")}</small></button><button class="info" data-detail="${t.id}" aria-label="Details">i</button><span class="noh" aria-hidden="true"></span></div>`).join("");
   const sel = all.find((t) => t.id === selected);
-  main.innerHTML = `<div class="tlist">${all.length ? "" : '<p class="mut" style="margin:.4rem .2rem .8rem">No tasks yet. Type your first one in the box at the bottom and tap Add.</p>'}${groups.map((g) => { const ts0 = tops(g), ts = g.key === "inbox" ? ts0.slice().sort((x, y) => String(y.created_at).localeCompare(String(x.created_at))).slice(0, inboxAll ? 9999 : 10) : ts0, c = cnt(g), col = collapsed.has(gk(g));
-      return `<div class="grp" data-gid="${g.id ?? ""}" data-gkey="${gk(g)}"><button class="gh" data-fold="${gk(g)}" aria-expanded="${!col}"><span class="chev">${col ? "▸" : "▾"}</span><b>${esc(g.name)}</b>${g.private ? lock : ""}<span class="n">${c || (!g.key && botOpen[g.id] ? `<span class="mut">${botOpen[g.id]} bot task${botOpen[g.id] > 1 ? "s" : ""}</span>` : "")}</span></button>${col ? "" : (g.key === "inbox" ? '<p class="mut gnote">New tasks land here. Your chief of staff can see them and sorts them into projects, and asks you when unsure.</p>' : g.key === "private" ? '<p class="mut gnote">No bot can see these.</p>' : "") + ts.map((t) => row(t, 0)).join("") + (g.key === "inbox" && ts0.length > ts.length ? `<button class="more" data-inboxmore>Show ${ts0.length - ts.length} more</button>` : "") + doneBlock(g) || (botOpen[g.id] ? `<p class="mut empty">Nothing of yours here. ${botOpen[g.id]} bot task${botOpen[g.id] > 1 ? "s are" : " is"} open in this project: <button class="lnk" data-goto="projects/${g.id}/board">see the board</button>.</p>` : '<p class="mut empty">Nothing here. Add a task below, or drag one in.</p>')}</div>`; }).join("")}</div>
+  main.innerHTML = `<div class="ttabs" role="tablist" aria-label="Tasks">${TK_TABS.map(([k, label, d]) => `<button role="tab" data-tkview="${k}" aria-selected="${mine === (k === "mine")}" aria-label="${label}" title="${label}"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg><span class="lbl">${label}</span></button>`).join("")}</div><div class="tlist">${all.length ? "" : '<p class="mut" style="margin:.4rem .2rem .8rem">No tasks yet. Type your first one in the box at the bottom and tap Add.</p>'}${groups.filter((g) => !mine || g.key === "inbox" || cnt(g) || doneIn(g).length).map((g) => { const ts0 = tops(g), ts = g.key === "inbox" ? ts0.slice().sort((x, y) => String(y.created_at).localeCompare(String(x.created_at))).slice(0, inboxAll ? 9999 : 10) : ts0, c = cnt(g), col = collapsed.has(gk(g));
+      return `<div class="grp" data-gid="${g.id ?? ""}" data-gkey="${gk(g)}"><button class="gh" data-fold="${gk(g)}" aria-expanded="${!col}"><span class="chev">${col ? "▸" : "▾"}</span><b>${esc(g.name)}</b>${g.private ? lock : ""}<span class="n">${c || (!g.key && !mine && botOpen[g.id] ? `<span class="mut">${botOpen[g.id].length} bot task${botOpen[g.id].length > 1 ? "s" : ""}</span>` : "")}</span></button>${col ? "" : (g.key === "inbox" ? '<p class="mut gnote">New tasks land here. Your chief of staff can see them and sorts them into projects, and asks you when unsure.</p>' : g.key === "private" ? '<p class="mut gnote">No bot can see these.</p>' : "") + ts.map((t) => row(t, 0)).join("") + (g.key === "inbox" && ts0.length > ts.length ? `<button class="more" data-inboxmore>Show ${ts0.length - ts.length} more</button>` : "") + botRows(g) + doneBlock(g) || '<p class="mut empty">Nothing here. Add a task below, or drag one in.</p>'}</div>`; }).join("")}</div>
     <div class="dock">${sel ? `<div class="tools"><button data-ind="in">⇥ Indent</button><button data-ind="out">⇤ Outdent</button><button data-moveto>Move to…</button><button data-up>Move up</button><button data-down>Move down</button><button data-priv>${sel.private ? "Make visible" : `${"🔒"} Make private`}</button></div>` : ""}
       <div class="quick"><input id="qadd" placeholder="New task" maxlength="200" aria-label="New task"><button class="lockb lk" role="switch" data-lockq aria-checked="${quickPrivate}" aria-label="Add as private: no bot can see it" title="Private: no bot can see it"><span class="lk-o">${OPEN}</span><span class="lk-c">${LOCKED}</span></button><button class="yes" data-add>Add</button></div></div>`;
   main.querySelector(".tlist")?.insertAdjacentHTML("beforeend", MANAGE);
@@ -962,7 +969,7 @@ export async function drawTasks(main) {
   const indent = (row) => parseInt(row.style.marginLeft) || 0;
   // Swipe a row right to indent it; left to outdent a sub-task, or to archive a top-level one. The buttons stay for those who cannot swipe.
   function swipes() {
-    main.querySelectorAll(".grp > .tk:not(.done)").forEach((row) => {
+    main.querySelectorAll(".grp > .tk:not(.done):not(.other)").forEach((row) => {   // greyed rows are a bot's to do: no swipe
       let x0 = 0, y0 = 0, dx = 0, on = false, pid = null;
       const reset = () => { row.style.transform = ""; delete row.dataset.swipe; delete row.dataset.label; row.classList.remove("ready"); on = false; pid = null; dx = 0; };
       const action = () => dx > 0 ? "indent" : indent(row) > 0 ? "outdent" : "archive";
@@ -1017,6 +1024,7 @@ export async function drawTasks(main) {
           else { const b = document.createElement("button"); b.className = "cmp"; b.dataset.donefold = g.dataset.gkey; b.setAttribute("aria-expanded", "false"); b.innerHTML = `Completed · 1 <span class="chev">▸</span>`; g.appendChild(b); } }, 350); } }
     }
     else if (q("[data-untick]")) { const last = lastTick; lastTick = null; tickNote(""); if (!last) return; clearTimeout(settle); let r = await (last.undo ? last.undo() : sb.rpc("owner_undo_complete", { p_id: last.id })); if (r.error && !last.undo) r = await sb.rpc("owner_update_task", { p_id: last.id, p_changes: { status: "next" } }); if (r.error) err(r.error); rerender(); }
+    else if (q("[data-tkview]")) { setPref("tkview", q("[data-tkview]").dataset.tkview); selected = null; rerender(); }
     else if (q("[data-detail]")) taskDetail(q("[data-detail]").dataset.detail, rerender);
     else if (q("[data-select]")) { selected = selected === q("[data-select]").dataset.select ? null : q("[data-select]").dataset.select; rerender(); }
     else if (q("[data-fold]")) { const k = q("[data-fold]").dataset.fold; collapsed.has(k) ? collapsed.delete(k) : collapsed.add(k); setPref("tcol", JSON.stringify([...collapsed])); rerender(); }
@@ -1040,7 +1048,7 @@ export async function drawTasks(main) {
   // Drag from the handle: SortableJS (vendored, as on Lists) moves the other rows apart, and where the row lands decides the move.
   const Drag = globalThis.Sortable;
   if (Drag) main.querySelectorAll(".grp").forEach((list) => new Drag(list, { group: "tasks", draggable: ".tk", handle: ".h", animation: 160, forceFallback: true, fallbackOnBody: true, fallbackClass: "drag",
-    ghostClass: "tk-ghost", scroll: true, forceAutoScrollFallback: true, scrollSensitivity: 170, scrollSpeed: 16, emptyInsertThreshold: 30,
+    ghostClass: "tk-ghost", scroll: true, forceAutoScrollFallback: true, scrollSensitivity: 120, scrollSpeed: 16, emptyInsertThreshold: 30,
     onStart: (ev) => { for (let n = ev.item.nextElementSibling; n?.classList.contains("tk") && indent(n) > indent(ev.item); n = n.nextElementSibling) n.classList.add("tk-under"); },   // its sub-tasks travel with it
     onEnd: (ev) => {
       main.querySelectorAll(".tk-under").forEach((n) => n.classList.remove("tk-under"));
