@@ -189,6 +189,7 @@ function swapIn(oldMain, freshMain, oldSheets) {
   oldMain.remove(); freshMain.removeAttribute("style");
   freshMain.querySelectorAll("details").forEach((d) => { const was = openOnes.find(([t]) => t === d.querySelector("summary")?.textContent); if (was) d.open = was[1]; });
   freshMain.querySelectorAll("[data-qfold]").forEach((b) => { if (folds.includes(b.textContent.replace("▸", "▾"))) b.click(); });
+  const onTab = oldMain.querySelector("[data-ttab][aria-selected=true]")?.dataset.ttab; if (onTab) freshMain.querySelector(`[data-ttab="${onTab}"][aria-selected=false]`)?.click();   // a Today tab tapped during the rebuild stays
   oldSheets.forEach((e) => e.remove()); document.body.classList.remove("swapping");
   if (!route) document.querySelectorAll(".sheet[data-route]").forEach((sh) => { const d = sh.previousElementSibling; if (d?.classList.contains("dim")) d.remove(); sh.remove(); });   // closed while the page was being rebuilt
   [...document.querySelectorAll(".sheet[data-route]")].forEach((e, i) => { if (!inSheet[i]) return; e.style.animation = "none"; e.scrollTop = inSheet[i][0]; const kb = e.querySelector(".kb"); if (kb) kb.scrollLeft = inSheet[i][1]; });

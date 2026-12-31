@@ -128,6 +128,9 @@ if (!OLD_DB) for (const [dname, device] of [["phone", devices["iPhone 13"]], ["i
     await p.goto(BASE + "#" + pg); await p.waitForTimeout(1500);
     const info = p.locator("main :is([data-info], [data-detail])").first();
     if (await info.count() && await info.isVisible()) { await step(`${pg}, open details`, () => info.tap()); if (await p.locator(".sheet").count()) await step(`${pg}, close details`, closeSheets); }
+    if (pg === "today") { for (const tab of ["brief", "action", "waiting", "tasks"]) await step(`today, the ${tab} tab`, () => p.locator(`main [data-ttab="${tab}"]`).tap());
+      await step("today, a tab stays through a refresh", () => p.evaluate(() => dispatchEvent(new PopStateEvent("popstate"))));
+      check(`${dname}: the chosen Today tab is kept`, (await p.locator('main [data-ttab="tasks"]').getAttribute("aria-selected")) === "true"); }
     await step(`${pg}, the screen refreshes itself`, () => p.evaluate(() => dispatchEvent(new PopStateEvent("popstate"))));
   }
   for (const [list, toggle] of [["projects", "[data-pv]"], ["bots", "[data-urange]"]]) {
