@@ -179,7 +179,7 @@ async function draw() {
   if (my !== drawSeq) return;
   if (!DEMO && (await isOwner())) refreshBadge();
   if (sub[view] === "manage" && ["bots", "tasks"].includes(view)) $("main").insertAdjacentHTML("afterbegin", V.subSwitch(view, "manage"));
-  if (DEMO && view !== "settings") $("main").querySelectorAll("button:not([data-actmore],[data-how],[data-full],[data-openev],[data-back],[data-tab],[data-bot],[data-task],.rowb,.kcard,[data-info],[data-go],[data-ttab],[data-open],[data-sub],[data-wake],[data-pv],[data-urange],[data-usort],[data-fold],[data-qfold],[data-donefold],[data-inboxmore],[data-select],[data-detail],[data-goto],[data-connect],.gh,.rt,.pcard,.prow,[data-lgo],[data-lhidden],[data-lt],[data-lon],[data-lq],[data-lcopy]),input,select,textarea").forEach((el) => { el.disabled = true; });
+  if (DEMO && view !== "settings") $("main").querySelectorAll("button:not([data-actmore],[data-how],[data-full],[data-openev],[data-back],[data-tab],[data-bot],[data-task],.rowb,.kcard,[data-info],[data-go],[data-ttab],[data-open],[data-grip],[data-sub],[data-wake],[data-pv],[data-urange],[data-usort],[data-fold],[data-qfold],[data-donefold],[data-inboxmore],[data-select],[data-detail],[data-goto],[data-connect],.gh,.rt,.pcard,.prow,[data-lgo],[data-lhidden],[data-lt],[data-lon],[data-lq],[data-lcopy]),input,select:not([data-psort]),textarea").forEach((el) => { el.disabled = true; });
 }
 // Put the finished page where the old one was, keeping what the person had open, typed or scrolled meanwhile.
 function swapIn(oldMain, freshMain, oldSheets) {

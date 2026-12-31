@@ -1,4 +1,4 @@
-import { pickFor, isAvatar, shapeOf, projectColors, projectIcons } from "./avatars.js";
+import { pickFor, shapeOf, projectLooks } from "./avatars.js";
 import { characterHtml, autoCharacters, isCharacter, festiveFor, chooseMood, MOODS as MOOD_LIST } from "./characters.js";
 import { sceneHtml } from "./scenes.js";
 // The Activity screen as a feed: one card per thing that happened, with a picture, a short line, a tag, and a place to comment.
@@ -147,9 +147,7 @@ export async function drawFeed(main, x) {
   if (how === "talk" && (demo)) how = "new";
   const byJoin = (xs) => xs.slice().sort((a, b) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")) || a.name.localeCompare(b.name));
   const CAUTO = autoCharacters(byJoin(bots ?? []).map((b) => b.name));
-  const pOrder = byJoin((projs ?? []).map((p) => ({ ...p, name: p.id }))).map((p) => p.id);   // join order, then id: never the name
-  const PAUTO = projectIcons(pOrder), PCOL = projectColors(pOrder);
-  const PA = Object.fromEntries((projs ?? []).map((p) => [p.id, p.avatar])), PC = Object.fromEntries((projs ?? []).map((p) => [p.id, p.color]));
+  const LOOKS = projectLooks(projs ?? []);
   // a bot's picture is a character with a face: its own (approved) choice, else one picked from its name; the mood comes from what happened and the
   // festive extra from today's date (the owner can switch them off in Settings). The owner's comments keep a plain "You" disc.
   const off = new Set(String(pref("holidays_off", "")).split(",").filter(Boolean)), holidays = pref("holidays", "on") !== "off", today = new Date();
@@ -159,7 +157,7 @@ export async function drawFeed(main, x) {
     return characterHtml(key, { mood, fest: holidays ? festiveFor(today, joined, off) : null }, s);
   };
   // the project a post belongs to (its task's project, else the bot's only project), with the colour and icon the scenes use
-  const projOf = (e) => { const id = TASKS[e.task_id]?.project_id ?? (BOT[e.actor]?.lane_projects?.length === 1 ? BOT[e.actor].lane_projects[0] : null), name = id ? PN[id] : null; return name ? { name, color: /^#[0-9a-f]{6}$/.test(PC[id] ?? "") ? PC[id] : PCOL[id] ?? color(id), icon: isAvatar(PA[id]) ? PA[id] : PAUTO[id] ?? pickFor(id) } : null; };
+  const projOf = (e) => { const id = TASKS[e.task_id]?.project_id ?? (BOT[e.actor]?.lane_projects?.length === 1 ? BOT[e.actor].lane_projects[0] : null), name = id ? PN[id] : null; return name ? { name, color: LOOKS[id]?.color ?? color(id), icon: LOOKS[id]?.icon ?? pickFor(id) } : null; };
   const SCENE_OF = { needs_human: "question", proposal: "proposal", rule_proposed: "proposal", memory_proposed: "proposal", join_requested: "proposal", sprint_proposed: "proposal" };
   // The face follows what the bot said it feels, but the app's own signs win where it matters: a problem always looks worried or frustrated, and a post
   // that needs the owner is never cheerful.

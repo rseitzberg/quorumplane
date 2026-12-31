@@ -50,6 +50,14 @@ export function autoMap(names) {
 export const projectColors = (ids) => Object.fromEntries(ids.map((id, i) => [id, COLORS[i % COLORS.length]]));
 export const projectIcons = (ids) => autoMap(ids.map(String));
 export const PROJECT_COLORS = COLORS;
+// Each project's look, from its rows: the owner's colour and icon when chosen, otherwise the automatic ones (join order and id, never the name).
+export function projectLooks(rows) {
+  const ids = rows.slice().sort((a, b) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")) || String(a.id).localeCompare(String(b.id))).map((p) => p.id);
+  const col = projectColors(ids), ico = projectIcons(ids);
+  return Object.fromEntries(rows.map((p) => [p.id, { color: /^#[0-9a-f]{6}$/.test(p.color ?? "") ? p.color : col[p.id], icon: isAvatar(p.avatar) ? p.avatar : ico[p.id] }]));
+}
+// a project's icon on its colour, as markup
+export const projectFace = (look, cls = "") => look ? `<span class="av ${cls}" style="background:${look.color}" aria-hidden="true"><svg viewBox="0 0 24 24" width="62%" height="62%" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${shapeOf(look.icon)}</svg></span>` : "";
 // the colour row on a project's settings; `cur` is the current choice (a hex value or empty for automatic)
 export const colorPicker = (cur) => `<div class="avpick" role="radiogroup" aria-label="Colour">${COLORS.map((c) => `<button type="button" role="radio" class="avo${c === cur ? " on" : ""}" data-pcolor="${c}" aria-checked="${c === cur}" aria-label="${c}"><span class="av" style="background:${c}"></span></button>`).join("")}<button type="button" role="radio" class="avo auto${COLORS.includes(cur) ? "" : " on"}" data-pcolor="" aria-checked="${!COLORS.includes(cur)}">Automatic</button></div>`;
 export const shapeOf = (k) => P[isAvatar(k) ? k : "compass"];

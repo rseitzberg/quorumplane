@@ -363,6 +363,24 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   check(pre + "direct link to the sheet works", (await p.locator(".pcard, .prow").count()) > 0);
   await p.tap(".sheet [data-close]"); await settle(p);
   check(pre + "closing the sheet returns to the list", (await p.locator(".sheet").count()) === 0 && p.url().endsWith("#projects"));
+  // the three sort orders: recent activity (the default), A to Z, and the owner's own order by dragging
+  const shown = () => p.locator("#main .pgrid .pcard .nm b, #main .plist .prow > b").allInnerTexts();
+  const names = async (order) => (await db("projects", `select=name&order=${order}`)).map((x) => x.name);
+  check(pre + "Projects start sorted by recent activity, with an icon on each", (await p.locator("#main [data-psort]").inputValue()) === "recent" && (await p.locator("#main .av.pi").count()) === (await shown()).length);
+  await p.selectOption("#main [data-psort]", "az"); await settle(p);
+  const az = await shown(); check(pre + "A to Z sorts by name", az.join("|") === az.slice().sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" })).join("|"), az.join("|"));
+  await p.selectOption("#main [data-psort]", "mine"); await settle(p);
+  const orderWas = await shown(); check(pre + "My order shows a handle beside each project", (await p.locator("#main [data-grip]").count()) === orderWas.length && orderWas.length > 1);
+  await touchDrag(p, p.locator("#main .pjw [data-grip]").first(), "#main .pjw:nth-child(2)", 0.8);
+  const orderNow = await shown(), saved = await names("owner_order.asc.nullslast");
+  check(pre + "touch drag reorders projects and saves the order", orderNow[0] === orderWas[1] && orderNow[1] === orderWas[0] && saved.slice(0, orderNow.length).join("|") === orderNow.join("|"), JSON.stringify({ orderWas, orderNow, saved }));
+  await p.locator("#main .pjw [data-grip]").nth(1).press("ArrowUp"); await settle(p);
+  check(pre + "the arrow keys move a project too", (await shown())[0] === orderWas[0] && (await names("owner_order.asc.nullslast"))[0] === orderWas[0]);
+  await p.reload(); await p.waitForSelector("#main .pcard, #main .prow"); await settle(p);
+  check(pre + "my order is still there after a reload", (await shown()).join("|") === orderWas.join("|"), (await shown()).join("|"));
+  if (await p.locator("#psearch").count()) { await p.fill("#psearch", "a"); check(pre + "no handles while searching", (await p.locator("#main [data-grip]").count()) === 0); await p.fill("#psearch", ""); }
+  await shot(p, `${dname}-projects-my-order`);
+  await p.selectOption("#main [data-psort]", "recent"); await settle(p);
   // private project from settings and back
   await p.goto(BASE + `#projects/${hl.id}/settings`); await p.reload(); await p.waitForSelector("#pp [data-set=private]");
   await p.tap("#pp [data-set=private]"); await settle(p);

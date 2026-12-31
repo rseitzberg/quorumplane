@@ -4,7 +4,7 @@
 // classic screen instead, so this file can ship before the database release.
 let C, sb, esc, who, ago, DEMO, noteHtml;
 import { renderMarkdown } from "./markdown.js";
-import { avatarPicker, colorPicker } from "./avatars.js";
+import { avatarPicker, colorPicker, projectLooks, projectFace } from "./avatars.js";
 import { characterPicker, characterHtml, autoCharacters, isCharacter, festiveFor, MOODS } from "./characters.js";
 import { poll } from "./live.js";
 import { drawSchedule } from "./schedules.js";
@@ -141,24 +141,69 @@ export async function drawInbox(main) {
 }
 
 // ---------- projects ----------
+// Each project's icon, colour and place in the owner's own order. A database from before a column answers with an error, so it asks for less.
+async function projectRows() {
+  for (const cols of ["id,avatar,color,created_at,owner_order", "id,avatar,color,created_at", "id,created_at"]) {
+    const r = await sb.from("projects").select(cols);
+    if (!r.error) return r.data ?? [];
+  }
+  return [];
+}
+// "My order" is kept in the database, so it follows the owner to every device; before that release (and in the demo) it is kept in this browser.
+// A project that has no place yet (a new one) goes after the ones that have.
+function inMyOrder(list, rows) {
+  let at = Object.fromEntries(rows.filter((p) => p.owner_order != null).map((p) => [p.id, p.owner_order]));
+  if (!Object.keys(at).length) { let ids = []; try { ids = JSON.parse(pref("porder", "[]")); } catch { /* unreadable: no order yet */ } at = Object.fromEntries((Array.isArray(ids) ? ids : []).map((id, i) => [id, i])); }
+  if (!list.some((p) => p.id in at)) return list;
+  return list.slice().sort((a, b) => (at[a.id] ?? 1e9) - (at[b.id] ?? 1e9) || String(a.created_at).localeCompare(String(b.created_at)));
+}
+async function saveOrder(ids) {
+  setPref("porder", JSON.stringify(ids));
+  if (DEMO) return;
+  const r = await sb.rpc("owner_set_project_order", { p_ids: ids });
+  if (r.error && !missing(r.error)) err(r.error);
+}
 let psearch = "";
 export async function drawProjects(main, route) {
   const r = await sb.rpc("owner_projects_list", { p_limit: 300 });
   if (r.error) return missing(r.error) ? false : (main.innerHTML = `<p class="mut"><b>Could not load projects.</b> ${esc(String(r.error.message ?? "").slice(0, 140))}. Reload the page; if it keeps happening, sign out and sign in again. (Signed in with the wrong login? Use the owner login.)</p>`, true);
-  const all = r.data ?? [], mode = pref("pv", all.length > 8 ? "list" : "cards"), pq = (psearch ?? "").trim().toLowerCase(), list = pq ? all.filter((p) => p.name.toLowerCase().includes(pq)) : all;
-  const chips = (p) => [p.open_tasks ? `<span class="chip">${p.open_tasks} ${p.open_tasks === 1 ? "task" : "tasks"} open</span>` : "", p.in_review ? `<span class="chip a">${p.in_review} in review</span>` : "",
-    p.blocked ? `<span class="chip r">${p.blocked} blocked</span>` : "", p.done_this_week ? `<span class="chip">${p.done_this_week} done this week</span>` : ""].join("");
+  const rows = await projectRows(), looks = projectLooks(rows);
+  const sort = pref("psort", "recent"), mode = pref("pv", "cards");
+  let all = (r.data ?? []).slice().sort((a, b) => String(b.last_touched ?? "").localeCompare(String(a.last_touched ?? "")));
+  if (sort === "az") all.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+  else if (sort === "mine") all = inMyOrder(all, rows);
+  const match = () => { const q = (psearch ?? "").trim().toLowerCase(); return q ? all.filter((p) => p.name.toLowerCase().includes(q)) : all; };
+  const top = Math.max(1, ...all.map((p) => p.done_this_week ?? 0));
   const bots = (p) => p.bots.length ? p.bots.map((b) => esc(b.display_name || b.name)).join(", ") : "Just you";
+  const live = (p) => p.state === "parked" || p.state === "closed" ? "grey" : p.last_touched && Date.now() - new Date(p.last_touched) < 3600e3 ? "green" : "grey";
   const item = (p) => mode === "cards"
-    ? `<button class="pcard pj" data-open="${p.id}"><span class="t1"><b>${esc(p.name)}</b>${p.private ? lock : ""}<span class="pill">${esc(levelName(p.state))}</span></span><span class="s">${esc(p.area ?? "")}${p.area ? " · " : ""}${bots(p)}</span><span class="chips">${chips(p) || '<span class="s">Nothing open</span>'}</span></button>`
-    : `<button class="prow" data-open="${p.id}"><b>${esc(p.name)}</b>${p.private ? lock : ""}<span class="s">${p.open_tasks} ${p.open_tasks === 1 ? "task" : "tasks"} open</span>${p.blocked ? `<span class="chip r">${p.blocked} blocked</span>` : ""}<span class="go2">›</span></button>`;
+    ? `<button class="pcard pj" data-open="${p.id}"><span class="t1"><span class="dot ${live(p)}"></span>${projectFace(looks[p.id], "pi")}<span class="nm"><b>${esc(p.name)}</b>${p.private ? lock : ""}</span><span class="pill">${esc(levelName(p.state))}</span></span>
+      <span class="s">${esc(p.area ?? "")}${p.area ? " · " : ""}${bots(p)} · active ${ago(p.last_touched)}</span>
+      <span class="ubar" title="Done this week, compared with your busiest project"><i style="width:${Math.round((p.done_this_week ?? 0) / top * 100)}%"></i></span>
+      <span class="s"><b>${p.done_this_week ?? 0}</b> done this week · ${p.open_tasks} open${p.in_review ? ` · ${p.in_review} in review` : ""}</span>
+      ${p.blocked ? `<span class="warn2">⚠ ${p.blocked} blocked</span>` : ""}</button>`
+    : `<button class="prow" data-open="${p.id}">${projectFace(looks[p.id], "pi")}<b>${esc(p.name)}</b>${p.private ? lock : ""}<span class="s">${p.open_tasks} ${p.open_tasks === 1 ? "task" : "tasks"} open</span>${p.blocked ? `<span class="chip r">${p.blocked} blocked</span>` : ""}<span class="go2">›</span></button>`;
+  const none = '<p class="mut">No projects yet. Tap + Add project.</p>';
+  // In "My order" each project has a handle to drag it by (arrow keys work on it too). Not while searching: a part of the list has no order of its own.
+  const items = (list) => { const own = sort === "mine" && !(psearch ?? "").trim(); return list.map((p) => own ? `<div class="pjw" data-pid="${p.id}"><button class="l-grip" data-grip aria-label="Move ${esc(p.name)}: drag, or use the up and down arrow keys">⋮⋮</button>${item(p)}</div>` : item(p)).join(""); };
   const full = route?.id && (route.full || (route.tab && route.tab !== "overview"));   // the sheet is a preview of the overview; any other tab is the full profile
-  main.innerHTML = full ? "" : `<div class="bar2">${seg("pv", [["cards", "Cards"], ["list", "List"]], mode)}<span class="sp"></span><button class="yes" data-addproject>+ Add project</button><button data-connect>Connect</button></div>
+  main.innerHTML = full ? "" : `<div class="bar2">${seg("pv", [["cards", "Cards"], ["list", "List"]], mode)}<select class="cs" data-psort aria-label="Sort">${[["recent", "Recent activity"], ["az", "A to Z"], ["mine", "My order"]].map(([v, l]) => `<option value="${v}" ${sort === v ? "selected" : ""}>${l}</option>`).join("")}</select><span class="sp"></span><button class="yes" data-addproject>+ Add project</button><button data-connect>Connect</button></div>
     ${all.length > 8 ? `<p><input id="psearch" type="search" placeholder="Find a project" aria-label="Find a project" value="${esc(psearch ?? "")}" autocomplete="off" style="width:100%"></p>` : ""}
-    <div class="${mode === "cards" ? "pgrid" : "plist"}">${list.map(item).join("") || '<p class="mut">No projects yet. Tap + Add project.</p>'}</div>`;
+    ${sort === "mine" ? '<p class="mut">Drag the dots to put projects in your order.</p>' : ""}
+    <div class="${mode === "cards" ? "pgrid" : "plist"}">${items(match()) || none}</div>`;
   main.querySelector("[data-addproject]")?.addEventListener("click", addProject);
-  const ps = main.querySelector("#psearch");
-  if (ps) ps.oninput = () => { psearch = ps.value; const q = psearch.trim().toLowerCase(), rows = q ? all.filter((p) => p.name.toLowerCase().includes(q)) : all; main.querySelector(".pgrid, .plist").innerHTML = rows.map(item).join("") || '<p class="mut">No project matches.</p>'; };
+  main.querySelector("[data-psort]")?.addEventListener("change", (e) => { setPref("psort", e.target.value); C.draw(); });
+  const box = main.querySelector(".pgrid, .plist"), ps = main.querySelector("#psearch");
+  if (ps) ps.oninput = () => { psearch = ps.value; box.innerHTML = items(match()) || '<p class="mut">No project matches.</p>'; };
+  if (box && sort === "mine") {
+    const keep = () => { const ids = [...box.querySelectorAll(":scope > .pjw")].map((e) => e.dataset.pid); all.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); rows.forEach((p) => { if ("owner_order" in p) p.owner_order = ids.indexOf(p.id); }); return saveOrder(ids); };
+    if (globalThis.Sortable) new globalThis.Sortable(box, { animation: 150, ghostClass: "l-ghost", handle: "[data-grip]", draggable: ".pjw", scroll: true, scrollSensitivity: 90, scrollSpeed: 14, onEnd: keep });
+    box.onkeydown = (e) => {
+      const g = e.target.closest("[data-grip]"), up = e.key === "ArrowUp"; if (!g || !(up || e.key === "ArrowDown")) return;
+      e.preventDefault(); const w = g.parentElement, o = up ? w.previousElementSibling : w.nextElementSibling; if (!o) return;
+      box.insertBefore(up ? w : o, up ? o : w); g.focus(); keep();
+    };
+  }
   if (route?.id) {
     if (full) { main.innerHTML = `<div class="page" id="pp"></div>`; await openProject(document.getElementById("pp"), route.id, route.tab, "page"); }
     else await openProject(layer({ route: true }), route.id, route.tab, "sheet");
@@ -223,7 +268,7 @@ async function openProject(el, id, tab0, mode) {
   const o = ov.data, p = o.project;
   const TABS = [["overview", "Overview"], ["breakdown", "Breakdown"], ["board", "Board"], ["activity", "Activity"], ["bots", "Team"], ["knowledge", "Knowledge"], ["settings", "Settings"]];
   let tab = mode !== "sheet" && TABS.some(([k]) => k === tab0) ? tab0 : "overview";
-  el.innerHTML = `<div class="phead">${mode === "page" ? '<button class="x" data-back aria-label="Back to projects">‹</button>' : ""}<h3>${esc(p.name)}${p.private ? lock : ""}</h3><span class="pill">${esc(levelName(p.state))}</span><span class="sp"></span>
+  el.innerHTML = `<div class="phead">${mode === "page" ? '<button class="x" data-back aria-label="Back to projects">‹</button>' : ""}${projectFace(projectLooks(await projectRows())[id], "pi")}<h3>${esc(p.name)}${p.private ? lock : ""}</h3><span class="pill">${esc(levelName(p.state))}</span><span class="sp"></span>
     ${mode === "sheet" ? '<button class="x" data-expand aria-label="Open as full page" title="Open as full page">⤢</button><button class="x" data-close aria-label="Close">×</button>' : ""}</div>
     ${mode === "sheet" ? `<div class="acts"><button class="yes" data-expand>Open full profile ›</button></div>` : `<div class="ptabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="false">${l}</button>`).join("")}</div>`}<div class="pbody"></div>`;
   const body = el.querySelector(".pbody");
