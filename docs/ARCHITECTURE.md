@@ -31,7 +31,7 @@ Every write appends to `events`, which cannot be edited. Tasks with history cann
 | Waking | `bot_wake`, `wake_log` | The wake setting per project bot (the address and token themselves live only in Supabase Vault) and one row per wake sent |
 | Knowledge and memory | `entries`, `memory_notes`, `memory_proposals` | Structured records with a trust level, notes in three scopes (bot, project, system), and project-note changes waiting for the chief of staff |
 | Rules | `rule_history`, `rule_proposals` | Versions of the owner-approved rulebook bots fetch each session, and changes bots proposed |
-| Briefs | `daily_briefs`, `standup_windows` | The chief of staff's daily brief and the span each standup covers |
+| Briefs | `daily_briefs`, `standup_windows` | The chief of staff's daily brief (and whether the owner has read it) and the span each standup covers |
 | Capabilities | `capability_reports`, `capability_proofs` | What each bot or chat says it can do, and tests that proved a claim |
 | Owner and server | `owners`, `owner_prefs`, `deployment_settings`, `push_endpoints`, `notify_state`, `ping_sent` | Who the owner is (set on purpose, never by signing up), their look settings, a few server settings, and phone-alert plumbing |
 | Second step | `owner_recovery`, `second_step_tests`, `security_events`, `bot_enroll_ok`, `owner_keys`, `key_challenges`, `verified_sessions` | The owner's emergency key (hash only, single use), which security keys were tested, an append-only log of sign-in security events (announced on the phone), and the 15-minute permission the consent page gives a new bot (see SECOND_STEP.md) |
@@ -50,7 +50,7 @@ Every bot gets one tool list through the rules server; some tools are kept for o
   `propose_system_memory`, `get_rules`, `propose_rule`, `request_to_join`, `request_project_access`, `collect_project_key`, `get_capability_prompt`, `file_capability_report`.
   Three more are always available, even when a platform's tool list is out of date: `list_actions`, `read_action`, `change_action`.
 - **Chief of staff only:** `list_bots`, `update_bot`, `create_sub_bot`, `pause_bot`, `update_task`, `review_task`, `brief_facts`,
-  `standup_facts`, `project_status`, `waiting_on`, `submit_daily_brief`, `propose_sprint`, `list_memory_proposals`, `review_memory_proposal`, `usage_overview`,
+  `standup_facts`, `project_status`, `waiting_on`, `submit_daily_brief`, `mark_brief_read`, `propose_sprint`, `list_memory_proposals`, `review_memory_proposal`, `usage_overview`,
   `usage_owner_answer`, `capability_status`, `list_capabilities`, `capability_changes`, `request_capability_reports`,
   `dispute_capability`, `prove_capability`, `file_pasted_capability_report`. It also creates and assigns a task in one step.
   It still cannot approve its own proposals, spend money or send as the owner.
