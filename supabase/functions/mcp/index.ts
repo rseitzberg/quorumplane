@@ -188,6 +188,7 @@ async function wakeTick(): Promise<Response> {
     const wc = await rpc("waiting_check", {});   // waiting tasks with no reason: ask the bot once, then tell the chief once
     if (wc.ok && Number((wc.data as Json | null)?.to_chief ?? 0) > 0) await pingChief({ kind: "waiting", count: Number((wc.data as Json).to_chief) }, "grok-waiting", 0);
     await rpc("comments_sweep", { p_hours: 2 });   // an owner comment unseen for 2 hours goes to the chief of staff
+    await rpc("schedules_tick", {});   // scheduled jobs whose time has come become tasks (a database without them answers 404: nothing to do)
     await rpc("wake_leftovers", { p_hours: 2 });   // assigned work still waiting for a bot that was not woken again
     // approved access requests: the start message carries a one-time code for that project's own run only
     const acc = await rpc("access_wake_claim", { p_limit: 3 });
@@ -313,6 +314,15 @@ const WHY: Record<string, string> = {
   project_exists: "a project with that name already exists; nothing was added",
   title_size: "give a name of 1 to 80 characters",
   goal_size: "give the goal in one line, up to 300 characters",
+  schedule_times: "times are a list like [\"08:00\",\"18:30\"]: at least one, up to 24 for a job and 96 for check times",
+  schedule_days: "days are numbers 1 (Monday) to 7 (Sunday)",
+  timezone_needed: "give time_zone, such as America/Chicago; none is saved for the owner yet",
+  timezone_unknown: "that time zone is not known; use a name such as America/Chicago",
+  schedule_title: "a job needs a title of up to 160 characters",
+  schedule_project: "a job needs a project_id the bot works on, one that is not private or closed",
+  schedule_limit: "a bot keeps up to 10 jobs; change or remove one first",
+  schedule_not_for_role: "an observer only reads, so it has no schedule",
+  unknown_schedule: "no schedule with that id; list_schedules shows them",
   too_many_requests: "too many projects are waiting for approval; ask the owner to approve some first",
   invalid_rule_key: "key is general, role:worker, role:reviewer, role:scout, role:chief_of_staff or project:<id>",
   too_many_proposals: "too many rule proposals are waiting for the owner; wait for a decision",
@@ -510,6 +520,15 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     description: "Chief of staff only. Add a project when the owner asks for one: name (up to 80 characters, not already used) and an optional one-line goal (up to 300). It is never private and no bot joins it; up to 10 a day. Logged.",
     schema: { type: "object", properties: { name: { type: "string" }, goal: { type: "string" } }, required: ["name"] },
     args: (a) => ({ p_name: a.name, p_goal: a.goal ?? null }) },
+  { name: "list_schedules", rpc: "chief_schedules",
+    description: "Chief of staff only. The schedules Quorumplane keeps: each bot's check times and its scheduled jobs, with the next time. Give bot (its name) for one bot only.",
+    schema: { type: "object", properties: { bot: { type: "string" } } }, args: (a) => ({ p_name: a.bot ?? null }) },
+  { name: "set_schedule", rpc: "chief_set_schedule",
+    description: "Chief of staff only. Set when a bot works, when the owner asks. kind checkin: the times it is started to check for work (one set per bot; urgent work and the owner's own actions never wait). kind job: a task put on its list at each time (title, details; project_id if the bot has more than one). times are [\"08:00\",\"18:00\"] in the owner's time zone unless time_zone is given; days [1..7], 1 = Monday, default every day. id changes one; enabled false pauses it; remove true with id deletes it. Logged.",
+    schema: { type: "object", properties: { bot: { type: "string" }, kind: { type: "string", enum: ["checkin", "job"] }, times: { type: "array", items: { type: "string" } },
+      days: { type: "array", items: { type: "integer" } }, time_zone: { type: "string" }, title: { type: "string" }, details: { type: "string" },
+      project_id: { type: "string" }, enabled: { type: "boolean" }, id: { type: "string" }, remove: { type: "boolean" } } },
+    args: (a) => ({ p_schedule: a }) },
   { name: "set_limit_switch", rpc: "set_limit_switch",
     description: "Chief of staff only. Switch the starts limit (Light's number and the total for all projects) or the writes limit (what bots may add) on or off. The fixed ceilings stay either way. Logged.",
     schema: { type: "object", properties: { kind: { type: "string", enum: ["starts", "writes"] }, on: { type: "boolean" } }, required: ["kind", "on"] },
@@ -724,7 +743,7 @@ const json = (body: unknown, status = 200) =>
 // three permanent tools sit beside the named ones: list_actions (everything current, with inputs),
 // read_action (runs a read-only action by name) and change_action (runs an action that changes
 // something). They go through exactly the same code and database checks as the named tools.
-const READ_ONLY = new Set(["observer_overview", "usage_overview", "limits_overview", "get_rules", "search_knowledge", "read_entry", "my_brief", "list_tasks", "list_projects", "get_task", "read_memory", "list_bots", "list_entries", "my_list_templates", "open_lists", "brief_facts", "project_status", "standup_facts", "waiting_on", "get_capability_prompt", "list_memory", "list_memory_proposals", "capability_status", "list_capabilities", "capability_changes"]);
+const READ_ONLY = new Set(["observer_overview", "usage_overview", "limits_overview", "list_schedules", "get_rules", "search_knowledge", "read_entry", "my_brief", "list_tasks", "list_projects", "get_task", "read_memory", "list_bots", "list_entries", "my_list_templates", "open_lists", "brief_facts", "project_status", "standup_facts", "waiting_on", "get_capability_prompt", "list_memory", "list_memory_proposals", "capability_status", "list_capabilities", "capability_changes"]);
 const mode = (name: string) => (READ_ONLY.has(name) ? "read" : "change");
 const WHATS_NEW = "Actions can be added after you connect. If an action you expect is missing from your tool menu, " +
   "call list_actions, then run it with read_action (reads) or change_action (changes). Your menu may be out of date.";
@@ -733,14 +752,14 @@ const WHATS_NEW = "Actions can be added after you connect. If an action you expe
 // or change_action, with exactly the same database checks, and is refused there for a role that may not use it.
 const CHIEF_ONLY = new Set(["list_memory_proposals", "review_memory_proposal", "list_bots", "update_bot", "create_sub_bot", "pause_bot",
   "file_pasted_capability_report", "capability_status", "list_capabilities", "capability_changes", "request_capability_reports",
-  "dispute_capability", "prove_capability", "usage_overview", "usage_owner_answer", "review_task", "update_task", "brief_facts", "project_status", "standup_facts", "waiting_on", "submit_daily_brief", "mark_brief_read", "propose_sprint", "open_lists", "add_list_item", "chief_answer", "relay_to_owner", "set_bot_limits", "set_project_pace", "set_limit_switch", "limits_overview", "create_project"]);
+  "dispute_capability", "prove_capability", "usage_overview", "usage_owner_answer", "review_task", "update_task", "brief_facts", "project_status", "standup_facts", "waiting_on", "submit_daily_brief", "mark_brief_read", "propose_sprint", "open_lists", "add_list_item", "chief_answer", "relay_to_owner", "set_bot_limits", "set_project_pace", "set_limit_switch", "limits_overview", "create_project", "list_schedules", "set_schedule"]);
 const NOT_CHIEF = new Set(["request_to_join"]);
 const isChief = (role: unknown) => role === "chief_of_staff";
 // The observer role reads and changes nothing: it sees only these tools, and the server refuses every other call it makes.
 const OBSERVER_TOOLS = new Set(["my_brief", "list_tasks", "get_task", "list_projects", "search_knowledge", "read_entry", "list_entries", "get_rules", "observer_overview"]);
 // Occasional actions stay out of the always-loaded menu (it must stay small); they are listed by list_actions and run through
 // read_action / change_action with the same checks.
-const ACTIONS_ONLY = new Set(["request_project_access", "collect_project_key", "set_bot_limits", "set_project_pace", "set_limit_switch", "limits_overview", "add_list_template", "update_list_template", "my_list_templates", "list_entries", "check_entry", "hand_off_comment", "reopen_task", "propose_picture", "create_project"]);
+const ACTIONS_ONLY = new Set(["request_project_access", "collect_project_key", "set_bot_limits", "set_project_pace", "set_limit_switch", "limits_overview", "add_list_template", "update_list_template", "my_list_templates", "list_entries", "check_entry", "hand_off_comment", "reopen_task", "propose_picture", "create_project", "list_schedules", "set_schedule"]);
 const visibleTools = (role: unknown) => role === "observer" ? tools.filter((t) => OBSERVER_TOOLS.has(t.name))
   : tools.filter((t) => t.name !== "observer_overview" && (isChief(role) ? !NOT_CHIEF.has(t.name) : !CHIEF_ONLY.has(t.name)));
 const toolsVersions = new Map<string, string>();

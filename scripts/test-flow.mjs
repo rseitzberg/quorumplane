@@ -360,5 +360,17 @@ const WT = await fetch(URL.replace(/\/mcp$/, "/mcp/wake-tick"), { method: "POST"
 const WTj = await WT.json();
 check(WT.ok && WTj.sent === 0 && Object.keys(WTj).length === 1, "18 the wake tick with nothing set up sends nothing and says only a count");
 
+// 19. schedules: the chief keeps them in Quorumplane for any bot; a job becomes a task when its time comes
+const job = { bot: AS, kind: "job", title: "Scheduled tidy up", times: ["00:00"], time_zone: "UTC", project_id: PID };
+const sv = await OLD.change(GROK, "set_schedule", job);
+check(!sv.isError && sv.data?.title === "Scheduled tidy up" && sv.data.next, "19 the chief sets a scheduled job through change_action");
+check((await OLD.change(CLAUDE, "set_schedule", job, AS)).text.includes("not_chief_of_staff"), "19 a project bot cannot");
+check((await OLD.read(GROK, "list_schedules", { bot: AS })).data?.length === 1, "19 the chief reads it back");
+check((await OLD.change(GROK, "set_schedule", { ...job, times: ["9am"] })).text.includes("24 for a job"), "19 a bad time is refused in plain words");
+check((await OLD.read(CLAUDE, "my_brief", {}, AS)).data?.schedule?.jobs?.[0]?.title === "Scheduled tidy up", "19 the bot sees its job in my_brief");
+sql("update public.bot_schedules set last_slot = now() - interval '2 days', times = array[((now() - interval '2 minutes') at time zone 'UTC')::time]");
+await fetch(URL.replace(/\/mcp$/, "/mcp/wake-tick"), { method: "POST" });
+check(sql("select count(*) from public.tasks where title = 'Scheduled tidy up' and status = 'next'") === "1", "19 the one-minute tick turns a due job into one task");
+
 console.log(bad ? `FAIL (${bad} of ${n})` : `PASS (${n} checks)`);
 process.exit(bad ? 1 : 0);
