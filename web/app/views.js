@@ -4,9 +4,10 @@
 // classic screen instead, so this file can ship before the database release.
 let C, sb, esc, who, ago, DEMO, noteHtml;
 import { renderMarkdown } from "./markdown.js";
-import { avatarPicker, colorPicker } from "./avatars.js";
+import { avatarPicker, colorPicker, projectLooks, projectFace } from "./avatars.js";
 import { characterPicker, characterHtml, autoCharacters, isCharacter, festiveFor, MOODS } from "./characters.js";
 import { poll } from "./live.js";
+import { drawSchedule } from "./schedules.js";
 export function init(ctx) { C = ctx; ({ sb, esc, who, ago, DEMO, noteHtml } = ctx); }
 
 // Only http(s) addresses found in a task's notes become links (a textarea cannot hold one); anything else is never linked.
@@ -21,7 +22,7 @@ const lock = `<span class="lock" title="Private" role="img" aria-label="Private"
 // a two-state lock button: open lock = not private (the default), closed lock = private; CSS shows the right one from aria-checked
 const lockToggle = (on, attr, label) => `<button class="lk" role="switch" aria-checked="${!!on}" aria-label="${label}" ${attr}><span class="lk-o">${OPEN}</span><span class="lk-c">${LOCKED}</span></button>`;
 const STATUS = { inbox: "Inbox", next: "Next", doing: "Doing", review: "Review", blocked: "Blocked", waiting: "Waiting", someday: "Someday", done: "Done" };
-const NICE = { owner_task_added: "added a task", owner_task_edited: "edited a task", owner_task_snoozed: "snoozed a task", owner_task_unsnoozed: "ended a snooze on", note: "left a note on", claim: "picked up", claimed: "picked up", release: "gave back", released: "gave back", status: "changed the status of", done: "finished", created: "added a task", create_task: "added a task", entry: "filed a record", proposal: "proposed", daily_brief: "wrote the daily brief", flag_needs_human: "asked the owner about", ask_owner: "asked the owner", project_created: "added a project", heartbeat: "checked in", review: "sent for review" };
+const NICE = { schedule_set: "saved the schedule", schedule_removed: "removed the schedule", schedule_run: "added the job", owner_task_added: "added a task", owner_task_edited: "edited a task", owner_task_snoozed: "snoozed a task", owner_task_unsnoozed: "ended a snooze on", note: "left a note on", claim: "picked up", claimed: "picked up", release: "gave back", released: "gave back", status: "changed the status of", done: "finished", created: "added a task", create_task: "added a task", entry: "filed a record", proposal: "proposed", daily_brief: "wrote the daily brief", flag_needs_human: "asked the owner about", ask_owner: "asked the owner", project_created: "added a project", heartbeat: "checked in", review: "sent for review" };
 const IC_BOT = '<svg class="who-ico" role="img" aria-label="Bot" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><title>Bot</title><path d="M5 8h14v10H5z M12 4v4 M9 13h.01 M15 13h.01"/></svg>';
 const IC_PERSON = '<svg class="who-ico" role="img" aria-label="Person" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><title>Person</title><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.9 3.1-7 7-7s7 3.1 7 7"/></svg>';
 const rn = (r) => String(r ?? "").replace(/_/g, " ");
@@ -140,24 +141,69 @@ export async function drawInbox(main) {
 }
 
 // ---------- projects ----------
+// Each project's icon, colour and place in the owner's own order. A database from before a column answers with an error, so it asks for less.
+async function projectRows() {
+  for (const cols of ["id,avatar,color,created_at,owner_order", "id,avatar,color,created_at", "id,created_at"]) {
+    const r = await sb.from("projects").select(cols);
+    if (!r.error) return r.data ?? [];
+  }
+  return [];
+}
+// "My order" is kept in the database, so it follows the owner to every device; before that release (and in the demo) it is kept in this browser.
+// A project that has no place yet (a new one) goes after the ones that have.
+function inMyOrder(list, rows) {
+  let at = Object.fromEntries(rows.filter((p) => p.owner_order != null).map((p) => [p.id, p.owner_order]));
+  if (!Object.keys(at).length) { let ids = []; try { ids = JSON.parse(pref("porder", "[]")); } catch { /* unreadable: no order yet */ } at = Object.fromEntries((Array.isArray(ids) ? ids : []).map((id, i) => [id, i])); }
+  if (!list.some((p) => p.id in at)) return list;
+  return list.slice().sort((a, b) => (at[a.id] ?? 1e9) - (at[b.id] ?? 1e9) || String(a.created_at).localeCompare(String(b.created_at)));
+}
+async function saveOrder(ids) {
+  setPref("porder", JSON.stringify(ids));
+  if (DEMO) return;
+  const r = await sb.rpc("owner_set_project_order", { p_ids: ids });
+  if (r.error && !missing(r.error)) err(r.error);
+}
 let psearch = "";
 export async function drawProjects(main, route) {
   const r = await sb.rpc("owner_projects_list", { p_limit: 300 });
   if (r.error) return missing(r.error) ? false : (main.innerHTML = `<p class="mut"><b>Could not load projects.</b> ${esc(String(r.error.message ?? "").slice(0, 140))}. Reload the page; if it keeps happening, sign out and sign in again. (Signed in with the wrong login? Use the owner login.)</p>`, true);
-  const all = r.data ?? [], mode = pref("pv", all.length > 8 ? "list" : "cards"), pq = (psearch ?? "").trim().toLowerCase(), list = pq ? all.filter((p) => p.name.toLowerCase().includes(pq)) : all;
-  const chips = (p) => [p.open_tasks ? `<span class="chip">${p.open_tasks} ${p.open_tasks === 1 ? "task" : "tasks"} open</span>` : "", p.in_review ? `<span class="chip a">${p.in_review} in review</span>` : "",
-    p.blocked ? `<span class="chip r">${p.blocked} blocked</span>` : "", p.done_this_week ? `<span class="chip">${p.done_this_week} done this week</span>` : ""].join("");
+  const rows = await projectRows(), looks = projectLooks(rows);
+  const sort = pref("psort", "recent"), mode = pref("pv", "cards");
+  let all = (r.data ?? []).slice().sort((a, b) => String(b.last_touched ?? "").localeCompare(String(a.last_touched ?? "")));
+  if (sort === "az") all.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+  else if (sort === "mine") all = inMyOrder(all, rows);
+  const match = () => { const q = (psearch ?? "").trim().toLowerCase(); return q ? all.filter((p) => p.name.toLowerCase().includes(q)) : all; };
+  const top = Math.max(1, ...all.map((p) => p.done_this_week ?? 0));
   const bots = (p) => p.bots.length ? p.bots.map((b) => esc(b.display_name || b.name)).join(", ") : "Just you";
+  const live = (p) => p.state === "parked" || p.state === "closed" ? "grey" : p.last_touched && Date.now() - new Date(p.last_touched) < 3600e3 ? "green" : "grey";
   const item = (p) => mode === "cards"
-    ? `<button class="pcard pj" data-open="${p.id}"><span class="t1"><b>${esc(p.name)}</b>${p.private ? lock : ""}<span class="pill">${esc(levelName(p.state))}</span></span><span class="s">${esc(p.area ?? "")}${p.area ? " · " : ""}${bots(p)}</span><span class="chips">${chips(p) || '<span class="s">Nothing open</span>'}</span></button>`
-    : `<button class="prow" data-open="${p.id}"><b>${esc(p.name)}</b>${p.private ? lock : ""}<span class="s">${p.open_tasks} ${p.open_tasks === 1 ? "task" : "tasks"} open</span>${p.blocked ? `<span class="chip r">${p.blocked} blocked</span>` : ""}<span class="go2">›</span></button>`;
+    ? `<button class="pcard pj" data-open="${p.id}"><span class="t1"><span class="dot ${live(p)}"></span>${projectFace(looks[p.id], "pi")}<span class="nm"><b>${esc(p.name)}</b>${p.private ? lock : ""}</span><span class="pill">${esc(levelName(p.state))}</span></span>
+      <span class="s">${esc(p.area ?? "")}${p.area ? " · " : ""}${bots(p)} · active ${ago(p.last_touched)}</span>
+      <span class="ubar" title="Done this week, compared with your busiest project"><i style="width:${Math.round((p.done_this_week ?? 0) / top * 100)}%"></i></span>
+      <span class="s"><b>${p.done_this_week ?? 0}</b> done this week · ${p.open_tasks} open${p.in_review ? ` · ${p.in_review} in review` : ""}</span>
+      ${p.blocked ? `<span class="warn2">⚠ ${p.blocked} blocked</span>` : ""}</button>`
+    : `<button class="prow" data-open="${p.id}">${projectFace(looks[p.id], "pi")}<b>${esc(p.name)}</b>${p.private ? lock : ""}<span class="s">${p.open_tasks} ${p.open_tasks === 1 ? "task" : "tasks"} open</span>${p.blocked ? `<span class="chip r">${p.blocked} blocked</span>` : ""}<span class="go2">›</span></button>`;
+  const none = '<p class="mut">No projects yet. Tap + Add project.</p>';
+  // In "My order" each project has a handle to drag it by (arrow keys work on it too). Not while searching: a part of the list has no order of its own.
+  const items = (list) => { const own = sort === "mine" && !(psearch ?? "").trim(); return list.map((p) => own ? `<div class="pjw" data-pid="${p.id}"><button class="l-grip" data-grip aria-label="Move ${esc(p.name)}: drag, or use the up and down arrow keys">⋮⋮</button>${item(p)}</div>` : item(p)).join(""); };
   const full = route?.id && (route.full || (route.tab && route.tab !== "overview"));   // the sheet is a preview of the overview; any other tab is the full profile
-  main.innerHTML = full ? "" : `<div class="bar2">${seg("pv", [["cards", "Cards"], ["list", "List"]], mode)}<span class="sp"></span><button class="yes" data-addproject>+ Add project</button><button data-connect>Connect</button></div>
+  main.innerHTML = full ? "" : `<div class="bar2">${seg("pv", [["cards", "Cards"], ["list", "List"]], mode)}<select class="cs" data-psort aria-label="Sort">${[["recent", "Recent activity"], ["az", "A to Z"], ["mine", "My order"]].map(([v, l]) => `<option value="${v}" ${sort === v ? "selected" : ""}>${l}</option>`).join("")}</select><span class="sp"></span><button class="yes" data-addproject>+ Add project</button><button data-connect>Connect</button></div>
     ${all.length > 8 ? `<p><input id="psearch" type="search" placeholder="Find a project" aria-label="Find a project" value="${esc(psearch ?? "")}" autocomplete="off" style="width:100%"></p>` : ""}
-    <div class="${mode === "cards" ? "pgrid" : "plist"}">${list.map(item).join("") || '<p class="mut">No projects yet. Tap + Add project.</p>'}</div>`;
+    ${sort === "mine" ? '<p class="mut">Drag the dots to put projects in your order.</p>' : ""}
+    <div class="${mode === "cards" ? "pgrid" : "plist"}">${items(match()) || none}</div>`;
   main.querySelector("[data-addproject]")?.addEventListener("click", addProject);
-  const ps = main.querySelector("#psearch");
-  if (ps) ps.oninput = () => { psearch = ps.value; const q = psearch.trim().toLowerCase(), rows = q ? all.filter((p) => p.name.toLowerCase().includes(q)) : all; main.querySelector(".pgrid, .plist").innerHTML = rows.map(item).join("") || '<p class="mut">No project matches.</p>'; };
+  main.querySelector("[data-psort]")?.addEventListener("change", (e) => { setPref("psort", e.target.value); C.draw(); });
+  const box = main.querySelector(".pgrid, .plist"), ps = main.querySelector("#psearch");
+  if (ps) ps.oninput = () => { psearch = ps.value; box.innerHTML = items(match()) || '<p class="mut">No project matches.</p>'; };
+  if (box && sort === "mine") {
+    const keep = () => { const ids = [...box.querySelectorAll(":scope > .pjw")].map((e) => e.dataset.pid); all.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)); rows.forEach((p) => { if ("owner_order" in p) p.owner_order = ids.indexOf(p.id); }); return saveOrder(ids); };
+    if (globalThis.Sortable) new globalThis.Sortable(box, { animation: 150, ghostClass: "l-ghost", handle: "[data-grip]", draggable: ".pjw", scroll: true, scrollSensitivity: 90, scrollSpeed: 14, onEnd: keep });
+    box.onkeydown = (e) => {
+      const g = e.target.closest("[data-grip]"), up = e.key === "ArrowUp"; if (!g || !(up || e.key === "ArrowDown")) return;
+      e.preventDefault(); const w = g.parentElement, o = up ? w.previousElementSibling : w.nextElementSibling; if (!o) return;
+      box.insertBefore(up ? w : o, up ? o : w); g.focus(); keep();
+    };
+  }
   if (route?.id) {
     if (full) { main.innerHTML = `<div class="page" id="pp"></div>`; await openProject(document.getElementById("pp"), route.id, route.tab, "page"); }
     else await openProject(layer({ route: true }), route.id, route.tab, "sheet");
@@ -222,7 +268,7 @@ async function openProject(el, id, tab0, mode) {
   const o = ov.data, p = o.project;
   const TABS = [["overview", "Overview"], ["breakdown", "Breakdown"], ["board", "Board"], ["activity", "Activity"], ["bots", "Team"], ["knowledge", "Knowledge"], ["settings", "Settings"]];
   let tab = mode !== "sheet" && TABS.some(([k]) => k === tab0) ? tab0 : "overview";
-  el.innerHTML = `<div class="phead">${mode === "page" ? '<button class="x" data-back aria-label="Back to projects">‹</button>' : ""}<h3>${esc(p.name)}${p.private ? lock : ""}</h3><span class="pill">${esc(levelName(p.state))}</span><span class="sp"></span>
+  el.innerHTML = `<div class="phead">${mode === "page" ? '<button class="x" data-back aria-label="Back to projects">‹</button>' : ""}${projectFace(projectLooks(await projectRows())[id], "pi")}<h3>${esc(p.name)}${p.private ? lock : ""}</h3><span class="pill">${esc(levelName(p.state))}</span><span class="sp"></span>
     ${mode === "sheet" ? '<button class="x" data-expand aria-label="Open as full page" title="Open as full page">⤢</button><button class="x" data-close aria-label="Close">×</button>' : ""}</div>
     ${mode === "sheet" ? `<div class="acts"><button class="yes" data-expand>Open full profile ›</button></div>` : `<div class="ptabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" data-tab="${k}" aria-selected="false">${l}</button>`).join("")}</div>`}<div class="pbody"></div>`;
   const body = el.querySelector(".pbody");
@@ -398,8 +444,8 @@ export async function drawBots(main, route) {
       <span class="s">${esc(b.platform ?? "")} · seen ${ago(b.last_seen)} · working on ${n[b.name] ?? 0} · ${b.lane_projects.length} project${b.lane_projects.length === 1 ? "" : "s"}</span>
       ${u ? `<span class="ubar"><i style="width:${Math.round((u.requests ?? 0) / top * 100)}%" class="${u.warning ? "w" : ""}"></i></span><span class="s"><b>${(u.requests ?? 0).toLocaleString()}</b> requests${u.bytes_out != null ? " · " + mb(u.bytes_out) + " written" : ""}${u.tasks_done != null ? " · " + u.tasks_done + " tasks done" : ""}</span>${u.warning ? `<span class="warn2">⚠ ${esc(u.warning.text ?? u.warning)}</span>` : ""}` : ""}</button>`; };
   const full = route?.id && (route.full || (route.tab && route.tab !== "overview"));   // the sheet is a preview of the overview; any other tab is the full profile
-  main.innerHTML = full ? "" : `<div class="bar2">${hasUsage ? seg("urange", [["24h", "24 hours"], ["7d", "7 days"], ["30d", "30 days"]], range) + `<select class="cs" data-usort-sel aria-label="Sort"><option value="busiest" ${sort === "busiest" ? "selected" : ""}>Busiest first</option><option value="warn" ${sort === "warn" ? "selected" : ""}>Warnings first</option></select>` : ""}<span class="sp"></span><button class="yes" data-connect>+ Connect</button></div>
-    <div class="pgrid">${person()}${bots.map(item).join("") || '<p class="mut">No bots on the team yet. Use + Connect: a bot joins the team the first time it connects.</p>'}</div>`;
+  main.innerHTML = full ? "" : `<div class="bar2">${hasUsage ? seg("urange", [["24h", "24 hours"], ["7d", "7 days"], ["30d", "30 days"]], range) + `<select class="cs" data-usort-sel aria-label="Sort"><option value="busiest" ${sort === "busiest" ? "selected" : ""}>Busiest first</option><option value="warn" ${sort === "warn" ? "selected" : ""}>Warnings first</option></select>` : ""}<span class="sp"></span><button class="yes" data-connect>+ Add a bot</button></div>
+    <div class="pgrid">${person()}${bots.map(item).join("") || '<p class="mut">No bots on the team yet. Use + Add a bot.</p>'}</div>`;
   if (!full) main.insertAdjacentHTML("beforeend", MANAGE);
   if (route?.id) {
     if (full) { main.innerHTML = `<div class="page" id="pp"></div>`; await openBot(document.getElementById("pp"), route.id, route.tab, "page", hasUsage); }
@@ -432,13 +478,14 @@ export function wakeLine(b) {
     hourly_cap: `All projects together are near the limit of 100 starts an hour, so this start is held and goes out in a few minutes.`,
     global_cap: `All projects together reached their limit of ${st.all_bots_cap} starts a day.${when(st.free_at)}`,
     pace_off: "Its project is paused, so it is never started.", project_parked: "Its project is paused or closed, so nothing starts.",
+    scheduled: `Work is waiting for its next check time, ${wtime(st.due_at)}.`,
     bot_paused: "This bot is paused.", bot_blocked: "Stopped for a while by the usage limit.", off: "Wake is paused for this bot.",
     stopped: "Wake stopped after a failure. Open the bot's page to fix it." }[s];
   return t ?? "";
 }
 // One setting per project: Pause, Light or Focus (stored as the project's state parked, open or focus). Closing is separate.
-// Only a Claude project has a scheduled task to start; other platforms run on their own routine.
-const canWake = (platform) => /claude/i.test(platform ?? "");
+// A Claude project has a scheduled task to start and a Grok bot a routine with a webhook; other platforms keep their own times.
+const canWake = (platform) => /claude|grok/i.test(platform ?? "");
 export const levelName = (state) => ({ parked: "Paused", open: "Light", focus: "Focus", closed: "Closed" }[state] ?? state);
 const LEVELS = [["pause", "Pause", "never started"], ["light", "Light", "a few a day"], ["focus", "Focus", "when work waits"]];
 const levelOf = (state) => ({ parked: "pause", open: "light", focus: "focus" }[state] ?? null);
@@ -472,13 +519,13 @@ export async function paceBox(el, projectId) {
   const cur = levelOf(p.state);
   el.innerHTML = `<div class="t">${closed ? `<p class="mut">This project is closed, so nothing starts. <button data-reopen>Reopen project</button></p>` : `${levelSeg(cur, light, lim)}<p class="mut">${LEVEL_HELP[cur]}</p>`}
     <h2>Wake</h2>${(p.bots ?? []).map((b) => { const nm = esc(b.display_name || b.name), can = b.configured || canWake(plat[b.id]);
-      return `<div class="stl wrow"><span><b>${nm}</b> <span class="mut">${can ? esc(wakeLine(b)) : "Not woken by Quorumplane (it has its own routine or is not a Claude project)."}</span></span>${can ? `<button data-wake="${b.id}" data-wn="${nm}">${b.configured ? "Wake settings" : "Set up wake"}</button>` : ""}</div><div data-wbox="${b.id}" hidden></div>`; }).join("")
+      return `<div class="stl wrow"><span><b>${nm}</b> <span class="mut">${can ? esc(wakeLine(b)) : "Not woken by Quorumplane (it has its own routine, or its platform cannot be woken)."}</span></span>${can ? `<button data-wake="${b.id}" data-wn="${nm}" data-wp="${esc(plat[b.id] ?? "")}">${b.configured ? "Wake settings" : "Set up wake"}</button>` : ""}</div><div data-wbox="${b.id}" hidden></div>`; }).join("")
       || `<p class="mut">No bot works on this project yet. <button data-connect>Connect a project or bot</button> to add one; then set up its wake here.</p>`}
     <p class="mut" data-pmsg role="status"></p></div>`;
   if (DEMO) el.querySelectorAll("[data-level],[data-reopen]").forEach((b) => { b.disabled = true; });
   el.onclick = async (e) => {
     const wk = e.target.closest("[data-wake]");
-    if (wk) { const bx = el.querySelector(`[data-wbox="${wk.dataset.wake}"]`); bx.hidden = !bx.hidden; if (!bx.hidden && !bx.dataset.on) { bx.dataset.on = "1"; await drawWake(bx, wk.dataset.wake, wk.dataset.wn, true); } return; }
+    if (wk) { const bx = el.querySelector(`[data-wbox="${wk.dataset.wake}"]`); bx.hidden = !bx.hidden; if (!bx.hidden && !bx.dataset.on) { bx.dataset.on = "1"; await drawWake(bx, wk.dataset.wake, wk.dataset.wn, true, wk.dataset.wp); } return; }
     const b = e.target.closest("[data-level],[data-reopen]"); if (!b) return;
     const x = b.dataset.reopen !== undefined ? await setClosed(projectId, false) : await setLevel(projectId, b.dataset.level);
     if (x.error) { const m = el.querySelector("[data-pmsg]"); if (m) m.textContent = "Could not save. " + x.error.message; return; }
@@ -530,22 +577,25 @@ export async function drawStarting(main, extra = []) {
   return true;
 }
 
-async function drawWake(box, botId, botName = "", inProject = false, noClaude = false) {
+export async function drawWake(box, botId, botName = "", inProject = false, platform = "claude") {
   const r = await sb.rpc("owner_wake_status", { p_bot: botId });
   if (r.error) { box.innerHTML = missing(r.error) ? "" : `<h2>Wake</h2><p class="mut">Could not load the wake settings.</p>`; return; }
   const w = r.data ?? {};
-  if (noClaude && !w.configured) { box.innerHTML = `<h2>Wake</h2><p class="mut">Wake is for bots in a Claude project. This bot runs on its own routine, so Quorumplane does not start it.</p>`; return; }
+  if (!canWake(platform) && !w.configured) { box.innerHTML = `<h2>Wake</h2><p class="mut">Quorumplane cannot wake bots on this platform. This bot checks in on its own times.</p>`; return; }
+  const grok = /grok/i.test(platform ?? ""), vendor = grok ? "Grok" : "Anthropic";
+  const urlName = grok ? "Web address" : "Fire URL", keyName = grok ? "Key" : "Token", pair = grok ? "web address and key" : "Fire URL and token";
   const say = (m) => { const e = box.querySelector("[data-wmsg]"); if (e) e.textContent = m; };
-  const form = (replace) => `<div class="wform"><label class="fld">Fire URL<input type="url" data-wurl placeholder="https://api.anthropic.com/v1/claude_code/routines/…/fire" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"></label>
-      <label class="fld">Token<input type="password" data-wtok placeholder="Paste the token" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-      <div class="acts"><button class="yes" data-wsave disabled aria-disabled="true">${replace ? "Replace Fire URL and token" : "Save"}</button></div></div>`;
+  const form = (replace) => `<div class="wform"><label class="fld">${urlName}<input type="url" data-wurl placeholder="${grok ? "POST to" : "https://api.anthropic.com/v1/claude_code/routines/…/fire"}" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"></label>
+      <label class="fld">${keyName}<input type="password" data-wtok placeholder="Paste the ${keyName.toLowerCase()}" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <div class="acts"><button class="yes" data-wsave disabled aria-disabled="true">${replace ? `Replace ${pair}` : "Save"}</button></div></div>`;
   const pace = { off: "Paused project", light: "Light", focus: "Focus" }[w.pace] ?? "Light";
-  box.innerHTML = (inProject ? "" : `<h2>Wake</h2>`) + (w.configured ? `<div class="t"><b>${w.stopped === "refused" || w.stopped === "not_found" || w.stopped === "rejected" ? "⚠ Wake stopped working" : w.stopped === "unreachable" ? "⚠ Anthropic did not answer" : w.enabled ? "✓ Wake is set up" : "Wake is paused"}</b>
+  box.innerHTML = (inProject ? "" : `<h2>Wake</h2>`) + (w.configured ? `<div class="t"><b>${w.stopped === "refused" || w.stopped === "not_found" || w.stopped === "rejected" ? "⚠ Wake stopped working" : w.stopped === "unreachable" ? `⚠ ${vendor} did not answer` : w.enabled ? "✓ Wake is set up" : "Wake is paused"}</b>
       <div class="mut">${w.last_wake_at ? `Last started ${ago(w.last_wake_at)}${w.last_status && w.last_status >= 300 ? " (it did not go through)" : ""}` : "Has not started yet"} · ${w.wakes_24h} start${w.wakes_24h === 1 ? "" : "s"} in the last 24 hours${w.queued ? " · one is queued" : ""}</div>
-      ${w.stopped ? `<div class="mut" role="status">${esc(w.stopped === "refused" ? "Anthropic refused the token (it may have been revoked or mistyped). Its tasks are safe on the board. Choose Replace Fire URL and token and paste the new ones." : w.stopped === "not_found" ? "Anthropic could not find the routine (the Fire URL is wrong or the routine was deleted). Replace the Fire URL and token." : w.stopped === "rejected" ? "Anthropic rejected the request. Replace the Fire URL and token." : "Anthropic did not answer. It tries again by itself; nothing is lost.")}</div>` : ""}
+      ${w.stopped ? `<div class="mut" role="status">${esc(w.stopped === "refused" ? `${vendor} refused the ${keyName.toLowerCase()} (it may have been revoked or mistyped). Its tasks are safe on the board. Choose Replace ${pair} and paste the new ones.` : w.stopped === "not_found" ? `${vendor} could not find the routine (the address is wrong or the routine was deleted). Replace the ${pair}.` : w.stopped === "rejected" ? `${vendor} rejected the request. Replace the ${pair}.` : `${vendor} did not answer. It tries again by itself; nothing is lost.`)}</div>` : ""}
       <div class="stl"><span>${esc(wakeLine(w))}</span></div>
       ${w.pace && !inProject ? `<div class="mut">How often is set on its project: <b>${pace}</b>. Open the project to change it.</div>` : ""}
-      <div class="acts"><button data-wtoggle="${!w.enabled}">${w.enabled ? "Pause" : "Resume"}</button><button data-wreplace>Replace Fire URL and token</button><button data-wremove>Remove</button></div></div><div id="wrep" hidden>${form(true)}</div>`
+      <div class="acts"><button data-wtoggle="${!w.enabled}">${w.enabled ? "Pause" : "Resume"}</button><button data-wreplace>Replace ${pair}</button><button data-wremove>Remove</button></div></div><div id="wrep" hidden>${form(true)}</div>`
+    : grok ? `<p class="mut">Wake lets this bot start by itself when you give it work. Ask the bot for a routine with a webhook trigger, open the routine in Grok, and copy what it shows under <b>Webhook</b>.</p>${form(false)}`
     : `<p class="mut">Wake lets this bot start by itself when you give it work. You set it up once per bot: a scheduled task in its Claude project, plus a Fire URL and token. About 3 minutes:</p>
        <ol class="mut"><li><button data-wcopy>Copy the chat message</button> and paste it into a chat in this project. Claude makes the scheduled task <b>Quorumplane wake</b> for you (it does not run it).</li>
          <li>Open <b>claude.ai/code/routines</b>, open that task, tap its menu, then <b>Edit</b>. At the Trigger row tap <b>+</b> and choose <b>API</b>. Copy the <b>Fire URL</b>.</li>
@@ -560,13 +610,13 @@ async function drawWake(box, botId, botName = "", inProject = false, noClaude = 
     const q = (x) => e.target.closest(x);
     if (q("[data-wcopy]")) { try { await navigator.clipboard.writeText(wakeChatMessage(botName)); say("Copied. Paste it into a chat in this project."); } catch { say("Could not copy. Select the text in the Claude project's own steps instead."); } }
     else if (q("[data-wreplace]")) box.querySelector("#wrep").hidden = false;
-    else if (q("[data-wtoggle]")) { const r2 = await sb.rpc("owner_set_wake_enabled", { p_bot: botId, p_enabled: q("[data-wtoggle]").dataset.wtoggle === "true" }); if (r2.error) say(WAKE_ERR[r2.error.message] ?? r2.error.message); else drawWake(box, botId, botName, inProject); }
+    else if (q("[data-wtoggle]")) { const r2 = await sb.rpc("owner_set_wake_enabled", { p_bot: botId, p_enabled: q("[data-wtoggle]").dataset.wtoggle === "true" }); if (r2.error) say(WAKE_ERR[r2.error.message] ?? r2.error.message); else drawWake(box, botId, botName, inProject, platform); }
     else if (q("[data-wremove]")) { const b = q("[data-wremove]"); if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Tap again to remove"; return; }
-      const r2 = await sb.rpc("owner_clear_wake", { p_bot: botId }); if (r2.error) say(WAKE_ERR[r2.error.message] ?? r2.error.message); else drawWake(box, botId, botName, inProject); }
+      const r2 = await sb.rpc("owner_clear_wake", { p_bot: botId }); if (r2.error) say(WAKE_ERR[r2.error.message] ?? r2.error.message); else drawWake(box, botId, botName, inProject, platform); }
     else if (q("[data-wsave]")) { const f = q(".wform"), url = f.querySelector("[data-wurl]").value.trim(), tok = f.querySelector("[data-wtok]").value.trim();
       const r2 = await sb.rpc("owner_set_wake", { p_bot: botId, p_url: url, p_token: tok });
       f.querySelector("[data-wurl]").value = ""; f.querySelector("[data-wtok]").value = "";   // never kept on screen
-      if (r2.error) say(WAKE_ERR[r2.error.message] ?? "Could not save. " + (r2.error.message ?? "")); else { await drawWake(box, botId, botName, inProject); say("Saved. Wake is set up."); } }
+      if (r2.error) say(grok && r2.error.message === "wake_url_invalid" ? "That does not look like the web address. It starts with https://." : WAKE_ERR[r2.error.message] ?? "Could not save. " + (r2.error.message ?? "")); else { await drawWake(box, botId, botName, inProject, platform); say("Saved. Wake is set up."); } }
   };
 }
 // A bot that runs its own routine (the chief of staff, an observer) has nothing to set: it says so, and shows what it did.
@@ -602,8 +652,9 @@ async function openBot(el, id, tab0, mode, hasUsage) {
       const c = d.counts;
       x.innerHTML = `<p class="mut">${esc(b.platform ?? "")}${b.model ? " · " + esc(b.model) : ""} · last seen ${ago(b.last_seen)} · last action ${ago(d.last_event_at)}</p>
         <div class="stats"><div class="stat"><b>${c.holding}</b>working on</div><div class="stat"><b>${c.assigned}</b>assigned</div><div class="stat"><b>${c.entries}</b>records</div><div class="stat"><b>${c.events_7d}</b>actions in 7 days</div></div>
-        <h2>Works on</h2>${d.projects.map(prow).join("") || '<p class="mut">No project yet.</p>'}
+        ${b.role === "observer" ? "" : '<div class="sched"></div>'}<h2>Works on</h2>${d.projects.map(prow).join("") || '<p class="mut">No project yet.</p>'}
         ${d.sub_bots.length ? `<h2>Project bots under this connection</h2>${d.sub_bots.map((s) => `<button class="rowb" data-bot="${s.id}"><b>${esc(s.display_name || s.name)}</b><span class="s">${esc(rn(s.role))}${s.paused ? " · paused" : ""}</span></button>`).join("")}` : ""}`;
+      const sch = x.querySelector(".sched"); if (sch) drawSchedule(sch, { sb, esc, botId: id, projects: d.projects.filter((p) => !p.private), demo: DEMO, canStart: canWake(b.platform) });
     },
     logs: async (x) => feed(x, (before) => sb.rpc("owner_bot_activity", { p_id: id, p_before: before, p_limit: 30 })),
     knowledge: async (x) => { const r = await sb.rpc("owner_bot_knowledge", { p_id: id, p_limit: 30 }); x.innerHTML = r.error ? `<p class="mut">${esc(r.error.message)}</p>` : knowledge(r.data); },
@@ -621,7 +672,7 @@ async function openBot(el, id, tab0, mode, hasUsage) {
         <div id="capbox"></div>`;
       C.drawCapabilities(x.querySelector("#capbox"));
       x.insertAdjacentHTML("beforeend", '<div id="wakebox"></div>');
-      if (!["observer", "chief_of_staff"].includes(b.role)) drawWake(x.querySelector("#wakebox"), id, b.name, false, !canWake(b.platform)); else drawOwnRoutine(x.querySelector("#wakebox"), id);
+      if (!["observer", "chief_of_staff"].includes(b.role)) drawWake(x.querySelector("#wakebox"), id, b.name, false, b.platform ?? ""); else drawOwnRoutine(x.querySelector("#wakebox"), id);
     },
     tasks: async (x) => {
       const r = await sb.rpc("owner_bot_tasks", { p_id: id, p_limit: 50 }); if (r.error) return void (x.innerHTML = `<p class="mut">${esc(r.error.message)}</p>`);
@@ -853,6 +904,14 @@ export async function taskDetail(id, after) {
 // ---------- tasks (Reminders style) ----------
 const TK_TABS = [["all", "All tasks", "M9 6h11 M9 12h11 M9 18h11 M4 6h.01 M4 12h.01 M4 18h.01"], ["mine", "My tasks", "M12 4a4 4 0 100 8 4 4 0 000-8z M5 20a7 7 0 0114 0"]];
 let selected = null, lastGroup = "", inboxAll = false, quickPrivate = false, doneOpen = new Set(), collapsed = new Set(JSON.parse(pref("tcol", "[]")));
+// The "Done: ... Undo" note at the foot of the screen after a tick, on Tasks and on Today. An empty message takes it away.
+export function undoNote(m, onUndo) {
+  let n = document.getElementById("tkundo"); if (!m) return void n?.remove();
+  if (!n) { n = document.createElement("div"); n.id = "tkundo"; n.setAttribute("role", "status"); n.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:5.5rem;z-index:30;background:var(--ink,#222);color:var(--bg,#fff);padding:.55rem .9rem;border-radius:10px;max-width:90vw;font-size:.9rem;box-shadow:0 2px 10px #0004"; document.body.appendChild(n); }
+  n.onclick = (e) => { if (e.target.closest("[data-untick]")) onUndo(e); };
+  n.innerHTML = `${esc(m)} <button data-untick style="margin-left:.6rem;color:inherit;background:none;border:0;text-decoration:underline;font:inherit;cursor:pointer">Undo</button>`; clearTimeout(n._t); n._t = setTimeout(() => n.remove(), 8000);
+}
+
 export async function drawTasks(main) {
   const withSnz = await snoozeSupported();
   const [tr, pr, bt] = await Promise.all([
@@ -897,9 +956,7 @@ export async function drawTasks(main) {
   main.querySelector(".tlist")?.insertAdjacentHTML("beforeend", MANAGE);
   const rerender = () => C.draw();
   let inflight = 0, settle = 0, lastTick = null, swiped = 0;
-  const tickNote = (m) => { let n = document.getElementById("tkundo"); if (!m) return void n?.remove(); if (!n) { n = document.createElement("div"); n.id = "tkundo"; n.setAttribute("role", "status"); n.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:5.5rem;z-index:30;background:var(--ink,#222);color:var(--bg,#fff);padding:.55rem .9rem;border-radius:10px;max-width:90vw;font-size:.9rem;box-shadow:0 2px 10px #0004"; document.body.appendChild(n); }
-    n.onclick = (e) => { if (e.target.closest("[data-untick]")) main.onclick(e); };   // the note outlives redraws: it undoes with the screen that last wrote it
-    n.innerHTML = `${esc(m)} <button data-untick style="margin-left:.6rem;color:inherit;background:none;border:0;text-decoration:underline;font:inherit;cursor:pointer">Undo</button>`; clearTimeout(n._t); n._t = setTimeout(() => n.remove(), 8000); };
+  const tickNote = (m) => undoNote(m, (e) => main.onclick(e));   // the note outlives redraws: it undoes with the screen that last wrote it
   const doMove = async (id, to) => { const r = await sb.rpc("owner_move_task", { p_id: id, p_to: to }); if (r.error) err(r.error); rerender(); };
   // Move a task to a group. Inbox and Private have no project; they differ in the private mark.
   const dropTo = async (t, key) => {

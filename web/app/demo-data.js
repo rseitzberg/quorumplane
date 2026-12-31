@@ -264,11 +264,15 @@ function demoRpc(D, fn, a) {
         cap: { tasks: 500, entries: 500, requests: 500, starts: 75 }, would_be: { tasks: 10, entries: 20, requests: 10, starts: 2 }, days: [55, 48, 61, 50, 58, 44, 60 - i * 7] })) });
     case "owner_limit_alerts": return ok([]);
     case "owner_set_project_wake_pace": case "owner_set_start_waits": case "owner_set_project_level": case "owner_close_project": case "owner_reopen_project": case "owner_set_limit_switch": case "owner_set_light_starts": case "owner_ack_limit_alert": case "owner_set_bot_limits": return ok({ ok: true });
+    case "owner_schedules": return ok(a.p_bot !== "b-quill" ? [] : [
+      { id: "s-check", kind: "checkin", times: ["08:00", "12:00", "16:00"], days: [1, 2, 3, 4, 5], time_zone: "America/Chicago", enabled: true, set_by: "owner", next: at(0.1) },
+      { id: "s-job", kind: "job", times: ["07:30"], days: [1], time_zone: "America/Chicago", title: "Draft the week's newsletter", details: "Read what shipped last week and write a first draft for review.", project_id: "p-newsletter", enabled: true, set_by: "owner", next: at(3) }]);
+    case "owner_save_schedule": case "owner_remove_schedule": return ok({ ok: true });
     case "owner_set_wake_limits": return ok({ ok: true });
     case "owner_set_daily_limits": return ok({ saved: true });
     case "owner_wake_status": return ok(a.p_bot === "b-quill" ? { configured: true, enabled: true, daily_cap: 75, pace: "focus", queued: false, last_wake_at: at(-3), last_status: 200, empty_in_a_row: 0, wakes_24h: 1, state: { state: "nothing_waiting" } } : { configured: false });
     case "owner_projects_list": return ok(D.projects.map((p) => { const ts = D.tasks.filter((t) => t.project_id === p.id && t.level === "project");
-      return { id: p.id, name: p.name, area: p.name.split(" - ")[0], state: p.state, private: false, last_touched: at(0), created_at: at(-30), open_tasks: ts.filter(open).length, in_review: ts.filter((t) => t.status === "review").length,
+      return { id: p.id, name: p.name, area: p.name.split(" - ")[0], state: p.state, private: false, last_touched: at(0, -([0.3, 5, 27, 2, 0.7, 52, 200, 900][D.projects.indexOf(p)] ?? 100)), created_at: at(-30), open_tasks: ts.filter(open).length, in_review: ts.filter((t) => t.status === "review").length,
         blocked: ts.filter((t) => t.status === "blocked").length, done_this_week: ts.filter((t) => t.status === "done" && new Date(t.completed_at) > Date.now() - 7 * DAY).length,
         bots: botsOf(p.id).map((b) => ({ id: b.id, name: b.name, display_name: b.name, role: b.role, paused: b.paused })) }; }));
     case "owner_project_overview": { const p = D.projects.find((x) => x.id === a.p_id); if (!p) return { data: null, error: { message: "project_not_found" } };
