@@ -10,7 +10,7 @@ import { sceneHtml } from "./scenes.js";
 const ITEM = new Set(["needs_human", "proposal", "rule_proposed", "memory_proposed", "join_requested", "sprint_proposed"]);
 const PROBLEM = new Set(["usage_blocked", "limit_switch_changed"]);
 const DONE = new Set(["entry", "daily_brief", "sprint_report", "review", "done", "memory_accepted", "chief_answered"]);
-const HIDE = new Set(["comment_reply", "owner_comment", "heartbeat", "selftest_run", "ping", "mood"]);   // never a post, never counted
+const HIDE = new Set(["daily_brief_read", "comment_reply", "owner_comment", "heartbeat", "selftest_run", "ping", "mood"]);   // never a post, never counted
 const COLORS = ["#2456d6", "#0f766e", "#9a5b00", "#7a3e9d", "#a8442a", "#3b6b2f", "#8a3b5c", "#34607a"];
 const color = (n) => { let h = 0; for (const c of String(n ?? "")) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; };
 // 1 needs the owner, 2 a problem, 3 finished work, 4 everything else

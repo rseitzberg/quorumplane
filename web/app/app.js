@@ -83,8 +83,7 @@ function shell() {
     const ur = t.closest("[data-urange]"), us = t.closest("[data-usort]");
     if (ur || us) { try { localStorage.setItem(ur ? "qp_urange" : "qp_usort", (ur ?? us).dataset[ur ? "urange" : "usort"]); } catch { /* private mode */ } return void draw(); }
     const sw = t.closest("[data-sub]"); if (sw) { sub[view] = sw.dataset.sub; route = null; history.replaceState(null, "", "#" + view); return void draw(); }
-    const b = t.closest("[data-brief]");
-    if (b) { const o = b.classList.toggle("open"); b.setAttribute("aria-expanded", String(o)); b.querySelector(".more2").textContent = o ? "Show less ▴" : "Read more ▾"; }
+    const tt = t.closest("[data-ttab]"); if (tt) showTab(tt.closest("main"), tt.dataset.ttab);
   });
   $("modeT").onclick = () => window.QPtheme.toggle();
   window.QPtheme.apply();
@@ -171,18 +170,17 @@ async function draw() {
   if (my !== drawSeq) return;
   if (!DEMO && (await isOwner())) refreshBadge();
   if (sub[view] === "manage" && ["bots", "tasks"].includes(view)) $("main").insertAdjacentHTML("afterbegin", V.subSwitch(view, "manage"));
-  if (DEMO && view !== "settings") $("main").querySelectorAll("button:not([data-actmore],[data-how],[data-full],[data-openev],[data-back],[data-tab],[data-bot],[data-task],.rowb,.kcard,[data-info],[data-go],[data-brief],[data-open],[data-sub],[data-wake],[data-pv],[data-urange],[data-usort],[data-fold],[data-qfold],[data-donefold],[data-inboxmore],[data-select],[data-detail],[data-goto],[data-connect],.gh,.rt,.pcard,.prow,[data-lgo],[data-lhidden],[data-lt],[data-lon],[data-lq],[data-lcopy]),input,select,textarea").forEach((el) => { el.disabled = true; });
+  if (DEMO && view !== "settings") $("main").querySelectorAll("button:not([data-actmore],[data-how],[data-full],[data-openev],[data-back],[data-tab],[data-bot],[data-task],.rowb,.kcard,[data-info],[data-go],[data-ttab],[data-open],[data-sub],[data-wake],[data-pv],[data-urange],[data-usort],[data-fold],[data-qfold],[data-donefold],[data-inboxmore],[data-select],[data-detail],[data-goto],[data-connect],.gh,.rt,.pcard,.prow,[data-lgo],[data-lhidden],[data-lt],[data-lon],[data-lq],[data-lcopy]),input,select,textarea").forEach((el) => { el.disabled = true; });
 }
 // Put the finished page where the old one was, keeping what the person had open, typed or scrolled meanwhile.
 function swapIn(oldMain, freshMain, oldSheets) {
   const y = scrollY, typed = document.activeElement, field = typed?.id && oldMain.contains(typed) && /^(INPUT|TEXTAREA)$/.test(typed.tagName) ? { id: typed.id, value: typed.value } : null;
   const openOnes = [...oldMain.querySelectorAll("details")].map((d) => [d.querySelector("summary")?.textContent, d.open]);
-  const folds = [...oldMain.querySelectorAll("[data-qfold][aria-expanded=true]")].map((b) => b.textContent), brief = oldMain.querySelector("[data-brief].open");
+  const folds = [...oldMain.querySelectorAll("[data-qfold][aria-expanded=true]")].map((b) => b.textContent);
   const side = [...oldMain.querySelectorAll(".kb")].map((e) => e.scrollLeft), inSheet = oldSheets.filter((e) => e.matches(".sheet")).map((e) => [e.scrollTop, e.querySelector(".kb")?.scrollLeft ?? 0]);
   oldMain.remove(); freshMain.removeAttribute("style");
   freshMain.querySelectorAll("details").forEach((d) => { const was = openOnes.find(([t]) => t === d.querySelector("summary")?.textContent); if (was) d.open = was[1]; });
   freshMain.querySelectorAll("[data-qfold]").forEach((b) => { if (folds.includes(b.textContent.replace("▸", "▾"))) b.click(); });
-  if (brief) freshMain.querySelector("[data-brief]:not(.open)")?.click();
   oldSheets.forEach((e) => e.remove()); document.body.classList.remove("swapping");
   if (!route) document.querySelectorAll(".sheet[data-route]").forEach((sh) => { const d = sh.previousElementSibling; if (d?.classList.contains("dim")) d.remove(); sh.remove(); });   // closed while the page was being rebuilt
   [...document.querySelectorAll(".sheet[data-route]")].forEach((e, i) => { if (!inSheet[i]) return; e.style.animation = "none"; e.scrollTop = inSheet[i][0]; const kb = e.querySelector(".kb"); if (kb) kb.scrollLeft = inSheet[i][1]; });
@@ -522,6 +520,34 @@ async function sheetAct(btn) {
   if (r?.error) return void alert(r.error.message === "status_path_refused" ? "That task has already moved on." : r.error.message);
   closeSheet(); if (kind !== "c-fix") dropRow(id); draw();
 }
+// Today is split into four tabs, one for each kind of thing. On a phone a tab is its icon and count.
+const TTABS = [["brief", "Daily brief", "M6 3h9l4 4v14H6z M15 3v4h4 M9 11h7 M9 14h7 M9 17h4"], ["action", "Action needed", "M5 21V4 M5 4h11l-2 4 2 4H5"],
+  ["tasks", "Today's tasks", "M5 4h14v16H5z M8 12l3 3 5-6"], ["waiting", "Waiting on", "M7 3h10 M7 21h10 M8 3v3l4 6-4 6v3 M16 3v3l-4 6 4 6v3"]];
+let todayPick = null;   // { tab, at }: the tab on show, kept through redraws and while away for under half an hour
+const tabBadge = (n, cls = "") => (n === "dot" ? `<span class="n dot ${cls}"></span>` : n ? `<span class="n ${cls}">${n}</span>` : "");
+const tabName = (label, n, note) => [label, n && n !== "dot" ? n : "", note].filter(Boolean).join(", ");
+const todayTabs = (badges) => `<div class="ttabs" role="tablist" aria-label="Today">${TTABS.map(([k, label, d]) => { const [n, cls, note] = badges[k] ?? [];
+  return `<button role="tab" data-ttab="${k}" aria-controls="tp-${k}" aria-selected="false" aria-label="${esc(tabName(label, n, note))}" title="${esc(label)}"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg><span class="lbl">${esc(label)}</span>${tabBadge(n, cls)}</button>`; }).join("")}</div>`;
+const todayPanel = (k, html) => `<div role="tabpanel" id="tp-${k}" data-tpanel="${k}" aria-label="${esc(TTABS.find((t) => t[0] === k)[1])}" hidden>${html}</div>`;
+function showTab(main, k) {
+  todayPick = { tab: k, at: Date.now() };
+  main.querySelectorAll("[data-ttab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.ttab === k)));
+  main.querySelectorAll("[data-tpanel]").forEach((x) => { x.hidden = x.dataset.tpanel !== k; });
+}
+// The latest brief, with whether it has been read; a database released before that has no such columns.
+async function latestBrief() {
+  const q = (cols) => sb.from("daily_briefs").select(cols).order("day", { ascending: false }).limit(1);
+  const r = await q("day,bot,body,read_at,read_by");
+  return r.error ? q("day,bot,body") : r;
+}
+function briefHtml(brief, owner) {
+  if (!brief) return '<p class="mut quiet">No daily brief yet. Your chief of staff writes it.</p>';
+  const can = owner && "read_at" in brief;
+  const foot = !can ? "" : brief.read_at
+    ? `<p class="mut bfoot" role="status">✓ Read ${esc(ago(brief.read_at))} · marked by ${brief.read_by === "owner" ? "you" : who(brief.read_by)}. <button class="link" data-bread="0" data-day="${esc(brief.day)}">Mark as unread</button></p>`
+    : `<div class="acts"><button class="yes" data-bread="1" data-day="${esc(brief.day)}">Mark as read</button></div>`;
+  return `<div class="t briefc" data-briefcard><span class="mut">DAILY BRIEF · ${esc(dshort(brief.day))} · ${who(brief.bot)}</span><div class="bt">${esc(brief.body)}</div>${foot}</div>`;
+}
 async function drawView() {
   const main = $("main");
   try { const nm = await Promise.race([sb.from("bots").select("name,display_name").not("display_name", "is", null), new Promise((_, no) => setTimeout(no, 3000))]); NAMES = Object.fromEntries((nm.data ?? []).map((b) => [b.name, b.display_name])); } catch { NAMES = {}; }
@@ -536,7 +562,7 @@ async function drawView() {
       (() => { let q = sb.from("tasks").select("id,title,details,status,place,minutes,energy,needs_human,source_task,due,project_id").eq("level", "personal").not("status", "in", "(done,dropped,someday)").or(`due.lte.${V.ymd(0)},needs_human.eq.true`);
         if (SNZ_ON) q = q.or(`snoozed_until.is.null,snoozed_until.lte.${nowIso}`);   // snoozed tasks stay off Today until their time
         return q.order("due").limit(30); })(),
-      sb.rpc("is_owner"), sb.from("daily_briefs").select("day,bot,body").order("day", { ascending: false }).limit(1), sb.rpc("owner_chief_status"),
+      sb.rpc("is_owner"), latestBrief(), sb.rpc("owner_chief_status"),
       SNZ_ON ? sb.from("tasks").select("id,title,snoozed_until").eq("level", "personal").gt("snoozed_until", nowIso).not("status", "in", "(done,dropped)").order("snoozed_until").limit(20) : Promise.resolve({ data: [] }),
       V.suggestedClosings()]);
     const owner = DEMO || io.data === true;
@@ -556,7 +582,6 @@ async function drawView() {
     const needN = (t) => (t.needs_human ? 0 : 1);
     const mine = (me.data ?? []).filter((t) => !t.needs_human).slice().sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : 0) || needN(a) - needN(b));
     const { dec, rvs, pjn } = B, pj = { data: B.pj }, bc = boardCounts(B), anyWait = bc.urgent + bc.action + bc.review > 0;
-    const section = (cls, ic, title, items, go, rowFn) => `${heading(cls, ic, title, items.length, go)}${items.slice(0, 3).map(rowFn).join("")}${items.length > 3 ? `<button class="more" data-go="${go}">See all ${items.length} ›</button>` : ""}`;
     const brief = (br.data ?? [])[0];
     // First run: an empty project gets three steps with ticks instead of a bare "nothing here".
     let firstRun = "";
@@ -567,17 +592,31 @@ async function drawView() {
         [(nd.count ?? 0) > 0, "Approve or finish something", "When a bot asks, or finishes work, it shows up here under Today. Tap it to answer or approve.", ""]];
       firstRun = `<div class="t" id="firstrun"><b>Getting started</b><div class="mut">Three steps. Each gets a tick when it is done, and this card goes away once you have projects.</div>${st.map(([ok, t, d, b], i) => `<div class="step"><span class="tick ${ok ? "on" : ""}" aria-hidden="true">${ok ? "✓" : i + 1}</span><div><b>${t}</b>${ok ? ' <span class="mut">done</span>' : ""}<div class="mut">${d}</div>${ok ? "" : b}</div></div>`).join("")}</div>`;
     }
-    main.innerHTML = `${brief ? `<button class="t brief" data-brief aria-expanded="false"><span class="mut">DAILY BRIEF · ${esc(dshort(brief.day))} · ${who(brief.bot)}</span><span class="bt">${esc(brief.body)}</span><span class="more2">Read more ▾</span></button>` : ""}
-      ${owner ? (!(pj.data ?? []).length && !anyWait && !mine.length ? firstRun : !anyWait ? '<p class="mut">Nothing needs you right now.</p>' : "") : io.data === false ? '<p class="mut">Sign in as the owner to see proposals.</p>' : '<p class="mut"><b>Could not load your approvals.</b> Reload the page; if it keeps happening, sign out and sign in again.</p>'}
+    // Which tab opens: the one already on show; otherwise whatever needs the owner, then an unread brief, then today's tasks.
+    const unread = !!brief && "read_at" in brief && !brief.read_at;
+    const tab = todayPick && Date.now() - todayPick.at < 18e5 ? todayPick.tab : anyWait || sg.length || lastClosed?.length ? "action" : unread ? "brief" : "tasks";
+    const nWait = bc.urgent + bc.action + bc.review, overdue = mine.some((t) => t.due < V.ymd(0));
+    const badges = { brief: unread ? ["dot", "", "unread"] : [], action: nWait ? [nWait, bc.urgent ? "u" : "o", bc.urgent ? "urgent" : ""] : sg.length ? ["dot", "o", "suggestions"] : [],
+      tasks: [mine.length, overdue ? "u" : "", overdue ? "overdue" : ""] };
+    main.innerHTML = `${owner ? (!(pj.data ?? []).length && !anyWait && !mine.length ? firstRun : "") : io.data === false ? '<p class="mut">Sign in as the owner to see proposals.</p>' : '<p class="mut"><b>Could not load your approvals.</b> Reload the page; if it keeps happening, sign out and sign in again.</p>'}
       ${(() => { const c = cs.error ? null : cs.data; if (!c?.exists || !(c.silent || c.stopped)) return ""; const n = bc.urgent + bc.action + bc.review;   // the same numbers as the headers below
         const why = c.stopped ? (c.paused ? "is paused" : "was stopped by the usage limit") : c.silent_hours == null ? "has not connected yet" : `has been silent for ${Math.round(c.silent_hours)} hours`;
         return `<div class="t warnbox" role="status"><b>⚠ Your chief of staff ${why}.</b><div class="mut">${n ? `${n} thing${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} for you (${bc.urgent + bc.action} need action, ${bc.review} in review). Alerts that come through it may not reach you, so check here.` : "Alerts that come through it may not reach you."}</div></div>`; })()}
-      ${owner ? boardHtml(B) : ""}
-      ${owner ? V.suggestedHtml(sg, lastClosed) : ""}
+      ${todayTabs(badges)}
       ${lastSnooze ? `<p class="mut" role="status" data-snzmsg>Snoozed: ${esc(lastSnooze.title)} until ${esc(V.snoozeWhen(lastSnooze.until))}. <button class="link" data-snzundo="${esc(lastSnooze.id)}">Undo</button></p>` : ""}
-      ${section("m", "☐", "Your tasks", mine, "tasks", (t) => taskRow(t, pjn))}${mine.length ? "" : '<p class="mut quiet">Nothing is due today.</p>'}
-      ${(sn.data ?? []).length ? `<p class="mut quiet">${sn.data.length} snoozed · next back ${esc(V.snoozeWhen(sn.data[0].snoozed_until))}. <button class="link" data-go="tasks">See in Tasks</button></p>` : ""}
+      ${todayPanel("brief", briefHtml(brief, owner))}
+      ${todayPanel("action", `${owner && !anyWait ? '<p class="mut">Nothing needs you right now.</p>' : ""}${owner ? boardHtml(B) + V.suggestedHtml(sg, lastClosed) : ""}`)}
+      ${todayPanel("tasks", `${heading("m", "☐", "Today's tasks", mine.length, "tasks")}${mine.map((t) => taskRow(t, pjn)).join("")}${mine.length ? "" : '<p class="mut quiet">Nothing is due today.</p>'}
+        ${(sn.data ?? []).length ? `<p class="mut quiet">${sn.data.length} snoozed · next back ${esc(V.snoozeWhen(sn.data[0].snoozed_until))}. <button class="link" data-go="tasks">See in Tasks</button></p>` : ""}`)}
+      ${todayPanel("waiting", '<p class="mut quiet" data-wnone>Loading…</p>')}
       ${pushOk ? `<p><button id="push">Turn on phone notifications</button> <span class="mut" id="pushmsg"></span></p>` : ""}`;
+    showTab(main, tab);
+    main.querySelector("[data-bread]")?.addEventListener("click", async (e) => {
+      const b = e.currentTarget; b.disabled = true;
+      const r = await sb.rpc("owner_mark_brief_read", { p_day: b.dataset.day, p_read: b.dataset.bread === "1" });
+      if (r.error) { b.disabled = false; return void alert(r.error.message); }
+      draw();
+    });
     lastSnooze = null;   // shown once, until the next screen
     lastClosed = null;
     if (owner) V.wireSuggested(main, (closed) => { lastClosed = closed; draw(); refreshBadge(); });
@@ -596,6 +635,9 @@ async function drawView() {
       } catch (err) { msg.textContent = String(err.message ?? err); }
     };
     await Promise.allSettled(late);
+    const wnone = main.querySelector("[data-wnone]");
+    if (wnone) { if (wnone.parentElement.children.length > 1) wnone.remove(); else wnone.textContent = "Nothing is waiting."; }
+    showTab(main, todayPick.tab);   // a tab tapped while this was loading stays
   } else if (view === "tasks") {
     const [tr, pr] = await Promise.all([
       sb.from("tasks").select("id,title,details,status,due,priority,project_id,repeat,private,completed_at,needs_human,place,minutes,energy")
@@ -1016,7 +1058,7 @@ async function drawWaiting(main, B) {
   const r = await sb.rpc("owner_waiting_on");
   if (r.error || !r.data?.groups || !r.data.total) return;
   const G = [["owner", "On you"], ["project", "On another project"], ["person", "On someone else"], ["date", "On a date"], ["none", "No reason given yet"]];
-  const HELP = { owner: "A bot needs something from you. Look for it under Requests from bots on this screen and answer it there; the bot carries on once you do.",
+  const HELP = { owner: "A bot needs something from you. Look for it under the Action needed tab and answer it there; the bot carries on once you do.",
     project: "Another project has to finish something first. Open that project to see where it stands. You can ask your chief of staff to chase it.",
     person: "Someone outside has to reply. You can nudge them yourself, or tell the project what they said so it can carry on.",
     date: "Nothing to do until that date. If the date has passed, open the project and tell the bot to carry on.",
@@ -1033,17 +1075,19 @@ async function drawWaiting(main, B) {
       acts: i.project_id ? `<div class="acts"><button class="yes" data-goto="projects/${esc(i.project_id)}">Open the project</button></div>` : "" };
     return `<div class="wrow2"><button class="rt" data-info="${esc(key)}"><b>${esc(i.title)}</b><small>${esc(i.project ?? "No project")} · ${what}${i.next ? " Next: " + esc(i.next) : ""} · ${age(i)}</small></button>${infoBtn(key)}</div>`;
   };
-  const box = document.createElement("details"); box.className = "waiting"; box.open = (r.data.counts.owner ?? 0) > 0 || (r.data.counts.none ?? 0) > 0;
+  const panel = main.querySelector('[data-tpanel="waiting"]'), tabBtn = main.querySelector('[data-ttab="waiting"]'); if (!panel) return;
+  const box = document.createElement("details"); box.className = "waiting"; box.open = true;
   box.innerHTML = `<summary class="hd ${r.data.counts.owner ? "o" : "q"}"><span aria-hidden="true">⏳</span><span>Waiting on</span><span class="n">${r.data.total}</span></summary>${G.filter(([k]) => (r.data.groups[k] ?? []).length).map(([k, t]) => `<h3>${t} (${r.data.counts[k]})</h3>${r.data.groups[k].map(row).join("")}`).join("")}`;
-  const anchor = main.querySelector('.hd[data-go="tasks"]');
-  if (anchor) anchor.insertAdjacentElement("beforebegin", box); else main.appendChild(box);
+  panel.prepend(box);
+  tabBtn?.insertAdjacentHTML("beforeend", tabBadge(r.data.total, r.data.counts.owner ? "o" : ""));
+  tabBtn?.setAttribute("aria-label", tabName("Waiting on", r.data.total));
 }
 async function drawQuiet(main) {
   const r = await sb.rpc("owner_quiet_projects");
   if (r.error || !r.data?.length) return;
   const box = document.createElement("div");
   box.innerHTML = `<h2>Quiet projects (${r.data.length})</h2>${r.data.map((q) => `<div class="t"><b>${esc(q.name)}</b><small>${q.days_quiet} days without movement · ${q.open_tasks} unfinished task${q.open_tasks === 1 ? "" : "s"} · ${esc(q.state)}</small></div>`).join("")}`;
-  main.appendChild(box);
+  (main.querySelector('[data-tpanel="waiting"]') ?? main).appendChild(box);
 }
 
 // How much the bots may add in a day: new tasks, knowledge entries and requests to Robert, each per bot and shared by
