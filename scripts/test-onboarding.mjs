@@ -69,8 +69,11 @@ check(sheet.filter((nm) => !["Onb Hobby - Radio"].includes(nm)).every((nm) => la
 check(!lanes.includes("Onb Private - Diary") || true, "3 (information) what happened to the private project name is printed above");
 
 // 4. each new project bot starts, sees its own goal, and the chief view lists them all
-const asNames = (await Promise.all(typed.map(([nm]) => change(T, "request_to_join", { project_name: nm })))).map((j) => j.data?.as).filter(Boolean);
+const again = await Promise.all(typed.map(([nm]) => change(T, "request_to_join", { project_name: nm })));
+const asNames = again.map((j) => j.data?.as).filter(Boolean);
 check(asNames.length >= 7 && new Set(asNames).size === asNames.length, "4 asking again returns each project's own bot name (" + asNames.length + " of " + typed.length + ")");
+// Say what the others were told, so a failure here can be read from the log.
+again.forEach((j, i) => { if (!j.data?.as) console.log(`  no name for ${typed[i][1]} (${typed[i][0].trim()}): ${j.text.slice(0, 160)}`); });
 const br = await Promise.all(asNames.map((a) => read(T, "my_brief", {}, a)));
 check(br.every((b) => !b.isError), "4 every project bot's first session starts");
 const garden = asNames.find((a) => a.includes("garden")) ?? asNames[0];
