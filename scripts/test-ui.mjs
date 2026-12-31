@@ -66,7 +66,10 @@ async function touchSwipe(page, row, dx, hold) {
 }
 async function touchDrag(page, handle, targetSel, where = 0.5) {
   const cdp = await page.context().newCDPSession(page);
-  await handle.evaluate((e) => { e.scrollIntoView({ block: "start" }); scrollBy(0, -140); }); await page.waitForTimeout(200);
+  await handle.evaluate((e) => { e.scrollIntoView({ block: "start" }); scrollBy(0, -140); });
+  const above = await page.locator(targetSel).first().boundingBox();
+  if (above && above.y < 110) await page.evaluate((dy) => scrollBy(0, dy), above.y - 130);   // a target above the finger: bring it into view first
+  await page.waitForTimeout(200);
   const a = await handle.boundingBox(), vp = page.viewportSize(), t = page.locator(targetSel).first();
   const x = a.x + a.width / 2, y = a.y + a.height / 2, touch = (type, px, py) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: px, y: py }] });
   await touch("touchStart", x, y);
@@ -304,6 +307,20 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
     const b = await g.boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2, t = (type, py) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: py }] });
     await t("touchStart", y); for (let i = 1; i <= 8; i++) await t("touchMove", y - 70 * i / 8); await p.waitForTimeout(400); await shot(p, `${dname}-drag`);
     for (let i = 1; i <= 8; i++) await t("touchMove", y - 70 + 70 * i / 8); await t("touchEnd"); await settle(p); }
+  // the bots' tasks are listed with their project: no tick circle, only the details button
+  await rest("tasks", "POST", { title: `Draft the welcome page ${dname}`, level: "project", status: "doing", project_id: wk.id, owner: "writer" });
+  await p.reload(); await p.waitForTimeout(900);
+  { const row = p.locator(".bt", { hasText: `Draft the welcome page ${dname}` });
+    check(pre + "a bot's task is listed on Tasks without a tick circle", (await row.count()) === 1 && (await row.locator(".ck").count()) === 0 && (await row.locator(".info").count()) === 1);
+    await row.evaluate((e) => e.scrollIntoView({ block: "center" })); await shot(p, `${dname}-tasks-all`);
+    await row.locator(".info").tap(); await p.waitForSelector(".sheet [data-f=title]");
+    check(pre + "its details open, with no Mark done", (await p.locator(".sheet [data-complete]").count()) === 0);
+    await p.locator(".sheet [data-close]").last().tap(); await p.waitForTimeout(400); }
+  await p.locator('[data-tkview="mine"]').tap(); await p.waitForTimeout(1200); await shot(p, `${dname}-tasks-mine`);
+  check(pre + "My tasks shows only what is yours to tick", (await p.locator(".bt").count()) === 0 && (await p.locator("main .tk .ck").count()) > 0);
+  await p.reload(); await p.waitForTimeout(900);
+  check(pre + "the chosen tab is remembered", (await p.locator('[data-tkview="mine"]').getAttribute("aria-selected")) === "true");
+  await p.locator('[data-tkview="all"]').tap(); await p.waitForTimeout(1200);
   // move to… without dragging
   await p.reload(); await p.waitForTimeout(900);
   await p.locator(".tk", { hasText: `Write launch email ${dname}` }).locator("[data-select]").tap(); await settle(p);
