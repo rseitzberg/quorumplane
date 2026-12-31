@@ -1,6 +1,6 @@
 -- Why a rule changed is kept, bots can read it, and going against it is pointed out (made-up data).
 begin;
-select plan(21);
+select plan(24);
 insert into public.owners (user_id) values ('aaaaaaaa-0000-4000-8000-000000000098');
 insert into public.bots (id, name, platform, role) values
   ('cccccccc-0000-4000-8000-000000000981', 'rr-worker', 'test', 'worker'),
@@ -73,5 +73,13 @@ select throws_ok($$select public.rule_history('cccccccc-0000-4000-8000-000000000
 reset role;
 select ok(not has_function_privilege('anon', 'public.rule_history(uuid,text,integer)', 'execute')
   and not has_function_privilege('authenticated', 'public.rule_history(uuid,text,integer)', 'execute'), 'only the rules server can call it');
+
+-- a change far into a long rule is still visible
+select public._rule_put('guide:rr-long', repeat('same words ', 60) || 'then ask the owner first.', 'seed', 'default');
+select public._rule_put('guide:rr-long', repeat('same words ', 60) || 'then just go ahead.', 'owner', 'faster');
+select set_config('rr.long', public.rule_history('cccccccc-0000-4000-8000-000000000982', 'guide:rr-long')::text, true);
+select ok(current_setting('rr.long')::jsonb->'changes'->0->'removed'->>0 like '…%ask the owner first.', 'the removed words show');
+select ok(current_setting('rr.long')::jsonb->'changes'->0->'added'->>0 like '…%just go ahead.', 'and the added ones');
+select ok(public._rule_past('guide:rr-long', repeat('same words ', 60) || 'then ask the owner first.', null)->0->>'line' like '…%ask the owner first.', 'the warning shows them too');
 select * from finish();
 rollback;
