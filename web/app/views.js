@@ -7,6 +7,7 @@ import { renderMarkdown } from "./markdown.js";
 import { avatarPicker, colorPicker } from "./avatars.js";
 import { characterPicker, characterHtml, autoCharacters, isCharacter, festiveFor, MOODS } from "./characters.js";
 import { poll } from "./live.js";
+import { drawSchedule } from "./schedules.js";
 export function init(ctx) { C = ctx; ({ sb, esc, who, ago, DEMO, noteHtml } = ctx); }
 
 // Only http(s) addresses found in a task's notes become links (a textarea cannot hold one); anything else is never linked.
@@ -21,7 +22,7 @@ const lock = `<span class="lock" title="Private" role="img" aria-label="Private"
 // a two-state lock button: open lock = not private (the default), closed lock = private; CSS shows the right one from aria-checked
 const lockToggle = (on, attr, label) => `<button class="lk" role="switch" aria-checked="${!!on}" aria-label="${label}" ${attr}><span class="lk-o">${OPEN}</span><span class="lk-c">${LOCKED}</span></button>`;
 const STATUS = { inbox: "Inbox", next: "Next", doing: "Doing", review: "Review", blocked: "Blocked", waiting: "Waiting", someday: "Someday", done: "Done" };
-const NICE = { owner_task_added: "added a task", owner_task_edited: "edited a task", owner_task_snoozed: "snoozed a task", owner_task_unsnoozed: "ended a snooze on", note: "left a note on", claim: "picked up", claimed: "picked up", release: "gave back", released: "gave back", status: "changed the status of", done: "finished", created: "added a task", create_task: "added a task", entry: "filed a record", proposal: "proposed", daily_brief: "wrote the daily brief", flag_needs_human: "asked the owner about", ask_owner: "asked the owner", project_created: "added a project", heartbeat: "checked in", review: "sent for review" };
+const NICE = { schedule_set: "saved the schedule", schedule_removed: "removed the schedule", schedule_run: "added the job", owner_task_added: "added a task", owner_task_edited: "edited a task", owner_task_snoozed: "snoozed a task", owner_task_unsnoozed: "ended a snooze on", note: "left a note on", claim: "picked up", claimed: "picked up", release: "gave back", released: "gave back", status: "changed the status of", done: "finished", created: "added a task", create_task: "added a task", entry: "filed a record", proposal: "proposed", daily_brief: "wrote the daily brief", flag_needs_human: "asked the owner about", ask_owner: "asked the owner", project_created: "added a project", heartbeat: "checked in", review: "sent for review" };
 const IC_BOT = '<svg class="who-ico" role="img" aria-label="Bot" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><title>Bot</title><path d="M5 8h14v10H5z M12 4v4 M9 13h.01 M15 13h.01"/></svg>';
 const IC_PERSON = '<svg class="who-ico" role="img" aria-label="Person" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><title>Person</title><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.9 3.1-7 7-7s7 3.1 7 7"/></svg>';
 const rn = (r) => String(r ?? "").replace(/_/g, " ");
@@ -432,6 +433,7 @@ export function wakeLine(b) {
     hourly_cap: `All projects together are near the limit of 100 starts an hour, so this start is held and goes out in a few minutes.`,
     global_cap: `All projects together reached their limit of ${st.all_bots_cap} starts a day.${when(st.free_at)}`,
     pace_off: "Its project is paused, so it is never started.", project_parked: "Its project is paused or closed, so nothing starts.",
+    scheduled: `Work is waiting for its next check time, ${wtime(st.due_at)}.`,
     bot_paused: "This bot is paused.", bot_blocked: "Stopped for a while by the usage limit.", off: "Wake is paused for this bot.",
     stopped: "Wake stopped after a failure. Open the bot's page to fix it." }[s];
   return t ?? "";
@@ -602,8 +604,9 @@ async function openBot(el, id, tab0, mode, hasUsage) {
       const c = d.counts;
       x.innerHTML = `<p class="mut">${esc(b.platform ?? "")}${b.model ? " · " + esc(b.model) : ""} · last seen ${ago(b.last_seen)} · last action ${ago(d.last_event_at)}</p>
         <div class="stats"><div class="stat"><b>${c.holding}</b>working on</div><div class="stat"><b>${c.assigned}</b>assigned</div><div class="stat"><b>${c.entries}</b>records</div><div class="stat"><b>${c.events_7d}</b>actions in 7 days</div></div>
-        <h2>Works on</h2>${d.projects.map(prow).join("") || '<p class="mut">No project yet.</p>'}
+        ${b.role === "observer" ? "" : '<div class="sched"></div>'}<h2>Works on</h2>${d.projects.map(prow).join("") || '<p class="mut">No project yet.</p>'}
         ${d.sub_bots.length ? `<h2>Project bots under this connection</h2>${d.sub_bots.map((s) => `<button class="rowb" data-bot="${s.id}"><b>${esc(s.display_name || s.name)}</b><span class="s">${esc(rn(s.role))}${s.paused ? " · paused" : ""}</span></button>`).join("")}` : ""}`;
+      const sch = x.querySelector(".sched"); if (sch) drawSchedule(sch, { sb, esc, botId: id, projects: d.projects.filter((p) => !p.private), demo: DEMO, canStart: canWake(b.platform) });
     },
     logs: async (x) => feed(x, (before) => sb.rpc("owner_bot_activity", { p_id: id, p_before: before, p_limit: 30 })),
     knowledge: async (x) => { const r = await sb.rpc("owner_bot_knowledge", { p_id: id, p_limit: 30 }); x.innerHTML = r.error ? `<p class="mut">${esc(r.error.message)}</p>` : knowledge(r.data); },

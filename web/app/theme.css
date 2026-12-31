@@ -441,6 +441,17 @@ main details.waiting h3{font-size:.95rem;margin:.9rem 0 .3rem;color:var(--mute)}
 .sg-tag{color:var(--accent,#c26a00);border-color:var(--accent,#c26a00);margin:0 0 0 .3rem}
 main .sg-pick{display:flex!important;flex-direction:row;gap:.7rem;align-items:flex-start;margin:0}.sg-pick>span{flex:1;min-width:0;display:block}main .sg-pick input[type=checkbox]{width:1.35rem;height:1.35rem;min-height:0;padding:0;margin:.2rem 0 0;flex:none}
 .sg-tag{white-space:nowrap;font-size:.7rem;padding:0 .45rem}
+/* a bot's schedule (schedules.js) */
+.sched .seg{margin:.4rem 0}.sched .fld>.seg{display:flex;width:fit-content;max-width:100%}.sched .fld input[data-jtitle],.sched .fld textarea{width:100%;box-sizing:border-box;font-size:16px}.sched .sh{margin:.9rem 0 .2rem;font-size:.95rem}
+.sdays,.stimes,.srow{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin:.35rem 0}
+.sdays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.25rem}
+:is(main,.sheet) .sdays button{min-width:0;min-height:44px;padding:0;font-size:.82rem}
+:is(main,.sheet) .sdays button[aria-pressed=true]{background:var(--go);border-color:var(--go);color:var(--goink)}
+:is(main,.sheet) .stimes button.chip{min-height:40px;border:0;background:var(--chip);font-size:.9rem;padding:0 .7rem}
+.fld .srow input,.fld .srow select{display:inline-block;width:auto;margin:0;min-height:44px;font-size:16px}
+.sfill summary{cursor:pointer;line-height:40px}
+.sjob .srow{flex-wrap:nowrap;justify-content:space-between;margin:0}.sjob .srow>span{min-width:0}.sjob .mut{display:block}
+.fld textarea{font:inherit;box-sizing:border-box}
 /* a quiet redraw builds the new project or bot sheet behind the one on screen */
 body.swapping .sheet[data-route]:not(.stale),body.swapping .dim:not(.stale):has(+ .sheet[data-route]:not(.stale)){visibility:hidden}
 /* the row being dragged is carried outside the page area, so it repeats the page's row styles */
