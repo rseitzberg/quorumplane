@@ -26,12 +26,12 @@ Every write appends to `events`, which cannot be edited. Tasks with history cann
 | Group | Tables | What they hold |
 | --- | --- | --- |
 | Work | `projects`, `project_sections`, `sprints`, `sprint_reports`, `tasks`, `events`, `proposals` | Projects and their sections, sprints and bots' end-of-sprint reports, every task (personal and project, repeating tasks, subtasks), the append-only log, and changes waiting for the owner |
-| Bots | `bots`, `join_requests`, `bot_plans` | One row per bot or connection (project bots sit under their connection), projects asking to join, and each bot's one-line plan for today |
+| Bots | `bots`, `join_requests`, `bot_plans`, `bot_key_misses`, `project_access`, `access_requests`, `access_misses`, `bot_passes` | One row per bot or connection (project bots sit under their connection), projects asking to join, and each bot's one-line plan for today A project bot can require a key (`bots.key_required`; only a salted hash is stored, shown once when made, wrong tries counted in `bot_key_misses`). |
 | Usage and alerts | `bot_usage_hourly`, `bot_usage_daily`, `bot_tool_daily`, `bot_usage_live`, `bot_usage_sigs`, `bot_usage_sorts`, `bot_usage_episodes` | What each bot did, its normal level, repeated-call detection, real task sorting counted as progress, and alert episodes with the owner's answer |
 | Waking | `bot_wake`, `wake_log`, `bot_schedules` | The wake setting per project bot (the address and token themselves live only in Supabase Vault), one row per wake sent, and each bot's check times and scheduled jobs |
 | Knowledge and memory | `entries`, `memory_notes`, `memory_proposals` | Structured records with a trust level, notes in three scopes (bot, project, system), and project-note changes waiting for the chief of staff |
 | Rules | `rule_history`, `rule_proposals` | Versions of the owner-approved rulebook bots fetch each session, and changes bots proposed |
-| Briefs | `daily_briefs`, `standup_windows` | The chief of staff's daily brief and the span each standup covers |
+| Briefs | `daily_briefs`, `standup_windows` | The chief of staff's daily brief (and whether the owner has read it) and the span each standup covers |
 | Capabilities | `capability_reports`, `capability_proofs` | What each bot or chat says it can do, and tests that proved a claim |
 | Owner and server | `owners`, `owner_prefs`, `deployment_settings`, `push_endpoints`, `notify_state`, `ping_sent` | Who the owner is (set on purpose, never by signing up), their look settings, a few server settings, and phone-alert plumbing |
 | Second step | `owner_recovery`, `second_step_tests`, `security_events`, `bot_enroll_ok`, `owner_keys`, `key_challenges`, `verified_sessions` | The owner's emergency key (hash only, single use), which security keys were tested, an append-only log of sign-in security events (announced on the phone), and the 15-minute permission the consent page gives a new bot (see SECOND_STEP.md) |
@@ -47,10 +47,10 @@ Every bot gets one tool list through the rules server; some tools are kept for o
 - **Every bot:** `my_brief` (start here), `list_tasks`, `list_projects`, `get_task`, `claim_task`, `release_task`, `heartbeat`,
   `add_note`, `set_status`, `create_task`, `flag_needs_human`, `ask_owner`, `reply_comment`, `hand_off_comment`, `reopen_task`, `submit_proposal`, `submit_sprint_report`, `set_plan`,
   `log_entry`, `check_entry`, `list_entries`, `read_entry`, `search_knowledge`, `read_memory`, `list_memory`, `write_memory`,
-  `propose_system_memory`, `get_rules`, `propose_rule`, `request_to_join`, `get_capability_prompt`, `file_capability_report`.
+  `propose_system_memory`, `get_rules`, `propose_rule`, `request_to_join`, `request_project_access`, `collect_project_key`, `get_capability_prompt`, `file_capability_report`.
   Three more are always available, even when a platform's tool list is out of date: `list_actions`, `read_action`, `change_action`.
 - **Chief of staff only:** `list_bots`, `update_bot`, `create_sub_bot`, `pause_bot`, `update_task`, `review_task`, `brief_facts`,
-  `standup_facts`, `project_status`, `waiting_on`, `submit_daily_brief`, `propose_sprint`, `list_memory_proposals`, `review_memory_proposal`, `usage_overview`,
+  `standup_facts`, `project_status`, `waiting_on`, `submit_daily_brief`, `mark_brief_read`, `propose_sprint`, `list_memory_proposals`, `review_memory_proposal`, `usage_overview`,
   `usage_owner_answer`, `capability_status`, `list_capabilities`, `capability_changes`, `request_capability_reports`,
   `dispute_capability`, `prove_capability`, `file_pasted_capability_report`. It also creates and assigns a task in one step.
   It still cannot approve its own proposals, spend money or send as the owner.
@@ -103,6 +103,9 @@ skipped, and a paused bot or project gets none. Every limit on starts still appl
 page (`owner_save_schedule`, `owner_remove_schedule`, `owner_schedules`); the chief of staff does it for them with the
 actions `set_schedule` and `list_schedules`. A bot sees its own under `schedule` in `my_brief`. A bot Quorumplane cannot
 start (it runs on its own routine) still gets its jobs as tasks, and is told its check times.
+Private projects follow the automatic-start rule: urgent work there starts only a bot on the project's access list. A
+job cannot be put in a private project, and one whose project is made private later stops running and is shown only to the
+owner.
 
 ## Owner screens
 
@@ -165,3 +168,7 @@ A bot passes `for_owner: true` to `create_task` to put a to-do on the owner's ow
 
 - **Mood (migration 20261226231300):** a bot may pass an optional `mood` (happy, worried or frustrated) on `reply_comment` or `set_status` (advertised in the schema; `add_note` accepts it too but is not advertised, because the worker menu is at its size limit). After the call succeeds the edge function hands it to `note_mood`, which keeps only the fixed list (anything else is ignored, no error, at most one every ten seconds) as a plain `mood` log entry. The feed gives a post the mood from the same call, and the Team page shows a bot's latest mood from the last six hours. The app's own signs win: a Problem always looks worried or frustrated and a Needs you post is never cheerful. No approval, no separate call, no tokens.
 - **Chief key (draft, migration 20261227040000):** the owner can lock the chief of staff's connection with a key (`owner_chief_key_make`, shown once, only a salted hash kept; `owner_chief_key_remove`). Locked, every call from that connection needs `chief_key` (checked by `chief_key_ok` in the rules server before anything else; only `get_rules` and `list_actions` answer without it); a miss is refused with `chief_key_needed`, three in fifteen minutes make one phone alert (misses kept in `chief_key_misses`). Why: Grok shares connected apps between all of an account's bots, so another Grok bot opening the chief's connection would act as the chief. It guards against mistakes, not against a bot talked into asking for the key. Off by default. Test: pgTAP 091.
+
+## Private projects and the access list
+A private project is closed to every bot unless the owner lists it in `project_access` (the chief only if listed; recovery projects and tasks marked private by hand never). Others see only a lock (the owner can hide even the name). A project bot on a shared connection also needs its project key (`as_key`), which only proves who it is. Asking: `request_project_access` creates an `access_requests` row. With a start address the approved request fires the project's own run with a one-time code (`qpw-`); otherwise the asker gets a ticket (`qpt-`) and a 4-character code the owner must type. `collect_project_key` hands the new key over once; only hashes are stored, wrong tries land in `access_misses` and alert the phone.
+Proof, not lock: a key (or a run pass, `qps-`, made fresh for each automatic start of a bot with a grant, valid 6 hours, only its hash kept in `bot_passes`) only proves who is calling. A call without one works exactly as before for the bot's ordinary projects and sees nothing private; a wrong key is refused and counted. The owner's "Require a key" (PR 194) still locks a bot's every call if wanted.

@@ -57,7 +57,10 @@ language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.comments c where c.bot = p_bot.name and c.author = 'owner' and c.seen_at is null)
       or exists (select 1 from public.tasks t
                   where t.assigned_to = p_bot.name and t.status = 'next' and t.claimed_by is null and not t.private
-                    and not exists (select 1 from public.projects p where p.id = t.project_id and (p.private or p.state in ('parked', 'closed')))
+                    -- the same projects an automatic start looks at: a private one only for a bot on its access list
+                    and not exists (select 1 from public.projects p where p.id = t.project_id
+                                     and ((p.private and not exists (select 1 from public.project_access pa where pa.project_id = p.id and pa.bot_id = p_bot.id and not p.never_share))
+                                          or p.state in ('parked', 'closed')))
                     and (t.priority >= 3
                          or t.due <= (now() at time zone public._owner_tz())::date
                          or (t.schedule_id is not null and t.created_at > coalesce(p_since, '-infinity'))
@@ -249,6 +252,13 @@ end $$;
 revoke all on function public.owner_schedules(uuid), public.owner_save_schedule(uuid, jsonb), public.owner_remove_schedule(uuid) from public, anon;
 grant execute on function public.owner_schedules(uuid), public.owner_save_schedule(uuid, jsonb), public.owner_remove_schedule(uuid) to authenticated;
 
+-- a job in a project that was made private after the job was saved: it does not run, and only the owner sees it
+create function public._schedule_private(s public.bot_schedules) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.projects p where p.id = s.project_id and p.private)
+$$;
+revoke all on function public._schedule_private(public.bot_schedules) from public, anon, authenticated;
+
 -- chief of staff (through the rules server only)
 create function public.chief_schedules(p_bot uuid, p_name text default null) returns jsonb
 language plpgsql security definer set search_path = '' as $$
@@ -256,7 +266,8 @@ begin
   perform public._cos(p_bot);
   if p_name is not null and not exists (select 1 from public.bots where name = p_name) then raise exception 'unknown_bot'; end if;
   return coalesce((select jsonb_agg(public._schedule_view(s) - 'bot_id' order by b.name, s.kind, s.times[1])
-                     from public.bot_schedules s join public.bots b on b.id = s.bot_id where p_name is null or b.name = p_name), '[]'::jsonb);
+                     from public.bot_schedules s join public.bots b on b.id = s.bot_id
+                    where (p_name is null or b.name = p_name) and not public._schedule_private(s)), '[]'::jsonb);
 end $$;
 
 create function public.chief_set_schedule(p_bot uuid, p_schedule jsonb) returns jsonb
@@ -269,7 +280,7 @@ begin
   end if;
   if coalesce((p_schedule->>'remove')::boolean, false) then
     sid := nullif(p_schedule->>'id', '')::uuid;
-    if sid is null then raise exception 'unknown_schedule'; end if;
+    if sid is null or exists (select 1 from public.bot_schedules x where x.id = sid and public._schedule_private(x)) then raise exception 'unknown_schedule'; end if;
     return public._schedule_remove(me.name, sid);
   end if;
   select * into b from public.bots where name = p_schedule->>'bot';
@@ -287,7 +298,7 @@ language sql stable security definer set search_path = '' as $$
       'check_times', (select jsonb_build_object('times', v->'times', 'days', v->'days', 'time_zone', v->'time_zone')
                         from (select public._schedule_view(c) v from public.bot_schedules c where c.bot_id = b.id and c.kind = 'checkin' and c.enabled) x),
       'jobs', (select jsonb_agg(jsonb_build_object('title', j.title, 'next', public._sched_next(j.times, j.days, j.tz, now())) order by j.title)
-                 from public.bot_schedules j where j.bot_id = b.id and j.kind = 'job' and j.enabled),
+                 from public.bot_schedules j where j.bot_id = b.id and j.kind = 'job' and j.enabled and not public._schedule_private(j)),
       'say', case when exists (select 1 from public.bot_wake w where w.bot_id = b.id and w.enabled)
                   then 'Quorumplane starts you at these times when work waits. Scheduled jobs arrive as tasks.'
                   else 'Days count from 1 = Monday. If your platform can run you on its own routine, set it to these times (ask the owner first). Scheduled jobs arrive as tasks.' end)) end

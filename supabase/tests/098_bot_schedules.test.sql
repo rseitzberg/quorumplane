@@ -1,7 +1,7 @@
 -- Bot schedules: check times hold a start until the time comes (urgent work and the owner's own actions do not wait), a
 -- scheduled job puts one task on the bot's list, and only the owner and the chief of staff set them (made-up data).
 begin;
-select plan(35);
+select plan(39);
 insert into public.owners (user_id) values ('aaaaaaaa-0000-4000-8000-000000000093');
 update public.bots set paused = true, role = 'worker' where role = 'chief_of_staff';
 insert into public.projects (id, name, state) values ('99999999-0000-4000-8000-000000000093', 'Sc Garden', 'focus');
@@ -88,6 +88,19 @@ set local role service_role;
 select is(public.schedules_tick(), 0, 'a time missed by more than 12 hours is skipped');
 
 -- ---------- who may ----------
+-- a job whose project was made private afterwards: its title does not reach the chief or the brief
+create temp table sc_job as select id from public.bot_schedules where kind = 'job';
+grant select on sc_job to service_role;
+update public.projects set private = true where id = '99999999-0000-4000-8000-000000000093';
+set local role service_role;
+select is((select count(*)::int from jsonb_array_elements(public.chief_schedules('cccccccc-0000-4000-8000-000000000932', 'sc-worker')) x where x->>'kind' = 'job'), 0, 'the chief does not see a job in a private project');
+select ok(public.my_brief('cccccccc-0000-4000-8000-000000000931')::text not like '%Water the plants%', 'nor does the brief name it');
+select throws_ok($$select public.chief_set_schedule('cccccccc-0000-4000-8000-000000000932', jsonb_build_object('remove', true, 'id', (select id from sc_job)))$$, 'P0001', 'unknown_schedule', 'and the chief cannot remove it');
+reset role;
+update public.tasks set priority = 3, status = 'next' where id = 'eeeeeeee-0000-4000-8000-000000000931';
+select ok(not public._checkin_ok('cccccccc-0000-4000-8000-000000000931', now(), now() + interval '1 minute'), 'urgent work in a private project the bot is not on does not start it');
+update public.projects set private = false where id = '99999999-0000-4000-8000-000000000093';
+
 select throws_ok($$select public.chief_set_schedule('cccccccc-0000-4000-8000-000000000931', '{"bot":"sc-worker","kind":"checkin","times":["08:00"]}')$$, 'P0001', 'not_chief_of_staff', 'a worker cannot set schedules');
 select throws_ok($$select public.chief_set_schedule('cccccccc-0000-4000-8000-000000000932', '{"bot":"nobody","kind":"checkin","times":["08:00"]}')$$, 'P0001', 'unknown_bot', 'an unknown bot is refused');
 select throws_ok($$select public.chief_set_schedule('cccccccc-0000-4000-8000-000000000932', '{"bot":"sc-worker","kind":"job","title":"x","times":["08:00"],"project_id":"99999999-0000-4000-8000-000000000931"}')$$, 'P0001', 'schedule_project', 'a job stays in the bot''s own project');
