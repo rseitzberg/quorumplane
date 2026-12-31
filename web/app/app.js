@@ -236,7 +236,7 @@ addEventListener("popstate", () => { parseHash(); nav(); draw(); });
 // Shared pieces for the redesign: tappable section headings with a count, compact rows, and an info sheet that holds the details.
 // Details live in INFO (filled while a screen draws); a tap on anything with data-info opens it, data-go opens another screen.
 const INFO = {};
-const heading = (cls, ic, title, n, go) => `<button class="hd ${n ? cls : "q"}" data-go="${go}"><span aria-hidden="true">${ic}</span><span>${esc(title)}</span><span class="n">${n || "none"}</span>${n ? '<span class="go2" aria-hidden="true">›</span>' : ""}</button>`;
+const heading = (cls, ic, title, n, go) => `<button class="hd ${n ? cls : "q"}" data-go="${go}">${ic ? `<span aria-hidden="true">${ic}</span>` : ""}<span>${esc(title)}</span><span class="n">${n || "none"}</span>${n ? '<span class="go2" aria-hidden="true">›</span>' : ""}</button>`;
 const infoBtn = (key) => `<button class="info" data-info="${esc(key)}" aria-label="Details">i</button>`;
 const decideBtns = (kind, id) => `<div class="acts"><button data-act="${kind}-no" data-id="${esc(id)}">${kind === "p" ? "Reject" : "Send back"}</button><button class="yes" data-act="${kind}-yes" data-id="${esc(id)}">Approve</button></div>`;
 // Records and join requests are shown as short rows; the full text lives in the info sheet.
@@ -409,7 +409,7 @@ function boardCounts(B) {
   const urgent = ur + ul + uu, action = B.dec.length + (B.reqs.length - ur) + (B.la.length - ul) + (B.ua.length - uu);
   return { urgent, action, review: B.rvs.length, done: B.done.length };
 }
-function boardHtml(B, { full = false } = {}) {
+function boardHtml(B, { full = false, parts = false } = {}) {
   const tag = (label, html) => html.includes("</b><small>") ? html.replace("</b><small>", `</b><small>${label} · `) : html.replace("</b>", `</b><small>${label}</small>`);
   const usageRow = (x) => tag("Usage", `<div class="row2"><button class="rt" data-goto="bots/${esc(x.bot_id)}/usage"><b>${esc(x.display_name || x.name)}${x.level === "block" ? " is blocked" : ""}</b><small>${esc(x.text)} · ${ago(x.since)}</small></button></div>`);
   const limitRow = (x) => `<div class="t warnbox" role="status"><b>${esc(x.text)}</b><small class="mut"> Limit</small><div class="acts"><button data-lal="${esc(x.id)}">Got it</button> <button data-go="settings">Open Settings</button></div></div>`;
@@ -424,9 +424,12 @@ function boardHtml(B, { full = false } = {}) {
   const rev = `${revRows.slice(0, cap).join("")}${revRows.length > cap ? (full ? `<details><summary class="mut">Show ${revRows.length - cap} more</summary>${revRows.slice(cap).join("")}</details>` : `<button class="more" data-go="approvals">See all ${revRows.length} ›</button>`) : ""}`;
   let done = "";
   if (full && B.done.length) done = `<details class="t"><summary><b>Recently finished by bots (${B.done.length})</b></summary><p class="mut">Closed too early? Reopen it and the task goes back to Next for a bot to pick up.</p>${B.done.map((t) => `<div>${esc(t.title)} <small class="mut">${esc(B.pjn[t.project_id] ?? "")} · ${who(t.claimed_by)} · ${ago(t.updated_at)}</small> <button class="mut" data-rv="${t.id}" data-a="reopen">Reopen</button></div>`).join("")}</details>`;
-  return `${nU ? heading("u", "⚠", "Urgent", nU, "approvals") + urgent.join("") + (urgReq.length ? botReqs(urgReq, B.srcT, B.pjn) : "") : ""}
-    ${heading("o", FLAG, "Action needed", nA, "approvals")}${action.join("")}${restReq.length ? botReqs(restReq, B.srcT, B.pjn) : ""}${bulk}
-    ${full || B.rvs.length ? heading("y", "▣", "In review", B.rvs.length, "approvals") + rev : ""}
+  const actionHtml = `${nU ? heading("u", "⚠", "Urgent", nU, "approvals") + urgent.join("") + (urgReq.length ? botReqs(urgReq, B.srcT, B.pjn) : "") : ""}
+    ${heading("o", FLAG, "Action needed", nA, "approvals")}${action.join("")}${restReq.length ? botReqs(restReq, B.srcT, B.pjn) : ""}${bulk}`;
+  const reviewHtml = full || B.rvs.length ? heading("y", "▣", "In review", B.rvs.length, "approvals") + rev : "";
+  if (parts) return { action: actionHtml, review: reviewHtml };   // Today places them apart, on its own tabs
+  return `${actionHtml}
+    ${reviewHtml}
     ${full && B.asleep?.length ? `<p class="mut quiet">${B.asleep.length} question${B.asleep.length === 1 ? "" : "s"} snoozed. The bot${B.asleep.length === 1 ? " keeps" : "s keep"} waiting; ${B.asleep.length === 1 ? "it comes" : "they come"} back at the time you chose. <button class="link" data-go="tasks">See in Tasks</button></p>` : ""}
     ${full ? heading("g", "✓", "Completed", c.done, "approvals") + done : ""}`;   // Today holds only what needs the owner: no Completed, and In review only when there is something to check
 }
@@ -478,7 +481,29 @@ function taskRow(t, pjn) {
   const key = "t" + t.id;
   const meta = [esc(pjn?.[t.project_id] ?? "Inbox"), t.due ? V.fmtDue(t.due) : "", t.minutes ? `${t.minutes} min` : "", esc(t.place), t.energy ? `${esc(t.energy)} energy` : "", t.needs_human ? "asked by a bot" : ""].filter(Boolean).join(" · ");
   INFO[key] = { title: t.title, html: `<p class="mut">${meta}</p>${t.details ? `<div class="pre">${linkify(t.details)}</div>` : ""}${t.needs_human && t.source_task ? '<label class="mut">Answer for the bot (optional)<textarea id="sh_a" rows="2" maxlength="2000"></textarea></label>' : ""}`, acts: `<div class="acts"><button data-go="tasks">Open in Tasks</button>${SNZ_ON && !t.needs_human ? `<button data-act="t-snooze" data-id="${esc(t.id)}">Snooze</button>` : ""}<button class="yes" data-act="t-done" data-id="${esc(t.id)}">Mark done</button></div>` };
-  return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(t.title)}</b><small>${meta}</small></button>${infoBtn(key)}</div>`;
+  return `<div class="row2" data-trow="${esc(t.id)}"${t.due && t.due < V.ymd(0) ? " data-late" : ""}><button class="ck" data-check="${esc(t.id)}" aria-label="Mark done: ${esc(t.title)}"></button><button class="rt" data-info="${key}"><b>${esc(t.title)}</b><small>${meta}</small></button>${infoBtn(key)}</div>`;
+}
+const tasksHeading = (n) => heading("m", "", "Today's tasks", n, "tasks");
+// Tick a task on Today the way the Tasks page does: the circle fills, the row leaves and the counts follow, with no reload.
+async function tickToday(main, b) {
+  const id = b.dataset.check, row = b.closest("[data-trow]"), title = INFO["t" + id]?.title ?? "Task"; if (!row || b.dataset.busy) return;
+  const mark = (on) => { b.classList.toggle("on", on); row.classList.toggle("done", on); };
+  b.dataset.busy = "1"; mark(true);
+  const r = await sb.rpc("owner_complete_task", { p_id: id });
+  if (r.error) { delete b.dataset.busy; mark(false); return void alert(r.error.message); }
+  V.undoNote(`Done: ${title}`, async () => {
+    V.undoNote("");
+    let u = await sb.rpc("owner_undo_complete", { p_id: id }); if (u.error) u = await sb.rpc("owner_update_task", { p_id: id, p_changes: { status: "next" } });
+    if (u.error) return void alert(u.error.message); draw(); refreshBadge();
+  });
+  setTimeout(() => {
+    const sec = row.closest("[data-sec]"); row.remove(); refreshBadge(); if (!sec) return;
+    const left = [...sec.querySelectorAll("[data-trow]")], late = left.some((x) => x.hasAttribute("data-late")), n = left.length;
+    sec.querySelector(".hd")?.insertAdjacentHTML("afterend", tasksHeading(n)); sec.querySelector(".hd")?.remove();
+    if (!n) sec.querySelector(".hd")?.insertAdjacentHTML("afterend", '<p class="mut quiet">Nothing is due today.</p>');
+    const tabB = main.querySelector('[data-ttab="tasks"]'); tabB?.querySelector(".n")?.remove();
+    tabB?.insertAdjacentHTML("beforeend", tabBadge(n, late ? "u" : "")); tabB?.setAttribute("aria-label", tabName("Tasks", n, late ? "overdue" : ""));
+  }, 350);
 }
 function closeSheet() { document.querySelectorAll(".sheet:not([data-route])").forEach((sh) => { const d = sh.previousElementSibling; if (d?.classList.contains("dim")) d.remove(); sh.remove(); }); }
 function closeTop() {
@@ -559,19 +584,22 @@ async function sheetAct(btn) {
   if (r?.error) return void alert(r.error.message === "status_path_refused" ? "That task has already moved on." : r.error.message);
   closeSheet(); if (kind !== "c-fix") dropRow(id); draw();
 }
-// Today is split into four tabs, one for each kind of thing. On a phone a tab is its icon and count.
-const TTABS = [["brief", "Daily brief", "M6 3h9l4 4v14H6z M15 3v4h4 M9 11h7 M9 14h7 M9 17h4"], ["action", "Action needed", "M5 21V4 M5 4h11l-2 4 2 4H5"],
-  ["tasks", "Today's tasks", "M5 4h14v16H5z M8 12l3 3 5-6"], ["waiting", "Waiting on", "M7 3h10 M7 21h10 M8 3v3l4 6-4 6v3 M16 3v3l-4 6 4 6v3"]];
+// Today opens on All, which holds everything in one list. The other three tabs show one part of it.
+// On a phone a tab is its icon and count.
+const TTABS = [["all", "All", "M4 6h16 M4 12h16 M4 18h16"], ["tasks", "Tasks", "M5 4h14v16H5z M8 12l3 3 5-6"], ["action", "Action needed", "M5 21V4 M5 4h11l-2 4 2 4H5"],
+  ["waiting", "Review and waiting", "M7 3h10 M7 21h10 M8 3v3l4 6-4 6v3 M16 3v3l-4 6 4 6v3"]];
+const TSECS = { all: ["brief", "action", "review", "tasks", "waiting"], tasks: ["tasks"], action: ["action"], waiting: ["review", "waiting"] };   // also the order on All
 let todayPick = null;   // { tab, at }: the tab on show, kept through redraws and while away for under half an hour
 const tabBadge = (n, cls = "") => (n === "dot" ? `<span class="n dot ${cls}"></span>` : n ? `<span class="n ${cls}">${n}</span>` : "");
 const tabName = (label, n, note) => [label, n && n !== "dot" ? n : "", note].filter(Boolean).join(", ");
 const todayTabs = (badges) => `<div class="ttabs" role="tablist" aria-label="Today">${TTABS.map(([k, label, d]) => { const [n, cls, note] = badges[k] ?? [];
-  return `<button role="tab" data-ttab="${k}" aria-controls="tp-${k}" aria-selected="false" aria-label="${esc(tabName(label, n, note))}" title="${esc(label)}"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg><span class="lbl">${esc(label)}</span>${tabBadge(n, cls)}</button>`; }).join("")}</div>`;
-const todayPanel = (k, html) => `<div role="tabpanel" id="tp-${k}" data-tpanel="${k}" aria-label="${esc(TTABS.find((t) => t[0] === k)[1])}" hidden>${html}</div>`;
+  return `<button role="tab" data-ttab="${k}" aria-controls="tpanel" aria-selected="false" aria-label="${esc(tabName(label, n, note))}" title="${esc(label)}"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg><span class="lbl">${esc(label)}</span>${tabBadge(n, cls)}</button>`; }).join("")}</div>`;
+const todaySec = (k, html) => `<div data-sec="${k}">${html}</div>`;
 function showTab(main, k) {
   todayPick = { tab: k, at: Date.now() };
   main.querySelectorAll("[data-ttab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.ttab === k)));
-  main.querySelectorAll("[data-tpanel]").forEach((x) => { x.hidden = x.dataset.tpanel !== k; });
+  main.querySelectorAll("[data-sec]").forEach((x) => { x.hidden = !TSECS[k].includes(x.dataset.sec); });
+  main.querySelector("#tpanel")?.setAttribute("aria-label", TTABS.find((t) => t[0] === k)[1]);
 }
 // The latest brief, with whether it has been read; a database released before that has no such columns.
 async function latestBrief() {
@@ -631,25 +659,31 @@ async function drawView() {
         [(nd.count ?? 0) > 0, "Approve or finish something", "When a bot asks, or finishes work, it shows up here under Today. Tap it to answer or approve.", ""]];
       firstRun = `<div class="t" id="firstrun"><b>Getting started</b><div class="mut">Three steps. Each gets a tick when it is done, and this card goes away once you have projects.</div>${st.map(([ok, t, d, b], i) => `<div class="step"><span class="tick ${ok ? "on" : ""}" aria-hidden="true">${ok ? "✓" : i + 1}</span><div><b>${t}</b>${ok ? ' <span class="mut">done</span>' : ""}<div class="mut">${d}</div>${ok ? "" : b}</div></div>`).join("")}</div>`;
     }
-    // Which tab opens: the one already on show; otherwise whatever needs the owner, then an unread brief, then today's tasks.
+    // All opens, unless another tab was on show a moment ago.
     const unread = !!brief && "read_at" in brief && !brief.read_at;
-    const tab = todayPick && Date.now() - todayPick.at < 18e5 ? todayPick.tab : anyWait || sg.length || lastClosed?.length ? "action" : unread ? "brief" : "tasks";
-    const nWait = bc.urgent + bc.action + bc.review, overdue = mine.some((t) => t.due < V.ymd(0));
-    const badges = { brief: unread ? ["dot", "", "unread"] : [], action: nWait ? [nWait, bc.urgent ? "u" : "o", bc.urgent ? "urgent" : ""] : sg.length ? ["dot", "o", "suggestions"] : [],
-      tasks: [mine.length, overdue ? "u" : "", overdue ? "overdue" : ""] };
+    const tab = todayPick && Date.now() - todayPick.at < 18e5 ? todayPick.tab : "all";
+    const nAct = bc.urgent + bc.action, overdue = mine.some((t) => t.due < V.ymd(0));
+    const badges = { all: unread ? ["dot", "", "unread daily brief"] : [], tasks: [mine.length, overdue ? "u" : "", overdue ? "overdue" : ""],
+      action: nAct ? [nAct, bc.urgent ? "u" : "o", bc.urgent ? "urgent" : ""] : sg.length ? ["dot", "o", "suggestions"] : [],
+      waiting: [bc.review, bc.review ? "o" : ""] };   // drawWaiting adds what waits on something
+    const parts = owner ? boardHtml(B, { parts: true }) : { action: "", review: "" };
     main.innerHTML = `${owner ? (!(pj.data ?? []).length && !anyWait && !mine.length ? firstRun : "") : io.data === false ? '<p class="mut">Sign in as the owner to see proposals.</p>' : '<p class="mut"><b>Could not load your approvals.</b> Reload the page; if it keeps happening, sign out and sign in again.</p>'}
       ${(() => { const c = cs.error ? null : cs.data; if (!c?.exists || !(c.silent || c.stopped)) return ""; const n = bc.urgent + bc.action + bc.review;   // the same numbers as the headers below
         const why = c.stopped ? (c.paused ? "is paused" : "was stopped by the usage limit") : c.silent_hours == null ? "has not connected yet" : `has been silent for ${Math.round(c.silent_hours)} hours`;
         return `<div class="t warnbox" role="status"><b>⚠ Your chief of staff ${why}.</b><div class="mut">${n ? `${n} thing${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} for you (${bc.urgent + bc.action} need action, ${bc.review} in review). Alerts that come through it may not reach you, so check here.` : "Alerts that come through it may not reach you."}</div></div>`; })()}
       ${todayTabs(badges)}
       ${lastSnooze ? `<p class="mut" role="status" data-snzmsg>Snoozed: ${esc(lastSnooze.title)} until ${esc(V.snoozeWhen(lastSnooze.until))}. <button class="link" data-snzundo="${esc(lastSnooze.id)}">Undo</button></p>` : ""}
-      ${todayPanel("brief", briefHtml(brief, owner))}
-      ${todayPanel("action", `${owner && !anyWait ? '<p class="mut">Nothing needs you right now.</p>' : ""}${owner ? boardHtml(B) + V.suggestedHtml(sg, lastClosed) : ""}`)}
-      ${todayPanel("tasks", `${heading("m", "☐", "Today's tasks", mine.length, "tasks")}${mine.map((t) => taskRow(t, pjn)).join("")}${mine.length ? "" : '<p class="mut quiet">Nothing is due today.</p>'}
+      <div id="tpanel" role="tabpanel">
+      ${todaySec("brief", briefHtml(brief, owner))}
+      ${todaySec("action", `${owner && !anyWait ? '<p class="mut">Nothing needs you right now.</p>' : ""}${parts.action}${owner ? V.suggestedHtml(sg, lastClosed) : ""}`)}
+      ${todaySec("review", parts.review)}
+      ${todaySec("tasks", `${tasksHeading(mine.length)}${mine.map((t) => taskRow(t, pjn)).join("")}${mine.length ? "" : '<p class="mut quiet">Nothing is due today.</p>'}
         ${(sn.data ?? []).length ? `<p class="mut quiet">${sn.data.length} snoozed · next back ${esc(V.snoozeWhen(sn.data[0].snoozed_until))}. <button class="link" data-go="tasks">See in Tasks</button></p>` : ""}`)}
-      ${todayPanel("waiting", '<p class="mut quiet" data-wnone>Loading…</p>')}
+      ${todaySec("waiting", '<p class="mut quiet" data-wnone>Loading…</p>')}
+      </div>
       ${pushOk ? `<p><button id="push">Turn on phone notifications</button> <span class="mut" id="pushmsg"></span></p>` : ""}`;
     showTab(main, tab);
+    main.onclick = (e) => { const b = e.target.closest("[data-check]"); if (b) tickToday(main, b); };
     main.querySelector("[data-bread]")?.addEventListener("click", async (e) => {
       const b = e.currentTarget; b.disabled = true;
       const r = await sb.rpc("owner_mark_brief_read", { p_day: b.dataset.day, p_read: b.dataset.bread === "1" });
@@ -1114,19 +1148,21 @@ async function drawWaiting(main, B) {
       acts: i.project_id ? `<div class="acts"><button class="yes" data-goto="projects/${esc(i.project_id)}">Open the project</button></div>` : "" };
     return `<div class="wrow2"><button class="rt" data-info="${esc(key)}"><b>${esc(i.title)}</b><small>${esc(i.project ?? "No project")} · ${what}${i.next ? " Next: " + esc(i.next) : ""} · ${age(i)}</small></button>${infoBtn(key)}</div>`;
   };
-  const panel = main.querySelector('[data-tpanel="waiting"]'), tabBtn = main.querySelector('[data-ttab="waiting"]'); if (!panel) return;
+  const panel = main.querySelector('[data-sec="waiting"]'), tabBtn = main.querySelector('[data-ttab="waiting"]'); if (!panel) return;
   const box = document.createElement("details"); box.className = "waiting"; box.open = true;
   box.innerHTML = `<summary class="hd ${r.data.counts.owner ? "o" : "q"}"><span aria-hidden="true">⏳</span><span>Waiting on</span><span class="n">${r.data.total}</span></summary>${G.filter(([k]) => (r.data.groups[k] ?? []).length).map(([k, t]) => `<h3>${t} (${r.data.counts[k]})</h3>${r.data.groups[k].map(row).join("")}`).join("")}`;
   panel.prepend(box);
-  tabBtn?.insertAdjacentHTML("beforeend", tabBadge(r.data.total, r.data.counts.owner ? "o" : ""));
-  tabBtn?.setAttribute("aria-label", tabName("Waiting on", r.data.total));
+  const n = (B?.rvs?.length ?? 0) + r.data.total;   // the tab counts what is in review and what waits
+  tabBtn?.querySelector(".n")?.remove();
+  tabBtn?.insertAdjacentHTML("beforeend", tabBadge(n, B?.rvs?.length || r.data.counts.owner ? "o" : ""));
+  tabBtn?.setAttribute("aria-label", tabName("Review and waiting", n));
 }
 async function drawQuiet(main) {
   const r = await sb.rpc("owner_quiet_projects");
   if (r.error || !r.data?.length) return;
   const box = document.createElement("div");
   box.innerHTML = `<h2>Quiet projects (${r.data.length})</h2>${r.data.map((q) => `<div class="t"><b>${esc(q.name)}</b><small>${q.days_quiet} days without movement · ${q.open_tasks} unfinished task${q.open_tasks === 1 ? "" : "s"} · ${esc(q.state)}</small></div>`).join("")}`;
-  (main.querySelector('[data-tpanel="waiting"]') ?? main).appendChild(box);
+  (main.querySelector('[data-sec="waiting"]') ?? main).appendChild(box);
 }
 
 // How much the bots may add in a day: new tasks, knowledge entries and requests to Robert, each per bot and shared by
