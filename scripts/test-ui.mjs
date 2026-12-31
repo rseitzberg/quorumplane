@@ -225,8 +225,9 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
     rows = await db("tasks", `title=eq.Call two installers ${dname}`);
     check(pre + "quick Today button sets the due date to the local day", rows[0].due === today, rows[0].due + " vs " + today);
     await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1200);
+    await p.locator("main [data-ttab=tasks]").tap();
     let tt = await p.locator("main").innerText();
-    check(pre + "Today lists a task due today with its project, not its status", tt.includes(`Call two installers ${dname}`) && tt.includes(`Home - HVAC notebook ${dname}`) && !/\bnext\b/i.test(tt.split("Your tasks")[1] ?? ""), tt.slice(0, 400));
+    check(pre + "Today lists a task due today with its project, not its status", tt.includes(`Call two installers ${dname}`) && tt.includes(`Home - HVAC notebook ${dname}`) && !/\bnext\b/i.test(tt.split("Today's tasks")[1] ?? ""), tt.slice(0, 400));
     check(pre + "Today leaves out tasks with no date", !tt.includes(`Order parts ${dname}`));
     await p.goto(BASE + "#tasks"); await p.reload(); await p.waitForTimeout(900);
     await p.locator(".tk", { hasText: `Call two installers ${dname}` }).locator("[data-detail]").tap(); await p.waitForSelector(".sheet [data-f=due]");
@@ -383,7 +384,27 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   await shot(p, `${dname}-bot-usage`);
 
   // ---- today and approvals ----
+  // ---- Today's tabs, and marking the daily brief as read ----
+  { const day = new Date().toISOString().slice(0, 10);
+    await rest("daily_briefs?on_conflict=day", "POST", { day, bot: "chief", body: `Morning brief ${dname}` }, "resolution=merge-duplicates,return=minimal");
+    await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1200);
+    const order = await p.locator("main [data-ttab]").evaluateAll((e) => e.map((x) => x.dataset.ttab).join());
+    check(pre + "Today has four tabs, with today's tasks before Waiting on", order === "brief,action,tasks,waiting", order);
+    check(pre + "tab names show on a wide screen and only icons on a phone", (await p.locator("main [data-ttab=brief] .lbl").isVisible()) === (dname !== "phone"));
+    check(pre + "one tab's content shows at a time", (await p.locator("main [data-tpanel]:visible").count()) === 1);
+    check(pre + "an unread brief puts a dot on its tab", (await p.locator("main [data-ttab=brief] .n.dot").count()) === 1);
+    await p.locator("main [data-ttab=brief]").tap(); await p.waitForTimeout(200);
+    check(pre + "the brief tab shows the whole brief", (await p.locator("main").innerText()).includes(`Morning brief ${dname}`));
+    await shot(p, `${dname}-today-brief`);
+    await p.locator("main [data-bread='1']").tap(); await settle(p); await settle(p);
+    let b = (await db("daily_briefs", `day=eq.${day}`))[0];
+    check(pre + "Mark as read saves who and when", !!b.read_at && b.read_by === "owner", JSON.stringify(b));
+    check(pre + "the tab stays, says it was read, and the dot is gone", /Read .* marked by you/.test(await p.locator("main").innerText()) && (await p.locator("main [data-ttab=brief] .n.dot").count()) === 0);
+    await p.locator("main [data-bread='0']").tap(); await settle(p); await settle(p);
+    b = (await db("daily_briefs", `day=eq.${day}`))[0];
+    check(pre + "Mark as unread puts it back", b.read_at === null && (await p.locator("main [data-bread='1']").count()) === 1, JSON.stringify(b)); }
   await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1000);
+  await p.locator("main [data-ttab=action]").tap();
   const today = await p.locator("main").innerText();
   check(pre + "Today shows Action needed and never a Completed group", today.includes("Action needed") && !today.includes("Completed"));
   await shot(p, `${dname}-today`);
@@ -469,7 +490,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
       check(pre + "Approvals shows the same Action needed group as Today, with the bots' questions in it, so the dot is never lit for nothing", /action needed/i.test(at) && /question/i.test(at) && at.includes(`Colors ${dname}`) && /in review/i.test(at) && !/bots need you|decide\b/i.test(at.split("Decided")[0]), at.slice(0, 200)); }
     if (await p.locator("#menuB").isVisible()) { await p.tap("#menuB"); await p.waitForTimeout(300); }
     await p.tap("#nav [data-v=today]"); await p.waitForTimeout(500);
-    check(pre + "bot requests do not also appear in Your tasks", !(await p.locator("main").innerText()).split("Your tasks")[1]?.includes(`Colors ${dname}`));
+    check(pre + "bot requests do not also appear in today's tasks", !(await p.locator("main [data-tpanel=tasks]").textContent()).includes(`Colors ${dname}`));
     await p.locator("[data-qfold]").tap(); await p.waitForTimeout(300);
     await p.locator("main .row2", { hasText: `Plan names ${dname}` }).locator(".rt").tap(); await p.waitForSelector(".sheet #sh_a");
     { const sh = await p.locator(".sheet").innerText(), q = `Which plan names should the page use? ${dname}`;
@@ -490,7 +511,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
     await rest("tasks", "POST", { ...base, title: `Needs you: Security check ${dname}`, details: `Security check question ${dname}`, status: "done", completed_at: now });
     await rest("tasks", "POST", { ...base, title: `Needs you: Still open ${dname}`, details: `Still open question ${dname}`, status: "inbox" });
     await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1200);
-    const tx = await p.locator("main").innerText();
+    const tx = await p.locator("main").textContent();
     check(pre + "Today has no chief-answered history box", !/answered this week|your chief of staff answered/i.test(tx) && !tx.includes(`Security check question ${dname}`), tx.slice(0, 200));
     await p.goto(BASE + "#approvals"); await p.reload(); await p.waitForTimeout(1200);
     const ax = await p.locator("main").innerText();
@@ -575,7 +596,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   const tt = await p.locator("main").innerText();
   await rest("bots", "POST", { name: `chief-${dname}`, platform: "grok", role: "chief_of_staff", token_hash: `c-${dname}`, paused: dname === "ipad" }).catch(() => {});
   await p.reload(); await p.waitForTimeout(1200);
-  { const tx = await p.locator("main").innerText(), b = tx.match(/(\d+) need action, (\d+) in review/), sec = (k) => Number((tx.match(new RegExp(k + "\\s+(\\d+)")) ?? [])[1]);
+  { const tx = await p.locator("main").innerText(), b = tx.match(/(\d+) need action, (\d+) in review/), heads = await p.locator("main [data-tpanel=action]").innerText(), sec = (k) => Number((heads.match(new RegExp(k + "\\s+(\\d+)")) ?? [])[1]);   // the headings, not the tab counts
     check(pre + "the banner and the sections show the same numbers", !!b && Number(b[2]) === sec("In review") && Number(b[1]) === (sec("Action needed") || 0) + (sec("Urgent") || 0), `${b?.slice(1)} vs ${sec("In review")}/${sec("Action needed")}/${sec("Urgent")}`); }
   check(pre + "Today's Action needed lists a project asking to join but not records", tt.includes(jn) && !tt.includes(rtitle), tt.slice(0, 300));
   check(pre + "the menu marks what waits on you with a dot", (await p.locator(".nav[data-v=approvals] .adot").count()) > 0);
