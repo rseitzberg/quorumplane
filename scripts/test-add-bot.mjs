@@ -32,7 +32,7 @@ const server = http.createServer((q, s) => {
 await new Promise((done) => server.once("listening", done));
 const BASE = `http://127.0.0.1:${server.address().port}/app/index.html`;
 
-// ---- an owner, two connections (Grok is the chief of staff), a project ----
+// ---- an owner, two connections (Grok is the chief of staff, with no platform on record), a project ----
 const stamp = Date.now(), tag = SHOTS ? "" : ` ${stamp}`;   // screenshots use plain names, on a freshly reset database
 const email = `owner${stamp}@example.test`, password = "test-pass-12345";
 const u = await (await fetch(`${API}/auth/v1/admin/users`, { method: "POST", headers: sk, body: JSON.stringify({ email, password, email_confirm: true }) })).json();
@@ -40,7 +40,7 @@ await rest("owners", "POST", { user_id: u.id });
 const session = await (await fetch(`${API}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: PK, "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) })).json();
 const hash = (t) => crypto.createHash("sha256").update(t).digest("hex");
 const [project] = await rest("projects", "POST", { name: `HVAC Business plan${tag}` });
-const [chief] = await rest("bots", "POST", { name: `chief-${stamp}`, display_name: "Grok chief", platform: "grok", role: "chief_of_staff", token_hash: hash(`chief-${stamp}`) });
+const [chief] = await rest("bots", "POST", { name: `chief-${stamp}`, display_name: "Grok chief", platform: "unknown", role: "chief_of_staff", token_hash: hash(`chief-${stamp}`) });
 await rest("bots", "POST", { name: `gemini-conn-${stamp}`, platform: "gemini", token_hash: hash(`gemini-${stamp}`) });
 
 const asOwner = (fn, args) => fetch(`${API}/rest/v1/rpc/${fn}`, { method: "POST", headers: { apikey: PK, Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" }, body: JSON.stringify(args) }).then((r) => r.json());
@@ -115,6 +115,12 @@ await sheet.locator("[data-wsave]").tap(); await p.waitForTimeout(1500);
 check("the webhook address and key are saved", /is set up/.test(await sheet.innerText()), await sheet.innerText());
 const [scout] = await rest("bots?name=eq.web-data-scout&select=id,platform,display_name");
 check("the bot is filed as a Grok bot under its own name", scout.platform === "grok" && scout.display_name === "Web Data Scout");
+
+// the next Grok bot is told the connection is there already, not to add it again
+await openAdd();
+await sheet.locator("#ab_name").fill("Website Tester"); await sheet.locator('[data-pf="grok"]').tap(); await sheet.locator("#ab_next").tap();
+await sheet.locator('[data-copyit="message"]').waitFor();
+check("a second Grok bot is not asked to connect Grok again", /Quorumplane is connected in Grok/.test(await sheet.innerText()) && !/Connect Quorumplane in Grok/.test(await sheet.innerText()), await sheet.innerText());
 
 // ---- Gemini: an ordinary connection, no key, no wake; approved from the Approvals list ----
 await openAdd();
