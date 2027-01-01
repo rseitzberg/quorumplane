@@ -477,3 +477,19 @@ body.swapping .sheet[data-route]:not(.stale),body.swapping .dim:not(.stale):has(
 .nock{flex:none;width:44px;height:44px}.nock+.rt{cursor:pointer}
 .bt{display:flex;align-items:center;gap:.5rem;border-bottom:1px solid var(--line);padding:.1rem 0}.bt .rt b,.tk.other .rt b{color:var(--mute);font-weight:500}
 .bt button.rt,.bt button.rt small{display:block;text-align:left}.bt .noh{flex:none;min-width:44px}@media(max-width:600px){.bt .noh{min-width:26px}}
+/* AI plan usage (Dashboards) */
+.pu{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.75rem .9rem;margin:.55rem 0;max-width:34rem}
+.pu p{margin:.35rem 0}
+.pu-h{display:flex;justify-content:space-between;align-items:baseline;gap:.5rem}.pu-h small{color:var(--mute);font-size:.8rem;text-align:right}
+.pu-n{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 .45rem;margin:.2rem 0 .1rem}.pu-n .big{font-size:1.9rem;font-weight:700;line-height:1.1}
+.pu-n .of{color:var(--mute);font-size:.8rem}.pu-n .chg{margin-left:auto;font-weight:600;font-size:.86rem;white-space:nowrap}
+.pu .meter i{border-radius:99px}
+.pu-sub{display:flex;justify-content:space-between;align-items:flex-end;gap:.6rem;margin-top:.5rem;color:var(--mute);font-size:.8rem}
+.pu-days{text-align:right;flex:none;margin-left:auto}.pu-days small{font-size:.68rem}
+.pu-spark{display:flex;gap:2px;align-items:flex-end;justify-content:flex-end;height:30px}.pu-spark i{width:9px;background:var(--go);border-radius:3px 3px 0 0;min-height:2px}
+.pu-spark i.none{height:2px;background:var(--line)}
+.pu-pool{margin-top:.5rem}.pu-pool .l{display:flex;justify-content:space-between;flex-wrap:wrap;gap:0 .6rem;font-size:.9rem}.pu-pool .l span{color:var(--mute)}
+.pu-entry{margin-top:.55rem}
+.pu-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:.5rem;margin:.4rem 0}.pu-form[hidden]{display:none}.pu-form label{display:flex;flex-direction:column;font-size:.8rem;color:var(--mute)}.pu-form input{width:9rem}
+.pu-add{margin:.4rem 0 .2rem;max-width:34rem}.pu-add summary{min-height:40px;display:flex;align-items:center;cursor:pointer}
+.pu-msg:empty{display:none}

@@ -1,7 +1,8 @@
 # Bot usage and the automatic stop
 
 Quorumplane counts what each bot does **inside Quorumplane** so the owner can compare bots and catch one that is stuck in a loop.
-It cannot see how much of a bot's own plan (tokens, cost) a platform charges, and shows no estimates of that.
+It cannot see how much of a bot's own plan a platform charges and never estimates it; a bot or the owner can report the platform's
+own figure (see AI plan usage at the end).
 
 ## What is kept
 Small hourly totals per bot (project bots separately from their connection): calls, reads, changes, refused calls, calls stopped by
@@ -44,3 +45,26 @@ bots together. Run it against your own project with `psql "$DATABASE_URL" -v sin
 Supabase SQL editor after replacing `:'since'` with a quoted date. It prints counts and bot names only. Days are UTC days.
 
 Per-tool counts: the observer overview (read_action observer_overview) has tool_counts, the tools each bot called per day for the last three days (top 12, names and counts only, kept 30 days). Use it to see what a busy bot is doing before choosing a limit.
+
+## AI plan usage
+
+Separate from the counting above: how much of each AI plan (Claude, Grok, Antigravity, Gemini, ChatGPT, other) is used, as the
+platform itself reports it. One reading is a percent used, with the reset time if known. The table `plan_usage` keeps one reading per
+platform, meter and day (the owner's time zone) for 120 days.
+
+- A bot sends its own platform's figure with `report_usage` (through `change_action`). The chief of staff may report any platform.
+- The owner can type a figure in under the cards on Dashboards.
+- Dashboards shows the total, the change since yesterday, the reset time and the last seven days. A day with no reading says so.
+- `standup_facts` returns `ai_usage`, one line per platform, and the chief of staff puts the lines in the morning brief.
+
+A usual setup is one scheduled job per reading bot (the bot's page, Schedules), shortly before the morning standup, saying: read
+your own plan usage and send it with `report_usage`.
+
+How a bot can read its own figure (checked 2026-12-31; platforms change this, so check before relying on it):
+
+| Platform | How | Status |
+| --- | --- | --- |
+| Claude Code cloud session | `list_events` on its own session with kind `rate_limit_event`; `rate_limit_info.unifiedWindows.seven_day` has `utilization` (a fraction) and `resetsAt` | Worked in a thread and in a scheduled run. Not documented by Anthropic ([claude-code issue 115971](https://github.com/anthropics/claude-code/issues/115971)) |
+| Grok Bot | The bot reports usage in the owner's chat ([settings page](https://docs.grok.com/grok-bot/settings-and-notifications)) | Documented; a scheduled run is not tested |
+| Antigravity | `agy usage --json` ([command page](https://antigravity.google/docs/cli/commands/usage/)) | Documented; not tested with Quorumplane |
+| Gemini app, ChatGPT | No way found for the bot to read it | Type it in |
