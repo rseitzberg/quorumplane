@@ -1026,13 +1026,14 @@ async function drawView() {
     const bars = `<div class="bars" role="img" aria-label="Events per day, ${dshort(perDay[0].d)} to ${dshort(perDay[13].d)}: ${perDay.map((x) => x.n).join(", ")}">${perDay.map((x) => `<div class="dbar" title="${dshort(x.d)}: ${x.n} events, ${x.done} finished"><em>${x.n}</em><i style="height:${Math.round(x.n / top * 100)}%"></i><span>${x.d.toLocaleDateString(undefined, { weekday: "narrow" })}</span></div>`).join("")}</div>`;
     (ev.data ?? []).filter((e) => e.at >= wk).forEach((e) => { by[e.actor] = by[e.actor] ?? { n: 0, last: e.at }; by[e.actor].n++; if (e.at > by[e.actor].last) by[e.actor].last = e.at; });
     const list = (a) => a.map((t) => `<div class="t ${t.status === "blocked" ? "blocked" : ""}">${esc(t.title)}<small>${who(t.claimed_by)}</small></div>`).join("") || '<p class="mut">None.</p>';
-    main.innerHTML = `<h2>Sprints</h2>${(sp.data ?? []).map((x) => { const ts = T.filter((t) => t.sprint_id === x.id), d = ts.filter((t) => t.status === "done").length;
+    main.innerHTML = `<div id="planusage"></div><h2>Sprints</h2>${(sp.data ?? []).map((x) => { const ts = T.filter((t) => t.sprint_id === x.id), d = ts.filter((t) => t.status === "done").length;
         return `<div class="t"><b>${esc(x.goal)}</b><small>${d}/${ts.length} done · ends ${dshort(x.ends_at)}</small></div>`; }).join("") || '<p class="mut">No active sprint.</p>'}
       <h2>Events per day, last 14 days</h2>${bars}<p class="mut" style="font-size:.8rem;margin:.2rem 0 0">${dshort(perDay[0].d)} to ${dshort(perDay[13].d)}. The number above each bar is its count.</p>
       <h2>Blocked (${blocked.length})</h2>${list(blocked)}
       <h2>Picked up but not moving (${stale.length})</h2>${list(stale)}
       <h2>No movement in 14 days (${idle.length})</h2>${list(idle.slice(0, 15))}
       <h2>Activity per actor, last 7 days</h2>${Object.keys(by).length ? `<table><tr><th>Actor</th><th>Events</th><th>Last</th></tr>${Object.entries(by).sort((a, b) => b[1].n - a[1].n).map(([k, v]) => `<tr><td>${who(k)}</td><td>${v.n}</td><td>${ago(v.last)}</td></tr>`).join("")}</table>` : '<p class="mut">No activity in the last 7 days.</p>'}`;
+    await (await import("./usage.js")).drawPlanUsage($("planusage"), { sb, esc });
   } else {
     await (await import("./feed.js")).drawFeed(main, { sb, esc, who, ago, nice: V.nice, demo: DEMO, pref: (k, d) => { try { return localStorage.getItem("qp_" + k) ?? d; } catch { return d; } }, setPref: (k, v) => { try { localStorage.setItem("qp_" + k, v); } catch { /* private mode */ } }, names: NAMES, stateMsg, openInfo: feedInfo });
   }
@@ -1178,7 +1179,7 @@ async function openWait(id) {
   const state = (c) => c.state === "replied" ? `${bot} replied` : c.state === "handed" ? `Passed to ${who(c.handed_to)}` : c.state === "seen" ? `Seen by ${bot}` : `Sent · waiting for ${bot}`;
   const talk = (cr.data ?? []).map((c) => `<div class="wmsg${c.author === "owner" ? " you" : ""}"><small>${c.author === "owner" ? "You" : who(c.author)} · ${ago(c.at)}</small><p>${esc(c.text)}</p>${c.author === "owner" ? `<small>${state(c)}</small>` : ""}</div>`).join("");
   INFO["w" + id] = { title: i.title, html: `<p class="mut">${esc(i.project ?? "No project")} · ${waitAge(i)}${bot ? " · " + bot : ""}</p>${said}${WAIT_HELP[i.kind] ? `<p class="mut">${WAIT_HELP[i.kind]}</p>` : ""}${talk}${post
-      ? `<form class="wform" data-wreply="${post.id}" data-wid="${esc(id)}"><textarea rows="2" maxlength="1000" placeholder="Reply, or ask ${bot} what this means" aria-label="Write to ${bot}"></textarea><div class="acts">${i.kind === "owner" ? `<button type="button" data-wdone="${esc(id)}">Done, carry on</button>` : ""}<button type="submit" class="yes">Send</button></div></form>`
+      ? `<form class="wform" data-wreply="${post.id}" data-wid="${esc(id)}"><textarea rows="2" maxlength="1000" placeholder="Reply, or ask ${bot} what this means" aria-label="Write to ${bot}"></textarea><div class="acts"><button type="submit" class="yes">Send</button></div></form>`
       : i.project_id ? `<div class="acts"><button class="yes" data-goto="projects/${esc(i.project_id)}">Open the project</button></div>` : ""}` };
   openSheet("w" + id);
 }

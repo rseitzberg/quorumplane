@@ -91,6 +91,9 @@ jobs:
       - name: Lists as bots use them (chief adds while the owner ticks; template limits)
         run: node scripts/test-lists-bots.mjs
 
+      - name: The permissions table matches what each role is offered
+        run: node scripts/test-role-permissions.mjs
+
       - name: Run the project key checks
         run: node scripts/test-project-key.mjs
 
@@ -177,6 +180,7 @@ jobs:
           eval "$(supabase status -o env | grep '^[A-Z_]*=' | sed 's/^/export /')"
           API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-snooze-ui.mjs
           API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-schedules-ui.mjs
+          API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY SECRET_KEY=$SECRET_KEY node scripts/test-usage-ui.mjs
 
       - name: Injection test (bot-written text must never run as script)
         run: |

@@ -143,6 +143,7 @@ export function sampleData() {
     `Moving: the launch sprint is on day three of seven. Quill is on the launch email and the release notes, and Marlow is checking the blog post.\n` +
     `Blocked: engineering has not said whether single sign-on ships, and design has not sent the logo files.\n` +
     `Done since yesterday: the competitor watch and the pricing table reached the pricing page, which is ready and waiting for engineering to switch the plans on.\n\n` +
+    `AI USAGE\nClaude: 62%, +12 since yesterday.\nGrok: 4%, new week (last week ended at 71%).\nAntigravity: Gemini models 18%, +6 since yesterday.\n\n` +
     `Nothing else is waiting.`, read_at: null, read_by: null, updated_at: at(0, -2) }];
 
   // Activity: a few recent events, then deterministic filler across the last two weeks.
@@ -304,6 +305,12 @@ function demoRpc(D, fn, a) {
       return ok({ normal_per_hour: 13, top_repeats: loop ? [{ action: "list tasks", times: 60, bucket: "10 min" }] : [],
         series: Array.from({ length: 24 }, (_, i) => { const c = Math.round(13 * (0.7 + 0.6 * Math.abs(Math.sin(i * 1.7))) * (loop && i > 16 ? 2 + (i - 16) : 1));
           return { hour: i, calls: c, reads: Math.round(c * 0.85), changes: Math.round(c * 0.15), refused: loop && i > 18 ? 6 : 0, bytes_in: c * 9000, bytes_out: c * 3000, added: i % 3 === 0 ? 1 : 0, baseline: 13 }; }) }); }
+    case "owner_plan_usage": { // made-up plan figures
+      const m = (platform, name, used, extra = {}) => ({ platform, name, meter: "week", used, day: dayStr(0), today: true, read_at: at(0, -1), source: name, resets_at: at(3), since: dayStr(-1), since_yesterday: true, change: 0, new_week: false, days: [], ...extra });
+      return ok([m("claude", "Claude", 62, { change: 12, days: [8, 11, 6, 9, 14, 0, 12] }), m("grok", "Grok", 4, { change: null, new_week: true, last_week: 71, resets_at: at(6), days: [9, 13, 10, 16, 12, 11, 4] }),
+        m("antigravity", "Antigravity", 18, { meter: "Gemini models", change: 6 }), m("antigravity", "Antigravity", 0, { meter: "Claude and GPT models" }),
+        m("gemini", "Gemini app", 35, { day: dayStr(-3), today: false, source: "owner", read_at: at(-3), since: dayStr(-4), since_yesterday: false, change: 5 })]); }
+    case "owner_report_usage": return ok([]);
     case "owner_usage_alerts": return ok([{ episode: "ep1", bot_id: "b-quill", name: "Quill", display_name: "Quill", level: "warning", code: "repeat", text: "Possible loop: the same call 60 times in 10 minutes", since: at(0, -1), blocked_until: null }]);
     default: return null;
   }
