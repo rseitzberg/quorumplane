@@ -480,7 +480,7 @@ function boardHtml(B, { full = false, parts = false } = {}) {
   const action = [...B.dec.map(decRow), ...B.la.filter((x) => x.level !== "reached").map(limitRow), ...B.ua.filter((x) => x.level !== "block").map(usageRow)];
   const nU = urgent.length + urgReq.length, nA = action.length + B.rvs.length + restReq.length + B.yours.length, c = boardCounts(B);
   const joins = B.dec.filter((i) => i.k === "j").length;
-  const bulk = full && joins > 1 ? '<p class="mut">Open a join row to read or edit its brief first. This approves every request as it was sent.</p><p><button data-ja="all">Approve all</button></p>' : "";
+  const bulk = full && joins > 1 ? '<p class="mut">Open a join row to read or edit its brief first. This approves every request as it was sent, except a private project, which you approve on its own row.</p><p><button data-ja="all">Approve all</button></p>' : "";
   const mineRows = B.rvs.map((t) => tag("Finished work", reviewRow({ ...t, notes: B.rnotes[t.id] }, B.pjn))).join("");   // the owner's own to check
   let done = "";
   if (full && B.done.length) done = `<details class="t"><summary><b>Recently finished by bots (${B.done.length})</b></summary><p class="mut">Closed too early? Reopen it and the task goes back to Next for a bot to pick up.</p>${B.done.map((t) => `<div>${esc(t.title)} <small class="mut">${esc(B.pjn[t.project_id] ?? "")} · ${who(t.claimed_by)} · ${ago(t.updated_at)}</small> <button class="mut" data-rv="${t.id}" data-a="reopen">Reopen</button></div>`).join("")}</details>`;
@@ -956,7 +956,7 @@ async function drawView() {
       const ja = e.target.dataset?.ja;
       if (ja) {
         if (ja === "all") {
-          let failed = 0; for (const q of Object.values(JOINS)) if (await joinDecide(q.id, "approve", { name: q.bot_name, brief: q.brief })) failed++;
+          let failed = 0; for (const q of Object.values(JOINS).filter((x) => !x.private_first)) if (await joinDecide(q.id, "approve", { name: q.bot_name, brief: q.brief })) failed++;
           if (failed) alert(`${failed} could not be approved automatically. Open each one and check its settings.`); draw(); return; }
         return; }
       const rv = e.target.dataset?.rv;
