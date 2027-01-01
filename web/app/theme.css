@@ -155,6 +155,17 @@ main .ttabs button[aria-selected=true]{background:var(--card);color:var(--ink);b
 main .row2 .ck{flex:none;margin:0 0 0 -.45rem}.row2.done .rt b{text-decoration:line-through;color:var(--mute)}
 .briefc .bt{margin:.4rem 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .briefc .bfoot,.briefc .acts{margin:.7rem 0 0}
+.briefd>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:.5rem;min-height:2.25rem;padding:0 .25rem;color:var(--mute);font-size:.85rem}
+.briefd>summary::-webkit-details-marker{display:none}
+.briefd>summary::after{content:"›";font-size:1.2rem;line-height:1}
+.briefd[open]>summary::after{transform:rotate(90deg)}
+.briefd[open]>summary{padding:0}
+.briefd .opened,.briefd[open] .shut{display:none}
+.briefd[open] .opened{display:inline}
+.briefd[open]{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.2rem .9rem .9rem;font-size:.95rem}
+.briefd{margin:.25rem 0}
+.briefd .bt{white-space:pre-wrap;overflow-wrap:anywhere}
+.briefd .bfoot,.briefd .acts{margin:.7rem 0 0}
 .row2,.wrow2{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.55rem .7rem;margin:.4rem 0}
 .row2 .rt,.wrow2 .rt{flex:1;min-width:0}
 main .row2 .rt,main .wrow2 .rt{border:0;background:none;padding:0;min-height:44px;text-align:left;font-weight:400;cursor:pointer;display:block}
@@ -493,3 +504,5 @@ body.swapping .sheet[data-route]:not(.stale),body.swapping .dim:not(.stale):has(
 .pu-form{display:flex;flex-wrap:wrap;align-items:flex-end;gap:.5rem;margin:.4rem 0}.pu-form[hidden]{display:none}.pu-form label{display:flex;flex-direction:column;font-size:.8rem;color:var(--mute)}.pu-form input{width:9rem}
 .pu-add{margin:.4rem 0 .2rem;max-width:34rem}.pu-add summary{min-height:40px;display:flex;align-items:center;cursor:pointer}
 .pu-msg:empty{display:none}
+.wmsg{border-left:3px solid var(--line);padding:.1rem 0 .1rem .6rem;margin:.6rem 0}.wmsg.you{border-color:var(--go)}.wmsg p{margin:.1rem 0;overflow-wrap:anywhere}.wmsg small{color:var(--mute);display:block}
+.wform textarea{width:100%;margin-top:.6rem;box-sizing:border-box}
