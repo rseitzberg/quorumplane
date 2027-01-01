@@ -961,7 +961,7 @@ if (!OLD_DB) { const p = await open(devices["iPhone 13"], "#lists");   // lists:
     await p.locator(".sheet").last().locator("[data-close]").last().tap(); await p.waitForTimeout(400);
     await p.tap("[data-addproject]"); await p.fill("#ap_name", pv); await p.check("#ap_priv"); await p.tap("#ap_go"); await p.waitForTimeout(1200);
     const pr = await db("projects", `name=eq.${encodeURIComponent(pv)}&select=private`);
-    check("a private project gets no connect step", pr.length === 1 && pr[0].private === true && (await p.locator("[data-cp]").count()) === 0 && /nothing to connect/.test(await p.locator(".sheet").last().innerText()));
+    check("a new private project gets the connect step too, for its one bot", pr.length === 1 && pr[0].private === true && (await p.locator("[data-cp]").count()) > 0);
     await p.locator(".sheet").last().locator("[data-close]").last().tap(); }
   { const [od] = await rest("tasks", "POST", [{ title: "Overdue dot test", kind: "task", level: "personal", status: "next", owner: "robert", due: "2020-01-01", needs_human: false }]);   // an overdue task of Robert's puts a dot on Today and Tasks, and clears when it is done
     const dots = async () => { await p.goto(BASE + "#bots"); await p.waitForTimeout(1500); return p.evaluate(() => ({ today: !!document.querySelector('#nav .nav[data-v="today"] .adot'), tasks: !!document.querySelector('#nav .nav[data-v="tasks"] .adot'), btn: !!document.querySelector("#menuB .adot"), label: document.querySelector('#nav .nav[data-v="tasks"] .adot')?.getAttribute("aria-label") })); };
