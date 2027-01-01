@@ -301,6 +301,7 @@ const WHY: Record<string, string> = {
   waiting_for_reply: "this task is blocked until the owner or chief of staff has replied on it; read latest_note in my_brief, then move it back with set_status to next",
   wrong_format: "check the value shown after this and send it again",
   note_required: "a note of 5 to 1000 characters is required: how the done test was met, or what to fix",
+  project_required: "say which project this question is about: pass project_id",
   observer_read_only: "this role can only read: it changes nothing and cannot use change_action; ask the owner if it needs more",
   observer_rate_limited: "too many reads this hour; wait a while",
   connection_has_project_bots: "this connection has project bots; add an observer as a project bot under it instead of changing the connection",
