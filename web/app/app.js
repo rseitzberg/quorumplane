@@ -416,7 +416,7 @@ async function loadBoard(owner) {
   const w = DEMO ? { data: null } : await sb.rpc("owner_waiting_on");
   B.W = w.error ? null : w.data;
   // Waits on you that have no question filed are yours to clear, so they sit with everything else that needs you.
-  B.yours = (B.W?.groups?.owner ?? []).filter((i) => ![...B.reqs, ...B.asleep].some((x) => x.source_task === i.task_id || x.id === i.task_id));
+  B.yours = (B.W?.groups?.owner ?? []).filter((i) => !B.rvs.some((t) => t.id === i.task_id) && ![...B.reqs, ...B.asleep].some((x) => x.source_task === i.task_id || x.id === i.task_id));   // one already up for review shows there, not twice
   return B;
 }
 const isUrgentReq = (t) => (t.priority ?? 0) >= 3 || (!!t.due && t.due <= V.ymd(0));
