@@ -30,7 +30,7 @@ Checked against Supabase's recommendations of 2027-01-01.
 | Email alerts for a changed password, email or sign-in method | Turned on by the setup workflow. Supabase's built-in mail only reaches addresses on your Supabase team, so sign in with one of those or set up your own mail server. |
 | Row security | On for every table, checked by a test. Run Supabase's Security Advisor after each upgrade too. |
 | Database connections | Require SSL (workflow "Database SSL enforcement"). |
-| Server keys | The rules server and backups use the new secret keys. After an upgrade has run with them, you can switch the old `anon` and `service_role` keys off under Project Settings, API Keys. |
+| Server keys | The rules server and backups use the new secret keys. After an upgrade has run with them, you can switch the old `anon` and `service_role` keys off under Project Settings, API Keys. Then try one bot call; if it fails, switch them back on. |
 | Supabase passkeys | Left off. They do not close password sign-in, and the security-key step already covers the owner. |
 | CAPTCHA | Not built. With sign-ups off, one owner and a long random password, it adds little. Reconsider if other people get sign-ins. |
 | Leaked-password check | Paid Supabase plans only. Use a long random password from a password manager instead. |
