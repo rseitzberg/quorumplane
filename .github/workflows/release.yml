@@ -51,11 +51,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$PROJECT_REF" =~ ^[a-z0-9]{20}$ ]] || { echo "unexpected project ref"; exit 1; }
-          keys=$(supabase projects api-keys --project-ref "$PROJECT_REF" -o json)
-          key=$(printf '%s' "$keys" | node -e '
-            const k = JSON.parse(require("fs").readFileSync(0, "utf8"));
-            const f = k.find((x) => x.name === "service_role") ?? k.find((x) => x.type === "secret");
-            if (!f) process.exit(1); console.log(f.api_key);')
+          key=$(./scripts/service-key.sh "$PROJECT_REF")
           echo "::add-mask::$key"
           SUPABASE_URL="https://$PROJECT_REF.supabase.co" SERVICE_KEY="$key" DUMP_FLAG=--remote ./scripts/backup.sh
 

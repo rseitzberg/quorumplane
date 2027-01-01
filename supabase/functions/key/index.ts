@@ -13,14 +13,21 @@ import { generateAuthenticationOptions, generateRegistrationOptions, verifyAuthe
   from "./vendor/simplewebauthn-server-14.2.1.js";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
-const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+// The server's own database key. Supabase is retiring the old service_role key (early 2027), so the new secret key is used
+// wherever the platform provides one. A new secret key is not a JWT: it goes only in the apikey header.
+function serviceKey(): string {
+  try { const k = (JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}") as Record<string, string>).default; if (k) return k; } catch { /* older platform */ }
+  return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+}
+const SERVICE = serviceKey();
+const SERVICE_HEADERS: Record<string, string> = SERVICE.startsWith("sb_secret_") ? { apikey: SERVICE } : { apikey: SERVICE, Authorization: `Bearer ${SERVICE}` };
 type Json = Record<string, unknown>;
 
 const b64u = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const unb64u = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 
 async function rpc(fn: string, args: Json): Promise<{ ok: boolean; data?: unknown; error?: string }> {
-  const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, { method: "POST", headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, "Content-Type": "application/json" }, body: JSON.stringify(args) });
+  const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, { method: "POST", headers: { ...SERVICE_HEADERS, "Content-Type": "application/json" }, body: JSON.stringify(args) });
   const t = await r.text();
   if (!r.ok) { let m = t; try { m = (JSON.parse(t) as Json).message as string; } catch { /* keep text */ } return { ok: false, error: String(m).slice(0, 80) }; }
   try { return { ok: true, data: t ? JSON.parse(t) : null }; } catch { return { ok: true, data: t }; }

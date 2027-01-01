@@ -48,11 +48,7 @@ jobs:
           [[ "$BACKUP_REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || { echo "BACKUP_REPO must look like owner/name"; exit 1; }
           echo "::add-mask::$BACKUP_REPO_TOKEN"
           ./scripts/retry.sh supabase link --project-ref "$PROJECT_REF" > /dev/null
-          keys=$(supabase projects api-keys --project-ref "$PROJECT_REF" -o json)
-          key=$(printf '%s' "$keys" | node -e '
-            const k = JSON.parse(require("fs").readFileSync(0, "utf8"));
-            const f = k.find((x) => x.name === "service_role") ?? k.find((x) => x.type === "secret");
-            if (!f) process.exit(1); console.log(f.api_key);')
+          key=$(./scripts/service-key.sh "$PROJECT_REF")
           echo "::add-mask::$key"
           priv=$(curl -s -o /dev/null -w '%{http_code}' "https://api.github.com/repos/$BACKUP_REPO")
           # a PRIVATE repo answers 404 without a token; a public one answers 200: refuse to put even an encrypted file in a public repo
