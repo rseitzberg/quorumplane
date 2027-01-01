@@ -1,0 +1,51 @@
+name: Try the release backup (demo only)
+
+# Runs the release's backup step against the DEMO project, so a change to the key picking or to the backup script is
+# tried on a hosted project before a release depends on it. Demo data is fictional. The passphrase is random and thrown
+# away, and the test copy is removed at the end. Prints only the kinds of key listed, which kind was picked, file names
+# and counts (this repository is public).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-demo
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    environment: demo
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb # v1
+        with:
+          version: 3.7.0
+      - name: Link the demo project
+        run: ./scripts/retry.sh supabase link --project-ref "$PROJECT_REF"
+      - name: Back up as a release does, then remove the test copy
+        run: |
+          set -euo pipefail
+          [[ "$PROJECT_REF" =~ ^[a-z0-9]{20}$ ]] || { echo "unexpected project ref"; exit 1; }
+          # kinds and names only, never a key value
+          supabase projects api-keys --project-ref "$PROJECT_REF" -o json 2>/dev/null | node -e '
+            try { for (const k of JSON.parse(require("fs").readFileSync(0, "utf8"))) console.log("listed:", String(k.type), String(k.name)); }
+            catch { console.log("key list not readable"); }' || true
+          key=$(./scripts/service-key.sh "$PROJECT_REF")
+          echo "::add-mask::$key"
+          case "$key" in sb_secret_*) echo "Key picked: the new secret key";; *) echo "Key picked: the old service_role key";; esac
+          pass=$(openssl rand -hex 24)
+          echo "::add-mask::$pass"
+          url="https://$PROJECT_REF.supabase.co"
+          SUPABASE_URL="$url" SERVICE_KEY="$key" BACKUP_PASSPHRASE="$pass" DUMP_FLAG=--remote OFFSITE_DIR="$RUNNER_TEMP/copy" ./scripts/backup.sh
+          name=$(ls "$RUNNER_TEMP/copy")
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H "apikey: $key" -H "Authorization: Bearer $key" \
+            -H 'Content-Type: application/json' -X DELETE "$url/storage/v1/object/backups" -d "{\"prefixes\":[\"$name\"]}")
+          echo "Removing the test copy answered HTTP $code"
+          [[ "$code" == 200 ]]
