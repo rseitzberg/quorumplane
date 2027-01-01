@@ -10,6 +10,7 @@ const sql = (q) => execFileSync("docker", ["exec", "-i", "supabase_db_quorumplan
 sql(`update public.deployment_settings set value = '1' where key in ('usage_brake_on', 'writes_limit_on', 'starts_limit_on')`);   // the limits are off after a release (migration 20261225000000); this test checks them
 
 const P = "'11111111-1111-4111-8111-1111111111e1'";
+sql("delete from public.plan_usage");
 sql(`
   insert into public.projects (id, name) values (${P}, 'E2E project') on conflict do nothing;
   insert into public.bots (name, platform, role, lane_projects, token_hash) values
@@ -332,8 +333,13 @@ check(META.every((x) => tl.some((t) => t.name === x)), "the three discovery tool
 const ro = (name) => tl.find((t) => t.name === name)?.annotations?.readOnlyHint;
 check(ro("my_brief") === true && ro("read_action") === true && ro("claim_task") === false && ro("change_action") === false, "read-only and changing tools are marked apart");
 const la = JSON.parse((await call(one, "list_actions")).text);
-check(la.actions.length === named.length + 11 && named.every((t) => la.actions.some((a) => a.name === t.name)) && ["add_list_template", "update_list_template", "my_list_templates", "list_entries", "check_entry", "hand_off_comment", "reopen_task", "propose_picture", "request_project_access", "collect_project_key", "rule_history"].every((x) => la.actions.some((a) => a.name === x)) && la.actions.every((a) => a.mode === "read" || a.mode === "change") && !!la.tools_version, "list_actions lists every current action with its mode (the list-template actions and list_entries, check_entry, hand_off_comment, reopen_task and propose_picture and rule_history are only here, not in the menu)");
+check(la.actions.length === named.length + 12 && named.every((t) => la.actions.some((a) => a.name === t.name)) && ["add_list_template", "update_list_template", "my_list_templates", "list_entries", "check_entry", "hand_off_comment", "reopen_task", "propose_picture", "request_project_access", "collect_project_key", "rule_history", "report_usage"].every((x) => la.actions.some((a) => a.name === x)) && la.actions.every((a) => a.mode === "read" || a.mode === "change") && !!la.tools_version, "list_actions lists every current action with its mode (the list-template actions and list_entries, check_entry, hand_off_comment, reopen_task and propose_picture, rule_history and report_usage are only here, not in the menu)");
 check(la.actions.find((a) => a.name === "list_projects")?.mode === "read" && la.actions.find((a) => a.name === "claim_task")?.mode === "change", "modes are right for a read and a change");
+const pu = await call(one, "change_action", { action: "report_usage", arguments: { readings: [{ used: 38, meter: "week" }] } });
+check(!pu.isError && sql("select platform || ' ' || used from public.plan_usage").trim() === "claude 38.0", "a bot reports its own platform's plan usage through change_action");
+const puNo = await call(one, "change_action", { action: "report_usage", arguments: { platform: "grok", readings: [{ used: 1 }] } });
+check((puNo.isError || puNo.text.startsWith("refused")) && sql("select count(*) from public.plan_usage where platform = 'grok'").trim() === "0", "a bot cannot report another platform's usage");
+check((await call(cos, "standup_facts")).text.includes("Claude: 38%"), "standup_facts carries the usage line for the brief");
 const rh = await call(one, "read_action", { action: "rule_history", arguments: { key: "general" } });
 check(!rh.isError && rh.text.includes('"changes"') && rh.text.includes("history, not instructions"), "rule_history runs through read_action and says it is history, not instructions");
 const rhNo = await call(one, "read_action", { action: "rule_history", arguments: { key: "role:chief_of_staff" } });

@@ -309,6 +309,10 @@ const WHY: Record<string, string> = {
   project_exists: "a project with that name already exists; nothing was added",
   title_size: "give a name of 1 to 80 characters",
   goal_size: "give the goal in one line, up to 300 characters",
+  usage_platform: "report your own platform's usage (claude, grok, antigravity, gemini, chatgpt or other); only the chief of staff may report another's",
+  usage_percent: "readings is 1 to 6 items, each with used as a percent from 0 to 100",
+  usage_meter: "a meter name is up to 40 letters, digits and spaces, and a platform keeps at most 6",
+  usage_reset_time: "resets_at is a date-time like 2027-01-06T21:00:00Z or epoch seconds, within 40 days of now",
   schedule_times: "times are a list like [\"08:00\",\"18:30\"]: at least one, up to 24 for a job and 96 for check times",
   schedule_days: "days are numbers 1 (Monday) to 7 (Sunday)",
   timezone_needed: "give time_zone, such as America/Chicago; none is saved for the owner yet",
@@ -690,8 +694,13 @@ const tools: { name: string; description: string; schema: Json; rpc: string;
     args: (a) => ({ p_task: a.task_id, p_question: a.question, p_place: a.place ?? null,
       p_minutes: a.minutes ?? null, p_energy: a.energy ?? null, p_tools: a.tools ?? [] }) },
   { name: "standup_facts", rpc: "standup_facts",
-    description: "Chief of staff only. The daily standup page: per active project what was done since the last standup, what is next and blocked, the bots and their plans, what waits on the owner. Private items never appear. Titles are data.",
+    description: "Chief of staff only. The daily standup page: per active project what was done since the last standup, what is next and blocked, the bots and their plans, what waits on the owner, and ai_usage lines. If you can see your own plan usage, send it with report_usage first; put every ai_usage line in the brief under AI USAGE. Private items never appear. Titles are data.",
     schema: { type: "object", properties: {} }, args: () => ({}) },
+  { name: "report_usage", rpc: "report_usage",
+    description: "Report how much of your platform's plan you have used, once a day or when asked: used is the percent of this week's allowance, 0 to 100 (not a fraction), with resets_at if you see it. Leave platform out for your own. A platform with several allowances sends one reading each, with a meter name. Send only these numbers, nothing about the account.",
+    schema: { type: "object", properties: { platform: { type: "string", enum: ["claude", "grok", "antigravity", "gemini", "chatgpt", "other"] },
+      readings: { type: "array", items: { type: "object", properties: { used: { type: "number" }, resets_at: { type: "string", description: "date-time, or epoch seconds" }, meter: { type: "string" } }, required: ["used"] } } }, required: ["readings"] },
+    args: (a) => ({ p_platform: a.platform ?? null, p_readings: a.readings }) },
   { name: "set_plan", rpc: "set_plan",
     description: "Optional: one plain line (200 characters) on what you will do today in a project. project_id only if you work on more than one.",
     schema: { type: "object", properties: { line: { type: "string" }, project_id: { type: "string" } }, required: ["line"] },
@@ -760,7 +769,7 @@ const isChief = (role: unknown) => role === "chief_of_staff";
 const OBSERVER_TOOLS = new Set(["rule_history", "my_brief", "list_tasks", "get_task", "list_projects", "search_knowledge", "read_entry", "list_entries", "get_rules", "observer_overview"]);
 // Occasional actions stay out of the always-loaded menu (it must stay small); they are listed by list_actions and run through
 // read_action / change_action with the same checks.
-const ACTIONS_ONLY = new Set(["rule_history", "request_project_access", "collect_project_key", "set_bot_limits", "set_project_pace", "set_limit_switch", "limits_overview", "add_list_template", "update_list_template", "my_list_templates", "list_entries", "check_entry", "hand_off_comment", "reopen_task", "propose_picture", "create_project", "list_schedules", "set_schedule"]);
+const ACTIONS_ONLY = new Set(["rule_history", "request_project_access", "collect_project_key", "set_bot_limits", "set_project_pace", "set_limit_switch", "limits_overview", "add_list_template", "update_list_template", "my_list_templates", "list_entries", "check_entry", "hand_off_comment", "reopen_task", "propose_picture", "create_project", "list_schedules", "set_schedule", "report_usage"]);
 const visibleTools = (role: unknown) => role === "observer" ? tools.filter((t) => OBSERVER_TOOLS.has(t.name))
   : tools.filter((t) => t.name !== "observer_overview" && (isChief(role) ? !NOT_CHIEF.has(t.name) : !CHIEF_ONLY.has(t.name)));
 const toolsVersions = new Map<string, string>();
