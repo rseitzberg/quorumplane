@@ -7,7 +7,14 @@
 // key, held here as an Edge Function secret, can call the rules functions.
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
-const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+// The server's own database key. Supabase is retiring the old service_role key (early 2027), so the new secret key is used
+// wherever the platform provides one. A new secret key is not a JWT: it goes only in the apikey header.
+function serviceKey(): string {
+  try { const k = (JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}") as Record<string, string>).default; if (k) return k; } catch { /* older platform */ }
+  return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+}
+const SERVICE_KEY = serviceKey();
+const SERVICE_HEADERS: Record<string, string> = SERVICE_KEY.startsWith("sb_secret_") ? { apikey: SERVICE_KEY } : { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` };
 import { vapidAuth } from "./push.ts";
 import { sendPing, isRecovery, type PingInfo } from "./ping.ts";
 import { wakeHosts, wakeRequest, WAKE_TEXT } from "./wake.ts";
@@ -734,7 +741,7 @@ const sha256 = async (s: string) => hex(await crypto.subtle.digest("SHA-256", ne
 async function rpc(fn: string, body: Json): Promise<{ ok: boolean; data: unknown }> {
   const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
     method: "POST",
-    headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}`, "Content-Type": "application/json" },
+    headers: { ...SERVICE_HEADERS, "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
   const text = await r.text();
@@ -832,7 +839,7 @@ async function displayNames(): Promise<Map<string, string>> {
   if (nameCache && Date.now() - nameCache.at < 5000) return nameCache.map;
   const map = new Map<string, string>();
   try {
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/bots?select=name,display_name&display_name=not.is.null`, { headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` } });
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/bots?select=name,display_name&display_name=not.is.null`, { headers: SERVICE_HEADERS });
     if (r.ok) for (const b of (await r.json()) as { name: string; display_name: string }[]) if (b.display_name?.trim() && b.display_name !== b.name) map.set(b.name, b.display_name.trim().slice(0, 60));
   } catch { /* names stay as they are */ }
   nameCache = { at: Date.now(), map };
