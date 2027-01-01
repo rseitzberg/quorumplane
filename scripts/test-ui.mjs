@@ -436,11 +436,11 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
     await rest("daily_briefs?on_conflict=day", "POST", { day, bot: "chief", body: `Morning brief ${dname}` }, "resolution=merge-duplicates,return=minimal");
     await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1200);
     const order = await p.locator("main [data-ttab]").evaluateAll((e) => e.map((x) => x.dataset.ttab).join());
-    check(pre + "Today has four tabs: All, Tasks, Action needed, Review and waiting", order === "all,tasks,action,waiting", order);
+    check(pre + "Today has four tabs: All, Tasks, Action needed, Waiting on others", order === "all,tasks,action,waiting", order);
     check(pre + "tab names show on a wide screen and only icons on a phone", (await p.locator("main [data-ttab=all] .lbl").isVisible()) === (dname !== "phone"));
     const secs = () => p.locator("main [data-sec]").evaluateAll((e) => e.filter((x) => !x.hidden).map((x) => x.dataset.sec).join());
-    check(pre + "Today opens on All, with everything from the brief down to what waits", (await p.locator("main [data-ttab=all]").getAttribute("aria-selected")) === "true" && (await secs()) === "brief,action,review,tasks,waiting", await secs());
-    for (const [k, want] of [["tasks", "tasks"], ["action", "action"], ["waiting", "review,waiting"]]) {
+    check(pre + "Today opens on All, with everything from the brief down to what waits", (await p.locator("main [data-ttab=all]").getAttribute("aria-selected")) === "true" && (await secs()) === "brief,action,tasks,waiting", await secs());
+    for (const [k, want] of [["tasks", "tasks"], ["action", "action"], ["waiting", "waiting"]]) {
       await p.locator(`main [data-ttab=${k}]`).tap(); await p.waitForTimeout(150);
       check(pre + `the ${k} tab shows only its part`, (await secs()) === want, await secs()); }
     check(pre + "an unread brief puts a dot on its tab", (await p.locator("main [data-ttab=all] .n.dot").count()) === 1);
@@ -682,8 +682,22 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   const tt = await p.locator("main").innerText();
   await rest("bots", "POST", { name: `chief-${dname}`, platform: "grok", role: "chief_of_staff", token_hash: `c-${dname}`, paused: dname === "ipad" }).catch(() => {});
   await p.reload(); await p.waitForTimeout(1200);
-  { const tx = await p.locator("main").innerText(), b = tx.match(/(\d+) need action, (\d+) in review/), heads = (await p.locator("main [data-sec=action]").innerText()) + "\n" + (await p.locator("main [data-sec=review]").innerText()), sec = (k) => Number((heads.match(new RegExp(k + "\\s+(\\d+)")) ?? [])[1]);   // the headings, not the tab counts
-    check(pre + "the banner and the sections show the same numbers", !!b && Number(b[2]) === sec("In review") && Number(b[1]) === (sec("Action needed") || 0) + (sec("Urgent") || 0), `${b?.slice(1)} vs ${sec("In review")}/${sec("Action needed")}/${sec("Urgent")}`); }
+  { const tx = await p.locator("main").innerText(), b = tx.match(/(\d+) things? waits? for you/), heads = await p.locator("main [data-sec=action]").innerText(), sec = (k) => Number((heads.match(new RegExp(k + "\\s+(\\d+)")) ?? [])[1] ?? 0);   // the headings, not the tab counts
+    check(pre + "the banner and the sections show the same numbers", !!b && Number(b[1]) === sec("Action needed") + sec("Urgent"), `${b?.[1]} vs ${sec("Action needed")}+${sec("Urgent")}`); }
+  {   // finished work: the owner's own goes under Action needed; what the chief will check is "In review", on Approvals only
+    const mine = `Owner checks this ${dname}`, theirs = `Chief checks this ${dname}`, chiefName = "chief-phone";   // only one chief is ever active
+    await rest(`bots?name=eq.${chiefName}`, "PATCH", { last_seen: new Date().toISOString() });
+    const made = await rest("tasks", "POST", [{ project_id: wk.id, title: mine, level: "project", status: "review", claimed_by: chiefName }, { project_id: wk.id, title: theirs, level: "project", status: "review", claimed_by: bn }]);
+    await p.reload(); await p.waitForTimeout(1200);
+    const today = await p.locator("main").textContent(), action = await p.locator("main [data-sec=action]").textContent();
+    check(pre + "a review that is yours sits under Action needed with why, and Today has no In review", action.includes(mine) && action.includes("only you can approve it") && !today.includes(theirs) && !/in review/i.test(today));
+    await p.goto(BASE + "#approvals"); await p.reload(); await p.waitForTimeout(1200);
+    const box = await p.locator("main .checking").textContent().catch(() => ""), all = await p.locator("main").textContent();
+    check(pre + "In review on Approvals holds only what the chief has not checked, and nothing is listed twice", box.includes(theirs) && !box.includes(mine) && all.split(theirs).length === 2 && all.split(mine).length === 2, box.slice(0, 200));
+    for (const t of made) await rest(`tasks?id=eq.${t.id}`, "PATCH", { status: "done" });
+    await rest(`bots?name=eq.${chiefName}`, "PATCH", { last_seen: null });
+    await p.goto(BASE + "#today"); await p.reload(); await p.waitForTimeout(1200);
+  }
   check(pre + "Today's Action needed lists a project asking to join but not records", tt.includes(jn) && !tt.includes(rtitle), tt.slice(0, 300));
   check(pre + "the menu marks what waits on you with a dot", (await p.locator(".nav[data-v=approvals] .adot").count()) > 0);
   await p.goto(BASE + "#approvals"); await p.reload(); await p.waitForTimeout(1200); await shot(p, `${dname}-approvals`);

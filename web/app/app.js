@@ -94,6 +94,33 @@ function shell() {
 // so the dot is there only while the thing is, and goes when it is dealt with. Ordinary things (unticked list items, bots' own work,
 // unsorted Inbox items, news in Activity) never count.
 let attnBusy = false, attnAgain = false, wakeAt = 0, wakeStopped = 0;   // wake status is one call per bot, so it is looked at once a minute
+// Finished work in review is the owner's only when no one else will check it: the chief of staff signs off other bots' work.
+// Each of the owner's reviews carries `why`; the rest are the chief's to check and stay off Today, the counts and the menu dot.
+const REVIEW_COLS = "id,title,details,done_test,claimed_by,project_id,updated_at,needs_human,private";
+let reviewSig = "";
+function splitReviews(rows, projects, chief) {
+  const c = chief && !chief.error && chief.data?.exists ? chief.data : null;
+  const name = c ? String(c.display_name || c.name || "").replace(/\s*chief of staff\s*/i, "").trim() || "Your chief of staff" : "";
+  const pj = Object.fromEntries((projects ?? []).map((x) => [x.id, x]));
+  const why = (t) => {
+    if (!c) return "Yours to check";
+    if (c.paused || c.stopped || c.silent) return `${name} is not running, so this comes to you`;
+    if (t.claimed_by === c.name) return `${name} did this work, so only you can approve it`;
+    if (!t.claimed_by) return "No bot is named on it, so only you can close it";
+    if (t.needs_human) return "Marked as needing a person";
+    const p = pj[t.project_id];
+    if (t.private || p?.private || /recover/i.test(p?.name ?? "")) return `Private, so ${name} can't see it`;
+    if (Date.now() - new Date(t.updated_at) > 864e5) return `${name} has not checked it in a day`;
+    return "";
+  };
+  const all = (rows ?? []).map((t) => ({ ...t, why: why(t) }));
+  reviewSig = all.map((t) => t.id + (t.why ? "!" : "")).sort().join();
+  return { mine: all.filter((t) => t.why), theirs: all.filter((t) => !t.why), checker: name };
+}
+async function reviewNow() {   // the same sorting, read fresh
+  const [rv, pj, cs] = await Promise.all([sb.from("tasks").select(REVIEW_COLS).eq("status", "review").eq("level", "project").order("updated_at"), sb.from("projects").select("id,name,private"), sb.rpc("owner_chief_status")]);
+  return rv.error ? null : splitReviews(rv.data, pj.data, cs);
+}
 async function refreshBadge() {
   if (attnBusy) { attnAgain = true; return; } attnBusy = true;
   try { await attention(); } finally { attnBusy = false; if (attnAgain) { attnAgain = false; refreshBadge(); } }
@@ -105,7 +132,7 @@ async function attention() {
   const nz = (q) => (awake ? q.or(awake) : q);
   const [p, r, j, q, od, hi, ua, rp, bl, lal, uq, aq] = await Promise.all([
     n(sb.from("proposals").select("id", { count: "exact", head: true }).eq("status", "pending")),
-    n(sb.from("tasks").select("id", { count: "exact", head: true }).eq("status", "review").eq("level", "project")),
+    DEMO ? 0 : reviewNow().then((x) => x?.mine.length ?? 0, () => 0),
     sb.rpc("owner_join_requests"),
     n(nz(sb.from("tasks").select("id", { count: "exact", head: true }).eq("level", "personal").eq("needs_human", true).not("status", "in", "(done,dropped)"))),
     n(nz(sb.from("tasks").select("id", { count: "exact", head: true }).eq("level", "personal").eq("needs_human", false).lt("due", today).not("status", "in", `(${live.join(",")})`))),
@@ -125,7 +152,7 @@ async function attention() {
     if (!wp.error) stopped = wakeStopped = (wp.data ?? []).filter((x) => x.stopped).length;
     else { const ws = await Promise.all((bl.data ?? []).filter((b) => !b.paused).slice(0, 40).map((b) => sb.rpc("owner_wake_status", { p_bot: b.id }))); stopped = wakeStopped = ws.filter((w) => !w.error && w.data?.configured && w.data?.stopped).length; }
   }
-  const waiting = p + r + q + joins + rp + limitAlerts + alerts, urgent = od + hi;   // exactly what Approvals lists (Urgent, Action needed, In review)   // a rule change waiting is counted here too, so Today and Approvals light up as well as Rules
+  const waiting = p + r + q + joins + rp + limitAlerts + alerts, urgent = od + hi;   // what is the owner's on Approvals (Urgent, Action needed)   // a rule change waiting is counted here too, so Today and Approvals light up as well as Rules
   const next = {
     today: waiting || urgent ? [waiting ? "Something is waiting for your answer" : "", urgent > 0 ? "tasks overdue or urgent" : ""].filter(Boolean).join(", ") : "",
     approvals: waiting ? "Something is waiting for your approval or answer" : "",
@@ -375,7 +402,7 @@ function reviewRow(t, pjn, compact = true) {
   const key = "r" + t.id;
   INFO[key] = { title: t.title, html: `<p class="mut">${esc(pjn?.[t.project_id] ?? "")} · ${who(t.claimed_by)} · ${ago(t.updated_at)}</p>${t.details ? `<div class="pre">${esc(t.details)}</div>` : ""}${t.done_test ? `<p><span class="mut">Done when:</span> ${esc(t.done_test)}</p>` : '<p class="mut">No done test was written.</p>'}${t.notes ?? ""}
     <label class="mut">Note for the bot (optional; if sending back, what to change)<textarea id="sh_c" rows="2"></textarea></label>`, acts: decideBtns("r", t.id) };
-  return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(t.title)}</b><small>${[esc(pjn?.[t.project_id] ?? ""), who(t.claimed_by)].filter(Boolean).join(" · ")}</small></button>${infoBtn(key)}${compact ? "" : decideBtns("r", t.id)}</div>`;
+  return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(t.title)}</b><small>${[esc(pjn?.[t.project_id] ?? ""), who(t.claimed_by)].filter(Boolean).join(" · ")}</small>${t.why ? `<small class="why">${esc(t.why)}</small>` : ""}</button>${infoBtn(key)}${compact ? "" : decideBtns("r", t.id)}</div>`;
 }
 // What bots have asked of the owner (needs-you tasks) and the tasks they hold up. Today and Approvals both read it, so they agree.
 async function loadBotReqs(owner) {
@@ -398,21 +425,23 @@ async function loadBoard(owner) {
   const [pp, pj, ua, la] = await Promise.all([
     sb.from("proposals").select("id,bot,title,body,kind,preview_url,status,created_at").eq("status", "pending").order("created_at", { ascending: false }),
     sb.from("projects").select("id,name,private"), sb.rpc("owner_usage_alerts"), sb.rpc("owner_limit_alerts")]);
-  const B = { pj: pj.data ?? [], ua: ua.error ? [] : ua.data ?? [], la: la.error ? [] : la.data ?? [], rvs: [], rnotes: {}, done: [], dec: [], yours: [], W: null, reqs: [], asleep: [], srcT: {}, bots: [], failed: !!pp.error };
+  const B = { pj: pj.data ?? [], ua: ua.error ? [] : ua.data ?? [], la: la.error ? [] : la.data ?? [], rvs: [], chk: [], checker: "", rnotes: {}, done: [], dec: [], yours: [], W: null, reqs: [], asleep: [], srcT: {}, bots: [], failed: !!pp.error };
   B.pjn = Object.fromEntries(B.pj.map((x) => [x.id, x.name]));
   if (!owner) return B;
   ({ reqs: B.reqs, srcT: B.srcT, asleep: B.asleep } = await loadBotReqs(owner));
-  const rvq = sb.from("tasks").select("id,title,details,done_test,claimed_by,project_id,updated_at").eq("status", "review").order("updated_at");
-  const [jrq, bls, rv, dn, rcs, acq] = await Promise.all([
+  const rvq = sb.from("tasks").select(DEMO ? "id,title,details,done_test,claimed_by,project_id,updated_at" : REVIEW_COLS).eq("status", "review").order("updated_at");
+  const [jrq, bls, rv, dn, rcs, acq, cs] = await Promise.all([
     DEMO ? {} : sb.rpc("owner_join_requests"), DEMO ? {} : sb.from("bots").select("id,name,display_name,parent_bot"),
     DEMO ? rvq : rvq.eq("level", "project"),
     DEMO ? {} : sb.from("tasks").select("id,title,claimed_by,project_id,updated_at").eq("status", "done").eq("level", "project").not("claimed_by", "is", null).gte("updated_at", since).order("updated_at", { ascending: false }).limit(15),
-    loadRuleChanges(), DEMO ? {} : sb.rpc("owner_access_requests")]);
+    loadRuleChanges(), DEMO ? {} : sb.rpc("owner_access_requests"), DEMO ? null : sb.rpc("owner_chief_status")]);
   for (const k in JOINS) delete JOINS[k];
   B.bots = bls.data ?? [];
   B.dec = [...(jrq.error ? [] : jrq.data ?? []).map((x) => ({ k: "j", x })), ...(acq.error ? [] : acq.data ?? []).map((x) => ({ k: "a", x })), ...(pp.data ?? []).map((x) => ({ k: "p", x })), ...rcs.map((x) => ({ k: "r", x }))];
   B.rvs = rv.error ? [] : rv.data ?? []; B.done = dn.error ? [] : dn.data ?? [];
-  B.rnotes = await loadNotes(B.rvs.map((t) => t.id));
+  if (!DEMO) ({ mine: B.rvs, theirs: B.chk, checker: B.checker } = splitReviews(B.rvs, B.pj, cs));
+  else [B.chk, B.rvs] = [B.rvs, []];   // the demo has no signed-in owner for a review to fall to
+  B.rnotes = await loadNotes([...B.rvs, ...B.chk].map((t) => t.id));
   const w = DEMO ? { data: null } : await sb.rpc("owner_waiting_on");
   B.W = w.error ? null : w.data;
   // Waits on you that have no question filed are yours to clear, so they sit with everything else that needs you.
@@ -423,8 +452,8 @@ const isUrgentReq = (t) => (t.priority ?? 0) >= 3 || (!!t.due && t.due <= V.ymd(
 // How many things wait on the owner: the same numbers the headers show, so the menu dot can never disagree with the page.
 function boardCounts(B) {
   const ur = B.reqs.filter(isUrgentReq).length, ul = B.la.filter((x) => x.level === "reached").length, uu = B.ua.filter((x) => x.level === "block").length;
-  const urgent = ur + ul + uu, action = B.dec.length + B.yours.length + (B.reqs.length - ur) + (B.la.length - ul) + (B.ua.length - uu);
-  return { urgent, action, review: B.rvs.length, done: B.done.length };
+  const urgent = ur + ul + uu, action = B.dec.length + B.rvs.length + B.yours.length + (B.reqs.length - ur) + (B.la.length - ul) + (B.ua.length - uu);
+  return { urgent, action, review: B.chk.length, done: B.done.length };
 }
 function boardHtml(B, { full = false, parts = false } = {}) {
   const tag = (label, html) => html.includes("</b><small>") ? html.replace("</b><small>", `</b><small>${label} · `) : html.replace("</b>", `</b><small>${label}</small>`);
@@ -434,21 +463,22 @@ function boardHtml(B, { full = false, parts = false } = {}) {
   const urgReq = B.reqs.filter(isUrgentReq), restReq = B.reqs.filter((t) => !isUrgentReq(t));
   const urgent = [...B.la.filter((x) => x.level === "reached").map(limitRow), ...B.ua.filter((x) => x.level === "block").map(usageRow)];
   const action = [...B.dec.map(decRow), ...B.la.filter((x) => x.level !== "reached").map(limitRow), ...B.ua.filter((x) => x.level !== "block").map(usageRow)];
-  const nU = urgent.length + urgReq.length, nA = action.length + restReq.length + B.yours.length, c = boardCounts(B);
+  const nU = urgent.length + urgReq.length, nA = action.length + B.rvs.length + restReq.length + B.yours.length, c = boardCounts(B);
   const joins = B.dec.filter((i) => i.k === "j").length;
   const bulk = full && joins > 1 ? '<p class="mut">Open a join row to read or edit its brief first. This approves every request as it was sent.</p><p><button data-ja="all">Approve all</button></p>' : "";
-  const revRows = B.rvs.map((t) => reviewRow({ ...t, notes: B.rnotes[t.id] }, B.pjn)), cap = full ? 5 : 3;
-  const rev = `${revRows.slice(0, cap).join("")}${revRows.length > cap ? (full ? `<details><summary class="mut">Show ${revRows.length - cap} more</summary>${revRows.slice(cap).join("")}</details>` : `<button class="more" data-go="approvals">See all ${revRows.length} ›</button>`) : ""}`;
+  const mineRows = B.rvs.map((t) => tag("Finished work", reviewRow({ ...t, notes: B.rnotes[t.id] }, B.pjn))).join("");   // the owner's own to check
   let done = "";
   if (full && B.done.length) done = `<details class="t"><summary><b>Recently finished by bots (${B.done.length})</b></summary><p class="mut">Closed too early? Reopen it and the task goes back to Next for a bot to pick up.</p>${B.done.map((t) => `<div>${esc(t.title)} <small class="mut">${esc(B.pjn[t.project_id] ?? "")} · ${who(t.claimed_by)} · ${ago(t.updated_at)}</small> <button class="mut" data-rv="${t.id}" data-a="reopen">Reopen</button></div>`).join("")}</details>`;
   const actionHtml = `${nU ? heading("u", "⚠", "Urgent", nU, "approvals") + urgent.join("") + (urgReq.length ? botReqs(urgReq, B.srcT, B.pjn) : "") : ""}
-    ${heading("o", FLAG, "Action needed", nA, "approvals")}${action.join("")}${restReq.length ? botReqs(restReq, B.srcT, B.pjn) : ""}${B.yours.map((i) => waitRow(i, "owner")).join("")}${bulk}`;
-  const reviewHtml = full || B.rvs.length ? heading("y", "▣", "In review", B.rvs.length, "approvals") + rev : "";
-  if (parts) return { action: actionHtml, review: reviewHtml };   // Today places them apart, on its own tabs
+    ${heading("o", FLAG, "Action needed", nA, "approvals")}${action.join("")}${mineRows}${restReq.length ? botReqs(restReq, B.srcT, B.pjn) : ""}${B.yours.map((i) => waitRow(i, "owner")).join("")}${bulk}`;
+  // "In review" is on Approvals only: finished work the chief of staff has not checked yet. Never an item that is the owner's.
+  const chkRows = B.chk.map((t) => reviewRow({ ...t, notes: B.rnotes[t.id] }, B.pjn)), cap = 5;
+  const reviewHtml = !full ? "" : `${heading("y", "▣", "In review", B.chk.length, "approvals")}${chkRows.length ? `<div class="checking"><p class="mut quiet">${esc(B.checker || "Your chief of staff")} has not checked these yet. Nothing for you to do.</p>${chkRows.slice(0, cap).join("")}${chkRows.length > cap ? `<details><summary class="mut">Show ${chkRows.length - cap} more</summary>${chkRows.slice(cap).join("")}</details>` : ""}</div>` : ""}`;
+  if (parts) return { action: actionHtml };   // Today holds only what needs the owner
   return `${actionHtml}
     ${reviewHtml}
     ${full && B.asleep?.length ? `<p class="mut quiet">${B.asleep.length} question${B.asleep.length === 1 ? "" : "s"} snoozed. The bot${B.asleep.length === 1 ? " keeps" : "s keep"} waiting; ${B.asleep.length === 1 ? "it comes" : "they come"} back at the time you chose. <button class="link" data-go="tasks">See in Tasks</button></p>` : ""}
-    ${full ? heading("g", "✓", "Completed", c.done, "approvals") + done : ""}`;   // Today holds only what needs the owner: no Completed, and In review only when there is something to check
+    ${full ? heading("g", "✓", "Completed", c.done, "approvals") + done : ""}`;
 }
 const FLAG = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/></svg>';
 // "Bots need you": what bots have asked of the owner. One request from a bot is a plain row; two or more fold under the bot's name.
@@ -598,14 +628,22 @@ async function sheetAct(btn) {
     r = await sb.rpc("owner_complete_task", ans ? { p_id: id, p_answer: ans } : { p_id: id });
     if (ans && r?.error && /could not find the function|PGRST202/.test((r.error.code ?? "") + r.error.message)) r = await sb.rpc("owner_complete_task", { p_id: id });
   }
-  if (r?.error) return void alert(r.error.message === "status_path_refused" ? "That task has already moved on." : r.error.message);
+  if (r?.error?.message === "status_path_refused") return void movedOn(INFO["r" + id]?.title ?? INFO["t" + id]?.title ?? INFO["q" + id]?.plain, id);
+  if (r?.error) return void alert(r.error.message);
   closeSheet(); if (kind !== "c-fix") dropRow(id); draw();
 }
+// Someone got there first (approved or finished since the screen was read): take it off the list and say so, no error box.
+let movedNote = null;
+function movedOn(title, id) {
+  movedNote = { text: `${title ? `“${title}”` : "That one"} was already taken care of, so it is off your list.`, until: Date.now() + 6e4 };
+  closeSheet(); dropRow(id); draw(); refreshBadge();
+}
+const movedHtml = () => (movedNote && movedNote.until > Date.now() ? `<p class="mut moved" role="status">✓ ${esc(movedNote.text)}</p>` : "");
 // Today opens on All, which holds everything in one list. The other three tabs show one part of it.
 // On a phone a tab is its icon and count.
 const TTABS = [["all", "All", "M4 6h16 M4 12h16 M4 18h16"], ["tasks", "Tasks", "M5 4h14v16H5z M8 12l3 3 5-6"], ["action", "Action needed", "M5 21V4 M5 4h11l-2 4 2 4H5"],
-  ["waiting", "Review and waiting", "M7 3h10 M7 21h10 M8 3v3l4 6-4 6v3 M16 3v3l-4 6 4 6v3"]];
-const TSECS = { all: ["brief", "action", "review", "tasks", "waiting"], tasks: ["tasks"], action: ["action"], waiting: ["review", "waiting"] };   // also the order on All
+  ["waiting", "Waiting on others", "M7 3h10 M7 21h10 M8 3v3l4 6-4 6v3 M16 3v3l-4 6 4 6v3"]];
+const TSECS = { all: ["brief", "action", "tasks", "waiting"], tasks: ["tasks"], action: ["action"], waiting: ["waiting"] };   // also the order on All
 let todayPick = null;   // { tab, at }: the tab on show, kept through redraws and while away for under half an hour
 const tabBadge = (n, cls = "") => (n === "dot" ? `<span class="n dot ${cls}"></span>` : n ? `<span class="n ${cls}">${n}</span>` : "");
 const tabName = (label, n, note) => [label, n && n !== "dot" ? n : "", note].filter(Boolean).join(", ");
@@ -668,7 +706,7 @@ async function drawView() {
     const { reqs } = B;
     const needN = (t) => (t.needs_human ? 0 : 1);
     const mine = (me.data ?? []).filter((t) => !t.needs_human).slice().sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : 0) || needN(a) - needN(b));
-    const { dec, rvs, pjn } = B, pj = { data: B.pj }, bc = boardCounts(B), anyWait = bc.urgent + bc.action + bc.review > 0;
+    const { dec, rvs, pjn } = B, pj = { data: B.pj }, bc = boardCounts(B), anyWait = bc.urgent + bc.action > 0;
     const brief = (br.data ?? [])[0];
     // First run: an empty project gets three steps with ticks instead of a bare "nothing here".
     let firstRun = "";
@@ -685,19 +723,19 @@ async function drawView() {
     const nAct = bc.urgent + bc.action, overdue = mine.some((t) => t.due < V.ymd(0));
     const badges = { all: unread ? ["dot", "", "unread daily brief"] : [], tasks: [mine.length, overdue ? "u" : "", overdue ? "overdue" : ""],
       action: nAct ? [nAct, bc.urgent ? "u" : "o", bc.urgent ? "urgent" : ""] : sg.length ? ["dot", "o", "suggestions"] : [],
-      waiting: [bc.review, bc.review ? "o" : ""] };   // drawWaiting adds what waits on something
-    const parts = owner ? boardHtml(B, { parts: true }) : { action: "", review: "" };
+      waiting: [] };   // drawWaiting counts what waits on others
+    const parts = owner ? boardHtml(B, { parts: true }) : { action: "" };
     main.innerHTML = `${owner ? (!(pj.data ?? []).length && !anyWait && !mine.length ? firstRun : "") : io.data === false ? '<p class="mut">Sign in as the owner to see proposals.</p>' : '<p class="mut"><b>Could not load your approvals.</b> Reload the page; if it keeps happening, sign out and sign in again.</p>'}
-      ${(() => { const c = cs.error ? null : cs.data; if (!c?.exists || !(c.silent || c.stopped)) return ""; const n = bc.urgent + bc.action + bc.review;   // the same numbers as the headers below
+      ${(() => { const c = cs.error ? null : cs.data; if (!c?.exists || !(c.silent || c.stopped)) return ""; const n = bc.urgent + bc.action;   // the same numbers as the headers below
         const why = c.stopped ? (c.paused ? "is paused" : "was stopped by the usage limit") : c.silent_hours == null ? "has not connected yet" : `has been silent for ${Math.round(c.silent_hours)} hours`;
-        return `<div class="t warnbox" role="status"><b>⚠ Your chief of staff ${why}.</b><div class="mut">${n ? `${n} thing${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} for you (${bc.urgent + bc.action} need action, ${bc.review} in review). Alerts that come through it may not reach you, so check here.` : "Alerts that come through it may not reach you."}</div></div>`; })()}
+        return `<div class="t warnbox" role="status"><b>⚠ Your chief of staff ${why}.</b><div class="mut">${n ? `${n} thing${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} for you. Alerts that come through it may not reach you, so check here.` : "Alerts that come through it may not reach you."}</div></div>`; })()}
       ${todayTabs(badges)}
       ${carriedHtml()}
+      ${movedHtml()}
       ${lastSnooze ? `<p class="mut" role="status" data-snzmsg>Snoozed: ${esc(lastSnooze.title)} until ${esc(V.snoozeWhen(lastSnooze.until))}. <button class="link" data-snzundo="${esc(lastSnooze.id)}">Undo</button></p>` : ""}
       <div id="tpanel" role="tabpanel">
       ${todaySec("brief", briefHtml(brief, owner))}
       ${todaySec("action", `${parts.action}${owner ? V.suggestedHtml(sg, lastClosed) : ""}`)}
-      ${todaySec("review", parts.review)}
       ${todaySec("tasks", `${tasksHeading(mine.length)}${mine.map((t) => taskRow(t, pjn)).join("")}${mine.length ? "" : '<p class="mut quiet">Nothing is due today.</p>'}
         ${(sn.data ?? []).length ? `<p class="mut quiet">${sn.data.length} snoozed · next back ${esc(V.snoozeWhen(sn.data[0].snoozed_until))}. <button class="link" data-go="tasks">See in Tasks</button></p>` : ""}`)}
       ${todaySec("waiting", '<p class="mut quiet" data-wnone>Loading…</p>')}
@@ -897,7 +935,7 @@ async function drawView() {
     const card = (x) => proposalRow(x, true);
     const B = await loadBoard(DEMO || (await isOwner()));
     const caList = DEMO ? [] : await loadChiefAnswers();
-    main.innerHTML = `${boardHtml(B, { full: true })}${done.length ? `<h2>Decided</h2>${done.map(card).join("")}` : ""}${chiefAnswers(caList)}`;
+    main.innerHTML = `${movedHtml()}${carriedHtml()}${boardHtml(B, { full: true })}${done.length ? `<h2>Decided</h2>${done.map(card).join("")}` : ""}${chiefAnswers(caList)}`;
     main.querySelectorAll("[data-lal]").forEach((bt) => { bt.onclick = async () => { await sb.rpc("owner_ack_limit_alert", { p_id: bt.dataset.lal }); draw(); refreshBadge(); }; });
     main.onclick = async (e) => {
       const ja = e.target.dataset?.ja;
@@ -912,7 +950,7 @@ async function drawView() {
         if (a === "send_back") { c = prompt("What should the bot change? (optional; it sees this as a note on the task)", ""); if (c === null) return; }
         if (a === "reopen") { c = prompt("Why is it being reopened? (optional; the bot sees this as a note)", ""); if (c === null) return; }
         const { error } = await sb.rpc("owner_review_task", { p_id: rv, p_decision: a, p_comment: c || null });
-        if (error) alert(error.message === "status_path_refused" ? "That task has already moved on." : error.message); else draw(); return; }
+        if (error?.message === "status_path_refused") movedOn(INFO["r" + rv]?.title, rv); else if (error) alert(error.message); else draw(); return; }
       if (e.target.dataset?.e) { const { error } = await sb.rpc("owner_set_entry_trust", { p_id: e.target.dataset.e, p_trust: "approved" }); if (error) alert(error.message); else draw(); return; }
       const id = e.target.dataset?.d; if (!id) return;
       const { error } = await sb.rpc("owner_decide_proposal", { p_id: id, p_approve: e.target.dataset.a === "1" });
@@ -1107,6 +1145,14 @@ async function auth() {
     } catch { /* offline: try again next time */ }
   };
   checkBuild(); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkBuild(); });
+  // Finished work changes hands while the screen is open (the chief signs it off). Every two minutes, and on coming back
+  // to the front, look again; redraw only if the list changed, and stay where the reader was.
+  if (!DEMO) import("./live.js").then(({ poll }) => poll(async () => {
+    if (!["today", "approvals"].includes(view) || !(await isOwner())) return;
+    const before = reviewSig; await reviewNow();
+    if (reviewSig === before) return;
+    const y = scrollY; await draw(); scrollTo(0, y); refreshBadge();
+  }, 120000, () => true));
   // Coming back to the front after a minute or more away: re-read Today, Approvals, Inbox and Activity so they are not stale.
   // Only when it cannot disturb anything (scrolled to the top, no sheet open, no text box in use; rules in live.js).
   let hiddenAt = 0;
@@ -1219,10 +1265,9 @@ async function drawWaiting(main, B) {
   const box = document.createElement("details"); box.className = "waiting"; box.open = true;
   box.innerHTML = `<summary class="hd q"><span aria-hidden="true">⏳</span><span>Waiting on others</span><span class="n">${total}</span></summary>${G.filter(([k]) => (d.groups[k] ?? []).length).map(([k, t]) => `<h3>${t} (${d.groups[k].length})</h3>${d.groups[k].map((i) => waitRow(i, k)).join("")}`).join("")}`;
   panel.prepend(box);
-  const n = (B.rvs?.length ?? 0) + total;   // the tab counts what is in review and what waits on others
   tabBtn?.querySelector(".n")?.remove();
-  tabBtn?.insertAdjacentHTML("beforeend", tabBadge(n, B.rvs?.length ? "o" : ""));
-  tabBtn?.setAttribute("aria-label", tabName("Review and waiting", n));
+  tabBtn?.insertAdjacentHTML("beforeend", tabBadge(total));
+  tabBtn?.setAttribute("aria-label", tabName("Waiting on others", total));
 }
 async function drawQuiet(main) {
   const r = await sb.rpc("owner_quiet_projects");
