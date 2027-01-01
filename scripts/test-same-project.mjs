@@ -92,7 +92,9 @@ clear();
 // 8. Pause on the shared project stops both
 level(P[0], "pause");
 const blocked = await Promise.all([call(TA, "create_task", { project_id: P[0], title: "A idea" }), call(TB, "create_task", { project_id: P[0], title: "B idea" })]);
-check(blocked.every((b) => b.err && /project_parked/.test(b.text)), "Pause refuses new tasks from both bots");
+const parked = blocked.every((b) => b.err && /project_parked/.test(b.text));
+if (!parked) console.log(`   (got: ${JSON.stringify(blocked.map((b) => [b.err, b.text.slice(0, 200)]))})`);
+check(parked, "Pause refuses new tasks from both bots");
 const cl = await Promise.all([call(TA, "claim_task", { task_id: tm.data.task }), call(TB, "claim_task", { task_id: tb.data.task })]);
 check(cl.every((c) => c.err), "and both are refused when they try to claim");
 sql("select public.wake_claim(0)") ; // nothing should be pending
