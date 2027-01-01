@@ -692,6 +692,7 @@ async function drawView() {
         const why = c.stopped ? (c.paused ? "is paused" : "was stopped by the usage limit") : c.silent_hours == null ? "has not connected yet" : `has been silent for ${Math.round(c.silent_hours)} hours`;
         return `<div class="t warnbox" role="status"><b>⚠ Your chief of staff ${why}.</b><div class="mut">${n ? `${n} thing${n === 1 ? "" : "s"} wait${n === 1 ? "s" : ""} for you (${bc.urgent + bc.action} need action, ${bc.review} in review). Alerts that come through it may not reach you, so check here.` : "Alerts that come through it may not reach you."}</div></div>`; })()}
       ${todayTabs(badges)}
+      ${carriedHtml()}
       ${lastSnooze ? `<p class="mut" role="status" data-snzmsg>Snoozed: ${esc(lastSnooze.title)} until ${esc(V.snoozeWhen(lastSnooze.until))}. <button class="link" data-snzundo="${esc(lastSnooze.id)}">Undo</button></p>` : ""}
       <div id="tpanel" role="tabpanel">
       ${todaySec("brief", briefHtml(brief, owner))}
@@ -1167,6 +1168,23 @@ function waitRow(i, kind) {
 }
 const WAIT_HELP = { project: "Another project has to finish something first.", person: "Someone outside has to reply. You can tell the bot here what they said.",
   date: "Nothing to do until that date.", none: "The bot has not said what it waits on. You can ask it here." };
+// "Done, carry on" arrives with a release, so the button shows only once the database has it: asking about no task says which.
+let CARRY = null, carried = null;
+async function carrySupported() {
+  if (CARRY === null) { const r = await sb.rpc("owner_carry_on", { p_task: "00000000-0000-0000-0000-000000000000" }); CARRY = r.error?.message === "task_not_found"; }
+  return CARRY;
+}
+const carriedHtml = () => (carried && carried.until > Date.now() ? `<p class="mut" role="status" data-carried>✓ ${esc(carried.text)}</p>` : "");
+document.addEventListener("click", async (ev) => {
+  const btn = ev.target.closest?.("[data-wdone]"); if (!btn) return;
+  const id = btn.dataset.wdone, note = btn.closest(".sheet")?.querySelector("textarea")?.value.trim();
+  btn.disabled = true;
+  const r = await sb.rpc("owner_carry_on", note ? { p_task: id, p_note: note } : { p_task: id });
+  if (r.error && r.error.message !== "status_path_refused") { btn.disabled = false; return void alert("Could not do that: " + r.error.message); }
+  const title = WAITS[id]?.title ?? "That one";
+  carried = { text: r.error ? `“${title}” had already moved on.` : r.data?.bot ? `“${title}” is back with ${who(r.data.bot)} to carry on.` : `“${title}” is ready to be picked up again.`, until: Date.now() + 6e4 };
+  closeSheet(); draw(); refreshBadge();
+});
 async function openWait(id) {
   const i = WAITS[id]; if (!i) return;
   const [ev, bots] = await Promise.all([sb.from("events").select("id,actor,kind,payload").eq("task_id", id).order("id", { ascending: false }).limit(60), sb.from("bots").select("name")]);
@@ -1178,9 +1196,10 @@ async function openWait(id) {
     : `<p><b>Waiting on:</b> ${i.no_reason ? "Has not said." : esc(i.waiting_on ?? "")}</p>${i.next ? `<p><b>Next:</b> ${esc(i.next)}</p>` : ""}`;
   const state = (c) => c.state === "replied" ? `${bot} replied` : c.state === "handed" ? `Passed to ${who(c.handed_to)}` : c.state === "seen" ? `Seen by ${bot}` : `Sent · waiting for ${bot}`;
   const talk = (cr.data ?? []).map((c) => `<div class="wmsg${c.author === "owner" ? " you" : ""}"><small>${c.author === "owner" ? "You" : who(c.author)} · ${ago(c.at)}</small><p>${esc(c.text)}</p>${c.author === "owner" ? `<small>${state(c)}</small>` : ""}</div>`).join("");
+  const done = i.kind === "owner" && await carrySupported() ? `<button type="button" data-wdone="${esc(id)}">Done, carry on</button>` : "";
   INFO["w" + id] = { title: i.title, html: `<p class="mut">${esc(i.project ?? "No project")} · ${waitAge(i)}${bot ? " · " + bot : ""}</p>${said}${WAIT_HELP[i.kind] ? `<p class="mut">${WAIT_HELP[i.kind]}</p>` : ""}${talk}${post
-      ? `<form class="wform" data-wreply="${post.id}" data-wid="${esc(id)}"><textarea rows="2" maxlength="1000" placeholder="Reply, or ask ${bot} what this means" aria-label="Write to ${bot}"></textarea><div class="acts"><button type="submit" class="yes">Send</button></div></form>`
-      : i.project_id ? `<div class="acts"><button class="yes" data-goto="projects/${esc(i.project_id)}">Open the project</button></div>` : ""}` };
+      ? `<form class="wform" data-wreply="${post.id}" data-wid="${esc(id)}"><textarea rows="2" maxlength="1000" placeholder="Reply, or ask ${bot} what this means" aria-label="Write to ${bot}"></textarea><div class="acts">${done}<button type="submit" class="yes">Send</button></div></form>`
+      : i.project_id ? `<div class="acts">${done}<button class="yes" data-goto="projects/${esc(i.project_id)}">Open the project</button></div>` : ""}` };
   openSheet("w" + id);
 }
 document.addEventListener("submit", async (ev) => {
