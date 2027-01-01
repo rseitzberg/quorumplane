@@ -35,7 +35,7 @@ async function show() {
   if (error) return say(`<p class="err">${esc(error.message)}</p>`);
   // Anyone can register a client with any name, so the name proves nothing. What matters is who started this: you, just now.
   let host = "", okScheme = false; try { const u = new URL(data.redirect_uri); host = u.host; okScheme = u.protocol === "https:"; } catch { /* shown as unreadable */ }
-  const KNOWN = ["claude.ai", "claude.com", "chatgpt.com", "openai.com", "grok.com", "x.com", "x.ai", "gemini.google.com", "google.com"];
+  const KNOWN = ["claude.ai", "claude.com", "chatgpt.com", "openai.com", "grok.com", "x.com", "x.ai", "gemini.google.com", "google.com", "antigravity.google"];
   const known = okScheme && KNOWN.some((k) => host === k || host.endsWith("." + k));
   say(`<p class="err"><b>Stop and check.</b> Only approve if you started this connection yourself, a moment ago, from your own AI app. If a message, email or web page sent you here, tap Deny.</p>
     <p>An app called <b>${esc(data.client?.name)}</b> wants to connect as a bot. Anyone can choose that name: it is not checked.</p>
