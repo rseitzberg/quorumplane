@@ -506,3 +506,5 @@ body.swapping .sheet[data-route]:not(.stale),body.swapping .dim:not(.stale):has(
 .pu-msg:empty{display:none}
 .wmsg{border-left:3px solid var(--line);padding:.1rem 0 .1rem .6rem;margin:.6rem 0}.wmsg.you{border-color:var(--go)}.wmsg p{margin:.1rem 0;overflow-wrap:anywhere}.wmsg small{color:var(--mute);display:block}
 .wform textarea{width:100%;margin-top:.6rem;box-sizing:border-box}
+.row2 small.why { display: block; color: var(--go); font-weight: 600; }
+.moved { border-left: 3px solid var(--go); padding-left: .6rem; }
