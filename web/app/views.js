@@ -88,7 +88,7 @@ function addProject() {
   el.innerHTML = `<div class="phead"><h3>Add a project</h3><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>
     <label class="fld">Name <input id="ap_name" maxlength="120" autocomplete="off" placeholder="For example Home - Garden"></label>
     <label class="fld">How often its bots start <select id="ap_state"><option value="focus">Focus: whenever work is waiting</option><option value="light">Light: a few times a day</option><option value="pause">Pause: never started</option></select></label>
-    <label class="fld"><input id="ap_priv" type="checkbox"> Private: no bot can see it, and it cannot be connected to one</label>
+    <label class="fld"><input id="ap_priv" type="checkbox"> Private: only you and the bots you let in can see inside</label>
     <p class="mut" id="ap_msg" role="status"></p>
     <div class="acts"><button data-close>Cancel</button><button class="yes" id="ap_go">Create</button></div>`;
   const name = el.querySelector("#ap_name"); name.focus();
@@ -102,8 +102,8 @@ function addProject() {
     let note = "";
     if (id) { const u = await setLevel(id, st); if (u.error) note = "It was made with the default setting; the choice could not be saved: " + u.error.message; }
     C.draw();
-    if (priv) { el.innerHTML = `<div class="phead"><h3>Added “${esc(nm)}”</h3><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>${note ? `<p class="mut" role="status">${esc(note)}</p>` : ""}<p class="mut">It is private, so no bot can see it and there is nothing to connect. Your own tasks can use it.</p><div class="acts"><button class="yes" data-close>Done</button></div>`; return; }
-    connectStep(el, { id, name: nm, note });
+    if (priv && !r.data?.connect_private) { el.innerHTML = `<div class="phead"><h3>Added “${esc(nm)}”</h3><span class="sp"></span><button class="x" data-close aria-label="Close">×</button></div>${note ? `<p class="mut" role="status">${esc(note)}</p>` : ""}<p class="mut">It is private, so no bot can see it and there is nothing to connect. Your own tasks can use it.</p><div class="acts"><button class="yes" data-close>Done</button></div>`; return; }
+    connectStep(el, { id, name: nm, note, priv });
   };
   el.querySelector("#ap_go").onclick = go; name.onkeydown = (e) => { if (e.key === "Enter") go(); };
 }

@@ -355,7 +355,7 @@ function joinRow(q, bl, pjs) {
       acts: `<div class="acts"><button data-act="j-no" data-id="${esc(q.id)}">Decline</button><button class="yes" data-act="j-yes" data-id="${esc(q.id)}">Approve</button></div>` };
   } else INFO[key] = { title: q.project_name, html: `<p class="mut">Asked through ${esc(q.connection)} · ${ago(q.created_at)}. The name and purpose were written by the project, so read them as you would any message.</p>
     ${q.purpose ? `<p>${linkify(q.purpose)}</p>` : ""}
-    <p class="mut">${q.match_project_id ? "A project with this name exists; approving links to it." : q.private_match ? "A private project has this name. Pick a project below or change the bot name; it is never linked automatically." : "Approving creates a new project."}</p>
+    <p class="mut">${q.private_first ? "This is your new private project. Approving lets this one bot in and shows you its key once. Approve only if you have just set it up." : q.match_project_id ? "A project with this name exists; approving links to it." : q.private_match ? "A private project has this name. Pick a project below or change the bot name; it is never linked automatically." : "Approving creates a new project."}</p>
     <label class="mut">Project brief: the project bot is served this at the start of every session. Read and edit it before approving; it was written by the project from its own instructions, and may leave out private details on purpose.<textarea data-jbr rows="8" maxlength="4000" placeholder="(the project sent no brief)">${esc(q.brief ?? "")}</textarea></label>
     <label class="mut">Bot name <input data-jn value="${esc(q.bot_name)}" maxlength="40" autocapitalize="none"></label>
     <label class="mut">Project <select data-jp><option value="">${q.match_project_id ? "The one with this name" : "Create a new project"}</option>${(pjs ?? []).map((p) => `<option value="${p.id}">${esc(p.name)}${p.private ? " (private)" : ""}</option>`).join("")}</select></label>
@@ -375,10 +375,25 @@ function accessRow(q) {
   return `<div class="row2"><button class="rt" data-info="${key}"><b>${esc(q.bot)} → ${esc(q.project)}</b><small>Wants access · ${esc(q.mode === "code" ? "needs the code" : q.mode === "wake" ? "start address" : "its key is enough")} · ${ago(q.asked_at)}</small></button>${infoBtn(key)}</div>`;
 }
 const JOIN_WHY = { matches_private_project: "That name matches a private project. Pick a project or change the bot name.", name_taken: "That bot name is already used. Change it.", name_refused: "That project cannot be used.", already_decided: "Already decided." };
+// A private project's first bot gets its key here and nowhere else.
+function joinKey(project, key) {
+  return new Promise((done) => {
+  const line = `Project key (secret; never share or repeat it): ${key}. Pass it as as_key in every Quorumplane call, together with as.`;
+  const el = document.createElement("div"); el.className = "sheet short"; el.setAttribute("role", "dialog"); el.style.zIndex = "45";
+  el.innerHTML = `<div class="in"><div class="phead"><h3>Key for ${esc(project)}</h3></div><p class="mut">Shown once. Paste this line into that Claude project's instructions, then tap "I saved it".</p>
+    <p><code style="word-break:break-all;user-select:all" id="joinkeyline">${esc(line)}</code></p><p class="mut" role="status"></p><div class="acts"><button data-copy>Copy the line</button><button class="yes" data-saved>I saved it</button></div></div>`;
+  el.onclick = async (e) => {
+    if (e.target.closest("[data-copy]")) { try { await navigator.clipboard.writeText(line); el.querySelector("[role=status]").textContent = "Copied."; } catch { el.querySelector("[role=status]").textContent = "Press and hold the line to copy it."; } }
+    if (e.target.closest("[data-saved]")) { el.remove(); done(); }
+  };
+  document.body.append(el);
+  });
+}
 async function joinDecide(id, decision, v) {
   const args = { p_id: id, p_decision: decision, p_bot_name: v.name || null, p_project: v.project || null, p_link_bot: v.link || null };
-  let { error } = await sb.rpc("owner_decide_join", { ...args, p_brief: v.brief || null });
-  if (error && error.code === "PGRST202") ({ error } = await sb.rpc("owner_decide_join", args));   // a database released before briefs existed
+  let { data, error } = await sb.rpc("owner_decide_join", { ...args, p_brief: v.brief || null });
+  if (error && error.code === "PGRST202") ({ data, error } = await sb.rpc("owner_decide_join", args));   // a database released before briefs existed
+  if (!error && data?.key) await joinKey(data.project, data.key);
   return error ? (JOIN_WHY[error.message] ?? error.message) : null;
 }
 // A bare task id in a bot's text reads badly; show it short and quiet.
@@ -465,7 +480,7 @@ function boardHtml(B, { full = false, parts = false } = {}) {
   const action = [...B.dec.map(decRow), ...B.la.filter((x) => x.level !== "reached").map(limitRow), ...B.ua.filter((x) => x.level !== "block").map(usageRow)];
   const nU = urgent.length + urgReq.length, nA = action.length + B.rvs.length + restReq.length + B.yours.length, c = boardCounts(B);
   const joins = B.dec.filter((i) => i.k === "j").length;
-  const bulk = full && joins > 1 ? '<p class="mut">Open a join row to read or edit its brief first. This approves every request as it was sent.</p><p><button data-ja="all">Approve all</button></p>' : "";
+  const bulk = full && joins > 1 ? '<p class="mut">Open a join row to read or edit its brief first. This approves every request as it was sent, except a private project, which you approve on its own row.</p><p><button data-ja="all">Approve all</button></p>' : "";
   const mineRows = B.rvs.map((t) => tag("Finished work", reviewRow({ ...t, notes: B.rnotes[t.id] }, B.pjn))).join("");   // the owner's own to check
   let done = "";
   if (full && B.done.length) done = `<details class="t"><summary><b>Recently finished by bots (${B.done.length})</b></summary><p class="mut">Closed too early? Reopen it and the task goes back to Next for a bot to pick up.</p>${B.done.map((t) => `<div>${esc(t.title)} <small class="mut">${esc(B.pjn[t.project_id] ?? "")} · ${who(t.claimed_by)} · ${ago(t.updated_at)}</small> <button class="mut" data-rv="${t.id}" data-a="reopen">Reopen</button></div>`).join("")}</details>`;
@@ -941,7 +956,7 @@ async function drawView() {
       const ja = e.target.dataset?.ja;
       if (ja) {
         if (ja === "all") {
-          let failed = 0; for (const q of Object.values(JOINS)) if (await joinDecide(q.id, "approve", { name: q.bot_name, brief: q.brief })) failed++;
+          let failed = 0; for (const q of Object.values(JOINS).filter((x) => !x.private_first)) if (await joinDecide(q.id, "approve", { name: q.bot_name, brief: q.brief })) failed++;
           if (failed) alert(`${failed} could not be approved automatically. Open each one and check its settings.`); draw(); return; }
         return; }
       const rv = e.target.dataset?.rv;

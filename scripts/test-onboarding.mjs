@@ -75,7 +75,10 @@ check(asNames.length >= 7 && new Set(asNames).size === asNames.length, "4 asking
 // Say what the others were told, so a failure here can be read from the log.
 again.forEach((j, i) => { if (!j.data?.as) console.log(`  no name for ${typed[i][1]} (${typed[i][0].trim()}): ${j.text.slice(0, 160)}`); });
 const br = await Promise.all(asNames.map((a) => read(T, "my_brief", {}, a)));
-check(br.every((b) => !b.isError), "4 every project bot's first session starts");
+// The private project's bot was let in by the approval, and now has to use the key the owner was shown.
+const isPriv = (a) => a.includes("private");
+check(br.every((b, i) => isPriv(asNames[i]) || !b.isError), "4 every project bot's first session starts");
+check(br.some((b, i) => isPriv(asNames[i]) && b.isError), "4 the private project's bot gets nothing without its key");
 const garden = asNames.find((a) => a.includes("garden")) ?? asNames[0];
 const gb = (await read(T, "my_brief", {}, garden)).data;
 check(JSON.stringify(gb).includes("Goal for Onb"), "4 the project's goal from the app is in its brief");
