@@ -36,9 +36,10 @@ await ctx.addInitScript(([k, v]) => localStorage.setItem(k, v), ["sb-grwryedteip
 await ctx.route(`${HOST}/**`, async (route) => { const r = route.request(), url = new URL(r.url());
   try { const resp = await route.fetch({ url: API + url.pathname + url.search, headers: { ...r.headers(), apikey: PK } }); await route.fulfill({ response: resp }); } catch { await route.abort(); } });
 const page = await ctx.newPage(); const errs = [];
-page.on("pageerror", (e) => errs.push(e.message)); page.on("dialog", async (d) => { page.__dialog = d.message(); await d.accept(); });
+page.on("pageerror", (e) => errs.push(e.message)); page.on("requestfailed", (r) => { if (r.url().endsWith(".js")) console.log(`     (request failed: ${r.url().split("/").pop()} ${r.failure()?.errorText})`); }); page.on("dialog", async (d) => { page.__dialog = d.message(); await d.accept(); });
 const base = `http://127.0.0.1:${server.address().port}/app/index.html`;
-await page.goto(`${base}#projects/${proj.id}/full/settings`); await page.waitForSelector("#main", { timeout: 15000 }); await page.reload(); await page.waitForTimeout(1500);
+// let the first page finish fetching its modules before reloading it: a reload in the middle of that reads as a script error
+await page.goto(`${base}#projects/${proj.id}/full/settings`, { waitUntil: "networkidle" }); await page.waitForSelector("#main", { timeout: 15000 }); await page.reload(); await page.waitForTimeout(1500);
 const shot = async (n) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, n + ".png"), fullPage: false }); } };
 const box = page.locator("#accessbox"); await box.locator("#accbot").waitFor({ timeout: 8000 });
 check(/who can see inside/i.test(await box.innerText()) && /No bot yet/.test(await box.innerText()), "a private project's Settings tab shows an empty access list");
