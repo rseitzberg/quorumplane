@@ -302,6 +302,7 @@ const WHY: Record<string, string> = {
   wrong_format: "check the value shown after this and send it again",
   note_required: "a note of 5 to 1000 characters is required: how the done test was met, or what to fix",
   project_required: "say which project this question is about: pass project_id",
+  role_check_failed: "what this bot may do could not be checked, so nothing was run; try again in a moment",
   role_not_allowed: "the owner's roles for this bot do not include that action; ask the owner if it is needed",
   observer_read_only: "this role can only read: it changes nothing and cannot use change_action; ask the owner if it needs more",
   observer_rate_limited: "too many reads this hour; wait a while",
@@ -792,9 +793,16 @@ async function roleOf(bot: string): Promise<string | null> {
   return r.ok && typeof r.data === "string" ? r.data : null;
 }
 // What the owner's own roles take away from this bot (empty for a bot with none, and on a database from before roles).
-async function deniedFor(bot: string): Promise<Set<string>> {
+// null: the lookup failed, so nothing is known about this bot's limits and no action may run.
+async function deniedFor(bot: string): Promise<Set<string> | null> {
   const r = await rpc("denied_actions", { p_bot: bot });
-  return new Set(r.ok && Array.isArray(r.data) ? r.data as string[] : []);
+  if (r.ok && Array.isArray(r.data)) return new Set(r.data as string[]);
+  return (r.data as Json | null)?.code === "PGRST202" ? new Set() : null;
+}
+// The refusal for an action this bot may not run, or null when it may.
+async function roleRefusal(bot: string, tool: string): Promise<string | null> {
+  const denied = await deniedFor(bot);
+  return !denied ? "role_check_failed" : denied.has(tool) ? "role_not_allowed" : null;
 }
 const actionProps = { action: { type: "string", description: "Action name" }, arguments: { type: "object", description: "Its inputs" } };
 const metaTools: { name: string; description: string; schema: Json; readOnly: boolean }[] = [
@@ -1019,7 +1027,7 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
         instructions: START_TEXT + " If your own instructions name a sub-bot you act as, pass its name as `as` in every call; if they also give a project key, pass it as `as_key` in every call." });
     case "ping": return reply(id, {});
     case "tools/list": {
-      const listRole = await roleOf(bot), listChief = isChief(listRole), denied = await deniedFor(bot);
+      const listRole = await roleOf(bot), listChief = isChief(listRole), denied = await deniedFor(bot) ?? new Set<string>();
       return reply(id, { tools: [
         ...visibleTools(listRole).filter((t) => !ACTIONS_ONLY.has(t.name) && !denied.has(t.name)).map((t) => ({ name: t.name, description: t.description, inputSchema: withAs(t.schema, listChief),
           annotations: { readOnlyHint: READ_ONLY.has(t.name), destructiveHint: false } })),
@@ -1067,7 +1075,7 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
         if (g) return refused(id, "usage_blocked");
       }
       if (p.name === "list_actions") {
-        const role = await roleOf(bot), denied = await deniedFor(bot);
+        const role = await roleOf(bot), denied = await deniedFor(bot) ?? new Set<string>();
         const res = reply(id, { content: [{ type: "text", text: JSON.stringify({ tools_version: await version(role), whats_new: WHATS_NEW,
           actions: visibleTools(role).filter((t) => !denied.has(t.name)).map((t) => ({ name: t.name, mode: mode(t.name), description: t.description, inputs: t.schema })) }) }] });
         if (!observerCall) await usageRecord(bot, "list_actions", {}, res, bytesIn); // counted (a bot stuck re-reading its menu is a loop) but never refused
@@ -1081,14 +1089,16 @@ async function handle(msg: Json, bot: string): Promise<unknown | null> {
         if (mode(tool.name) !== want) return refused(id, want === "read" ? "use_change_action" : "use_read_action");
         const inner = args.arguments;
         if (inner !== undefined && (typeof inner !== "object" || inner === null || Array.isArray(inner))) return refused(id, "arguments_must_be_an_object");
-        if ((await deniedFor(bot)).has(tool.name)) return refused(id, "role_not_allowed");
+        const no = await roleRefusal(bot, tool.name);
+        if (no) return refused(id, no);
         const res = await callTool(id, tool, (inner ?? {}) as Json, bot, proof);
         if (!observerCall) await usageRecord(bot, tool.name, (inner ?? {}) as Json, res, bytesIn);
         return res;
       }
       const tool = tools.find((t) => t.name === p.name);
       if (!tool) return fail(id, -32602, "unknown tool");
-      if ((await deniedFor(bot)).has(tool.name)) return refused(id, "role_not_allowed");
+      const no = await roleRefusal(bot, tool.name);
+      if (no) return refused(id, no);
       const res = await callTool(id, tool, args, bot, proof);
       if (!observerCall) await usageRecord(bot, tool.name, args, res, bytesIn);
       return res;

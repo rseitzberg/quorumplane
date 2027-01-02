@@ -28,5 +28,15 @@ check(direct.refused && /role_not_allowed/.test(direct.text) && byName.refused &
 check(!(await call("list_tasks")).refused && !(await call("my_brief")).refused, "what it allows still works");
 owner(`select public.owner_set_bot_roles('${bot}', '{}')`);
 check((await names()).includes("create_task"), "taking the role off gives the menu back");
+// The lookup itself failing must refuse, not let the call through. The real function is put back afterwards.
+const real = sql("select pg_get_functiondef('public.denied_actions(uuid)'::regprocedure)");
+try {
+  sql("create or replace function public.denied_actions(p_bot uuid) returns text[] language plpgsql stable security definer set search_path = '' as $$ begin raise exception 'broken'; end $$");
+  const made = () => sql("select count(*) from public.tasks where title = 'br-unchecked'");
+  const d = await call("create_task", { title: "br-unchecked" });
+  const via = await call("change_action", { action: "create_task", arguments: { title: "br-unchecked" } });
+  check(d.refused && /role_check_failed/.test(d.text) && via.refused && /role_check_failed/.test(via.text) && made() === "0", "a failed role lookup refuses the call, by name too, and nothing is written");
+} finally { sql(real); }
+check(!(await call("list_tasks")).refused, "and calls work again once the lookup does");
 console.log(bad ? `FAIL (${bad} of ${n})` : `PASS (${n} checks)`);
 process.exit(bad ? 1 : 0);
