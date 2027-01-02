@@ -55,6 +55,9 @@ const settle = (p) => p.waitForTimeout(900);
 const shot = async (p, n) => { if (SHOTS) await p.screenshot({ path: path.join(SHOTS, n + ".png"), fullPage: false }); };
 const card = (p, name) => p.locator(`#planusage .pu[data-platform="${name}"]`);
 
+// the days below are UTC days: an earlier screen test leaves the owner's time zone set to Chicago, which is still
+// yesterday for the first hours of a UTC day
+await rest("deployment_settings?key=eq.owner_timezone", "DELETE");
 await rest("plan_usage?platform=neq.none", "DELETE");
 let p = await open();
 check("with no readings it says so", (await p.locator("#planusage").innerText()).includes("No readings yet"));
