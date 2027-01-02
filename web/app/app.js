@@ -13,6 +13,7 @@ const $ = (id) => document.getElementById(id);
 const getP = (k, d) => { try { return localStorage.getItem("qp_" + k) ?? d; } catch { return d; } }, setP = (k, v) => { try { localStorage.setItem("qp_" + k, v); } catch {} };
 const holOff = () => new Set(String(getP("holidays_off", "")).split(",").filter(Boolean));
 import { FESTIVE } from "./characters.js";
+import { drawRoleSettings } from "./roles.js";
 const esc = (s) => String(s ?? "").replace(/[&<>"'`]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "`": "&#96;" }[c]));
 const SS = DEMO ? null : await import("./second-step.js");   // the owner's second sign-in step (security keys, authenticator app, emergency key)
 if (SS) SS.init({ sb, esc, url });
@@ -888,6 +889,7 @@ async function drawView() {
     const extras = async () => {
       if (!(await V.drawStarting(main, [drawDailyLimits, ...(DEMO ? [] : [drawLimits])]))) { main.insertAdjacentHTML("beforeend", '<p class="mut" id="startsoon">Simpler settings for how often projects start, with a usage screen, arrive with the next update.</p>'); await drawDailyLimits(main); if (!DEMO) await drawLimits(main); }
       if (SS) await SS.drawSettings(main, { reload: () => { view = "settings"; draw(); } });
+      if (!DEMO) await drawRoleSettings(main, sb);
     };
     draws(); await extras();
     main.onclick = (e) => { const d = e.target.closest("button")?.dataset ?? {};

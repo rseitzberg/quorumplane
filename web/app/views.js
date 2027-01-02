@@ -4,6 +4,7 @@
 // classic screen instead, so this file can ship before the database release.
 let C, sb, esc, who, ago, DEMO, noteHtml;
 import { renderMarkdown } from "./markdown.js";
+import { drawBotRoles } from "./roles.js";
 import { avatarPicker, colorPicker, projectLooks, projectFace } from "./avatars.js";
 import { characterPicker, characterHtml, autoCharacters, isCharacter, festiveFor, MOODS } from "./characters.js";
 import { poll } from "./live.js";
@@ -712,6 +713,7 @@ async function openBot(el, id, tab0, mode, hasUsage) {
           ? `<b>On</b> <span class="mut">(made ${ago(ks.data.chief_key_set_at)})</span><div class="mut">Every call from this connection needs the key. Other bots on the same Grok account cannot use the chief's powers without it.</div><div class="acts"><button data-newckey>Make a new key</button> <button data-nockey>Remove the key</button></div>`
           : `<b>Off</b><div class="mut">Any bot on the same Grok account that opens this connection acts as the chief. Turn the key on before other Grok bots join: the key goes only in the main Grok bot's own memory.</div><div class="acts"><button class="yes" data-needckey>Require a key</button></div>`}</div>`);
       }
+      if (b.role !== "chief_of_staff") await drawBotRoles(x, sb, id);
       if (b.parent_bot && b.role !== "chief_of_staff") {   // a project key: only for a project bot (older databases have no such column, so nothing is drawn)
         const ks = await sb.from("bots").select("key_required,key_set_at").eq("id", id).maybeSingle();
         if (!ks.error && ks.data) x.insertAdjacentHTML("beforeend", `<h2>Project key</h2><div class="t" id="keyzone">${ks.data.key_required
