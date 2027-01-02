@@ -56,6 +56,7 @@ async function open(device, hash = "") {
   return page;
 }
 const settle = (p) => p.waitForTimeout(700);
+let lastDrag = "";   // what the last touch drag saw just before letting go, printed when a drag check fails
 async function touchSwipe(page, row, dx, hold) {
   const cdp = await page.context().newCDPSession(page);
   await row.evaluate((e) => e.scrollIntoView({ block: "center" })); await page.waitForTimeout(200);
@@ -72,6 +73,7 @@ async function touchDrag(page, handle, targetSel, where = 0.5) {
   await page.waitForTimeout(200);
   const a = await handle.boundingBox(), vp = page.viewportSize(), t = page.locator(targetSel).first();
   const x = a.x + a.width / 2, y = a.y + a.height / 2, touch = (type, px, py) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: px, y: py }] });
+  const grabbed = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.outerHTML.slice(0, 120) ?? null, [x, y]);
   await touch("touchStart", x, y);
   let cy = y;
   const safe = async () => { const r = await t.boundingBox(); return r && r.y > 100 && r.y + r.height < vp.height - 160; };
@@ -82,6 +84,10 @@ async function touchDrag(page, handle, targetSel, where = 0.5) {
   cy = vp.height / 2; await touch("touchMove", x, cy); await page.waitForTimeout(250);   // leave the edge zone so the page stops scrolling before the target is measured
   const b = await t.boundingBox(), tx = b.x + 40, ty = b.y + b.height * where;
   for (let i = 1; i <= 8; i++) await touch("touchMove", x + (tx - x) * i / 8, cy + (ty - cy) * i / 8);
+  lastDrag = JSON.stringify(await page.evaluate(([x, y]) => ({ scrollY, vh: innerHeight, dragging: !!document.querySelector(".drag"),
+    ghostIn: document.querySelector(".tk-ghost")?.parentElement?.dataset.gkey ?? null, under: document.elementFromPoint(x, y)?.outerHTML.slice(0, 120) ?? null,
+    over: [...document.querySelectorAll(".sheet, .dim, #newver")].map((e) => e.className || e.id) }), [tx, ty]));
+  lastDrag = `from ${x.toFixed()},${y.toFixed()} grabbed ${grabbed} to ${tx.toFixed()},${ty.toFixed()} ${lastDrag}`;
   await touch("touchEnd");
   await settle(page);
 }
@@ -286,7 +292,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   await p.reload(); await p.waitForTimeout(900); await shot(p, `${dname}-tasks`);
   const h = p.locator(".tk", { hasText: `Order parts ${dname}` }).locator("[data-drag]");
   await touchDrag(p, h, `.gh[data-fold="${wk.id}"]`);
-  rows = await db("tasks", `title=eq.Order parts ${dname}`); check(pre + "touch drag onto a project heading moves it there", rows[0].project_id === wk.id, JSON.stringify(rows[0]));
+  rows = await db("tasks", `title=eq.Order parts ${dname}`); check(pre + "touch drag onto a project heading moves it there", rows[0].project_id === wk.id, `${lastDrag} ${JSON.stringify(rows[0])}`);
   // drag to reorder within a group
   await p.reload(); await p.waitForTimeout(900);
   await p.fill("#qadd", `Write launch email ${dname}`); await p.tap("[data-add]"); await settle(p);
@@ -295,7 +301,7 @@ for (const [dname, device] of [["phone", devices["iPhone 13"]], ["ipad", { ...de
   const h2 = p.locator(".tk", { hasText: `Write launch email ${dname}` }).locator("[data-drag]");
   await touchDrag(p, h2, `.tk:has-text("Order parts ${dname}")`, 0.2);
   rows = await db("tasks", `project_id=eq.${wk.id}&level=eq.personal&order=sort_order`);
-  check(pre + "touch drag above another row reorders", rows.map((r) => r.title).join() === `Write launch email ${dname},Order parts ${dname}`, rows.map((r) => r.title).join());
+  check(pre + "touch drag above another row reorders", rows.map((r) => r.title).join() === `Write launch email ${dname},Order parts ${dname}`, `${rows.map((r) => r.title).join()} ${lastDrag}`);
   // swipes: right indents, left outdents a sub-task, left on a top-level task archives it, and Undo brings it back
   await p.reload(); await p.waitForTimeout(900);
   const sw = () => p.locator(".tk", { hasText: `Order parts ${dname}` });

@@ -14,8 +14,10 @@ the platforms' own documentation, not from a run. Do not treat an untested row a
 | ChatGPT | chatgpt.com/plugins, plus, **Add custom MCP server**, enter the URL, choose OAuth. Supports DCR and Client ID Metadata Documents, streaming HTTP and SSE. Write tools ask for confirmation unless marked read-only. Plans: OpenAI's help page says custom MCP with write tools is for Business and Enterprise/Edu, and Pro gets read/fetch only; a third-party guide says developer mode is on Plus too (**disputed**). Free has no custom MCP. **Untested** | 2026-12-21 |
 | Gemini | gemini.google.com on a computer, Settings, Connected Apps, Add a custom app, enter the URL (DCR needed, else enter credentials). US only, 18+, personal Google account, English only, web app to set up and then also works on mobile. Forum reports of OAuth stopping after the callback exist. **Untested** | 2026-12-21 |
 | Grok | grok.com/connectors, New Connector, Custom, enter the URL. The page does not say which auth methods are supported. Server must be public. **Tested: connected as the chief of staff (demo 2026-12-21, personal 2026-12-22), alerts to the phone work** | 2026-12-22 |
+| Antigravity (app, CLI) | Custom MCP server with the server URL, OAuth with dynamic client registration, redirect `https://antigravity.google/oauth-callback`. A scripted sign-in with that redirect works against a local stack (registration, approval, refresh, join code). **Untested with Antigravity itself** | 2027-01-01 |
+| Antigravity on the web (Remote Agents) | No way to add a custom MCP server there: Google documents marketplace plugins only, and the web version's Plugins page showed no such option (checked on a phone, 2027-01-01). Possible route: a bot token (SETUP.md) stored as a **network secret** for the server's host, and plain HTTPS calls. The token route works locally; **untested with Antigravity** | 2027-01-01 |
 
-Sources: OpenAI developer mode guide, Google Gemini help (custom apps), Grok connectors docs.
+Sources: OpenAI developer mode guide, Google Gemini help (custom apps), Grok connectors docs, antigravity.google/docs/mcp and /docs/remote-agents.
 Our OAuth metadata lives under the Supabase auth address, so each platform's discovery needs a
 real test before this table is trusted.
 
@@ -29,6 +31,7 @@ key for the bot; both are write-only (`supabase/functions/mcp/wake.ts` shows wha
 | Claude project | API trigger of a scheduled task (Fire URL and token) | In daily use |
 | Grok bot | Webhook trigger of one of the bot's routines ([docs](https://docs.grok.com/grok-bot/routine-triggers), read 2026-12-30) | **Untested.** The address must be on the same host as the chief of staff's webhook, or one listed in the `WAKE_HOSTS` secret |
 | Gemini app | None found (2026-12-27) | It checks in on its own schedule |
+| Antigravity on the web | None found (2027-01-01) | Scheduled cloud automations need Google AI Pro or Ultra |
 
 ## Grok Bot (notifications and connector)
 
