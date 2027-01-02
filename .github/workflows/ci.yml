@@ -94,6 +94,9 @@ jobs:
       - name: The permissions table matches what each role is offered
         run: node scripts/test-role-permissions.mjs
 
+      - name: Roles of the owner's own take actions away
+        run: node scripts/test-bot-roles.mjs
+
       - name: Run the project key checks
         run: node scripts/test-project-key.mjs
 
