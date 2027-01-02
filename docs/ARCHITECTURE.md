@@ -30,7 +30,7 @@ Every write appends to `events`, which cannot be edited. Tasks with history cann
 | Usage and alerts | `bot_usage_hourly`, `bot_usage_daily`, `bot_tool_daily`, `bot_usage_live`, `bot_usage_sigs`, `bot_usage_sorts`, `bot_usage_episodes`, `plan_usage` | What each bot did, its normal level, repeated-call detection, real task sorting counted as progress, and alert episodes with the owner's answer. `plan_usage` is how much of each AI plan is used, one reading per platform, meter and day (see USAGE.md) |
 | Waking | `bot_wake`, `wake_log`, `bot_schedules` | The wake setting per project bot (the address and token themselves live only in Supabase Vault), one row per wake sent, and each bot's check times and scheduled jobs |
 | Knowledge and memory | `entries`, `memory_notes`, `memory_proposals` | Structured records with a trust level, notes in three scopes (bot, project, system), and project-note changes waiting for the chief of staff |
-| Roles | `roles`, `role_permissions` | The five built-in roles and the actions each is offered, as data (step 1 of custom roles; nothing decides from it yet) |
+| Roles | `roles`, `role_permissions`, `bot_roles` | The five built-in roles and the owner's own. A bot given roles of its own may use what any of them allows, never more than its built-in kind; the rules server leaves the rest out and refuses it |
 | Rules | `rule_history`, `rule_proposals` | Versions of the owner-approved rulebook bots fetch each session, and changes bots proposed |
 | Briefs | `daily_briefs`, `standup_windows` | The chief of staff's daily brief (and whether the owner has read it) and the span each standup covers |
 | Capabilities | `capability_reports`, `capability_proofs` | What each bot or chat says it can do, and tests that proved a claim |
